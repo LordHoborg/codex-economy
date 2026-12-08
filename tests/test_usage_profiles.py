@@ -85,6 +85,25 @@ class UsageProfileTests(unittest.TestCase):
             profiles.remove("groq",a)
             backend.delete_password.assert_called_with(connections.SERVICE,"profile:"+a)
 
+    def test_remember_existing_key_and_restore_after_restart(self):
+        backend=MagicMock()
+        entries={}
+        backend.get_password.side_effect=lambda service,key:entries.get((service,key))
+        backend.set_password.side_effect=lambda service,key,value:entries.__setitem__((service,key),value)
+        with patch.object(connections,"vault",return_value=backend):
+            connections.remember_active_key("groq")
+            self.assertTrue(connections.credential_saved("groq"))
+            os.environ.pop("GROQ_API_KEY",None)
+            desktop.Application()
+            self.assertEqual(os.environ["GROQ_API_KEY"],"fixture-default")
+            identifier=profiles.add("groq","Work","fixture-named",True)
+            profiles.select("groq",identifier)
+            profiles.update_key("groq","fixture-named",False)
+            profiles.MEMORY.clear()
+            self.assertTrue(connections.credential_saved("groq"))
+            self.assertEqual(profiles.get_key("groq","GROQ_API_KEY",identifier),"fixture-named")
+            backend.delete_password.assert_not_called()
+
     def test_provider_cooldown_shared_across_profiles(self):
         a=profiles.add("groq","Work","fixture-work")
         b=profiles.add("groq","Personal","fixture-personal")
