@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.14.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.15.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -39,6 +39,12 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.15 — minimal chat
+
+The conversation header is a single toolbar. Source information, partial-history coverage, earlier messages and native refresh are available under the three-dot menu. Operation status is in the existing bottom bar; click it for full diagnostics. The composer contains the message field and action buttons, with a character counter only near the limit. Request errors remain visible beside the composer.
+
+Data permissions are configured once in Settings & quota or for an individual trusted provider in Providers. The optional public-only routing setting is off by default, requires explicit confirmation, persists across restarts and applies to all conversations until revoked. Only enable it for public/synthetic data; for private projects prefer individually trusted providers. Previously granted per-chat public consent is not migrated into global consent. Provider credentials and the existing free-only billing controls are unchanged. Tool execution and native premium permissions remain separate.
 
 ## Version 0.14 — chat presentation
 
