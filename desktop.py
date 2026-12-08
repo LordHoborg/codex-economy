@@ -1,0 +1,242 @@
+"""Local-only browser workspace. No remote web server or third-party assets."""
+import datetime as dt
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+import threading
+import uuid
+import webbrowser
+
+import economy
+import smart
+import history
+import workspace
+import verification
+import project_index
+import codex_reader
+from ui_page import HTML
+
+MAX_REQUEST = 128000
+
+class Application:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.premium_left = 0
+
+    def routed(self, data, operation):
+        mode = data.get("mode", "free")
+        public = data.get("public") is True
+        router = smart.Router(mode, self.premium_left if mode != "free" else 0, public)
+        try:
+            return operation(router)
+        finally:
+            if mode != "free":
+                self.premium_left = router.premium_left
+
+    def dispatch(self, data):
+        action = data.get("action")
+        chat_id = data.get("id", "")
+        if action == "list":
+            return {"chats": history.list_chats(), "premium": self.premium_left}
+        if action == "get":
+            return history.get_chat(chat_id)
+        if action == "new":
+            return {"id": history.create_chat(data.get("title") or "New conversation", data.get("root", ""))}
+        if action == "update":
+            history.update_chat(chat_id, data.get("root", ""), data.get("notes", ""))
+            return {"ok": True}
+        if action == "delete":
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm local history deletion.")
+            history.delete_chat(chat_id)
+            return {"ok": True}
+        if action == "scan":
+            return history.scan_native(data["source"], data.get("account", "Local"),
+                                       directory=data.get("directory") or None)
+        if action == "import":
+            return history.import_export(data["path"], data["source"], data.get("account", "Local"))
+        if action == "codex-list":
+            return {"threads": codex_reader.list_threads()}
+        if action == "codex-import":
+            return {"id": history.store_import(codex_reader.read_thread(data["native_id"]),
+                                                data.get("account", "Local"))}
+        if action == "native":
+            args, root = history.native_command(chat_id)
+            return {"command": "economy-studio native " + chat_id, "root": root}
+        if action == "quota":
+            return economy.quota_status()
+        if action == "quota-refresh":
+            return codex_reader.refresh_quota()
+        if action == "quota-manual":
+            weekly = economy.percent(str(data["weekly"]))
+            short = economy.percent(str(data["five_hour"]))
+            days = economy.positive_days(str(data["days"]))
+            economy.record_quota(weekly, short, days)
+            return economy.quota_status()
+        if action == "grant":
+            if data.get("confirm") is not True or type(data.get("calls")) is not int or not 0 <= data["calls"] <= 5:
+                raise ValueError("Explicitly authorize 0–5 premium invocations.")
+            self.premium_left = data["calls"]
+            return {"premium": self.premium_left}
+        if action == "providers":
+            return {"providers": [{"name": p.name, "billing": p.billing, "ready": p.enabled(),
+                                   "private": p.private, "models": list(p.models)} for p in smart.providers()]}
+        if action == "setup":
+            name = data["name"]
+            models = [m.strip() for m in data.get("models", "").split(",") if m.strip()]
+            verified = ""
+            if name in ("groq", "nvidia"):
+                if data.get("confirm_free") is not True:
+                    raise ValueError("Confirm free-only access before configuring direct free providers.")
+                verified = (dt.date.today() + dt.timedelta(days=30)).isoformat()
+            url, key_env = data.get("url", ""), data.get("key_env", "")
+            smart.configure(name, models, verified, url, key_env,
+                            data.get("private") is True, 0.5, data.get("auto") is True)
+            key = data.get("key", "")
+            if key:
+                if not isinstance(key, str) or len(key) > 4000 or "\n" in key or "\r" in key:
+                    raise ValueError("Invalid API key.")
+                env = smart.PRESETS[name][1] if name in smart.PRESETS else key_env
+                if not env or name == "codex":
+                    raise ValueError("This provider uses no API key in Studio.")
+                os.environ[env] = key
+            return {"ok": True}
+        if action == "chat":
+            task = data.get("task", "").strip()
+            if not task or len(task) > 12000:
+                raise ValueError("Enter a task of up to 12000 characters.")
+            prompt = history.context(chat_id, task)
+            history.add_message(chat_id, "user", task)
+            def run(router):
+                answer = router.run(prompt, task_hint=task)
+                history.add_message(chat_id, "assistant", history.clip(answer), getattr(router, "last_model", ""))
+                return {"answer": history.clip(answer), "model": getattr(router, "last_model", ""),
+                        "premium": router.premium_left if router.mode != "free" else self.premium_left}
+            return self.routed(data, run)
+        if action == "suggest":
+            c = history.get_chat(chat_id)
+            if not c["root"]:
+                raise ValueError("Set the existing workspace path first.")
+            return {"files": project_index.suggest(c["root"], data.get("task", ""))}
+        if action == "plan":
+            c = history.get_chat(chat_id)
+            if not c["root"]:
+                raise ValueError("Set the existing workspace path first.")
+            task = data.get("task", "").strip()
+            if not task:
+                raise ValueError("Enter a coding task.")
+            names, tests = data.get("files", []), data.get("tests", [])
+            new = data.get("new", [])
+            if not all(isinstance(v, list) and all(isinstance(n, str) for n in v) for v in (names, tests, new)):
+                raise ValueError("Select files explicitly.")
+            context = history.context(chat_id, task, max_chars=9000)
+            gate = verification.PythonGate(c["root"], tests) if tests else None
+            def run(router):
+                plan = workspace.prepare(c["root"], context, names, new, router, gate)
+                plan["chat_id"] = chat_id
+                identifier = uuid.uuid4().hex
+                workspace.save_plan(plan, economy.state_dir() / "plans" / (identifier + ".json"))
+                history.add_message(chat_id, "user", task)
+                history.add_message(chat_id, "assistant", "Prepared local edit plan " + identifier
+                                    + " for: " + ", ".join(plan["edits"])
+                                    + (". Isolated tests passed." if gate else ". Review required."),
+                                    getattr(router, "last_model", ""))
+                return {"plan": identifier, "diff": workspace.preview(plan), "tested": bool(gate)}
+            return self.routed(data, run)
+        if action == "apply":
+            if data.get("confirm") is not True:
+                raise ValueError("Approve the reviewed diff first.")
+            identifier = data.get("plan", "")
+            if not isinstance(identifier, str) or len(identifier) != 32 or any(c not in "0123456789abcdef" for c in identifier):
+                raise ValueError("Invalid plan ID.")
+            c = history.get_chat(chat_id)
+            plan = workspace.load_plan(economy.state_dir() / "plans" / (identifier + ".json"))
+            if plan.get("chat_id") != chat_id:
+                raise ValueError("Plan belongs to a different conversation.")
+            applied = workspace.apply_plan(plan, c["root"])
+            history.add_message(chat_id, "assistant", "User approved and applied changes to: " + ", ".join(applied)
+                                + ". Inspect git diff and run trusted project tests.", "local")
+            return {"files": applied}
+        raise ValueError("Unknown action.")
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        # Never log conversations, tokens or local paths.
+        pass
+
+    def valid_host(self):
+        return self.headers.get("Host") == self.server.host
+
+    def reply(self, status, body, content_type):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def json_reply(self, status, data):
+        self.reply(status, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+    def do_GET(self):
+        if not self.valid_host() or self.path != "/":
+            self.reply(404, b"Not found", "text/plain")
+            return
+        self.reply(200, HTML.encode(), "text/html; charset=utf-8")
+
+    def do_POST(self):
+        if (self.path != "/api" or not self.valid_host()
+                or self.headers.get("Origin") != "http://" + self.server.host
+                or not hmac.compare_digest(self.headers.get("X-Economy-Token", ""), self.server.token)
+                or self.headers.get("Content-Type", "").split(";")[0] != "application/json"):
+            self.json_reply(403, {"error": "Local session authorization required."})
+            return
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= MAX_REQUEST:
+                raise ValueError("Invalid request length.")
+            self.connection.settimeout(10)
+            data = json.loads(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise ValueError("Invalid request.")
+            if not self.server.app.lock.acquire(blocking=False):
+                self.json_reply(409, {"error": "Another operation is running. Finish it first."})
+                return
+            try:
+                result = self.server.app.dispatch(data)
+            finally:
+                self.server.app.lock.release()
+            self.json_reply(200, result)
+        except (ValueError, KeyError, TypeError, OSError, RuntimeError) as e:
+            message = str(e) if isinstance(e, ValueError) and not isinstance(e, json.JSONDecodeError) else "Operation failed. Check local configuration."
+            self.json_reply(400, {"error": message[:400]})
+        except Exception:
+            self.json_reply(500, {"error": "Unexpected local error. No details were logged."})
+
+def make_server():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.host = "127.0.0.1:" + str(server.server_port)
+    server.token = secrets.token_urlsafe(32)
+    server.app = Application()
+    return server
+
+def launch(open_browser=True):
+    with make_server() as server:
+        url = "http://" + server.host + "/#" + server.token
+        print("Economy Studio local interface: " + url)
+        print("Keep this terminal open. Ctrl+C stops the local interface. Do not share the session URL.")
+        if open_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStudio stopped.")
+    return 0
