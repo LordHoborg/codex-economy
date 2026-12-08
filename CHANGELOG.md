@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.0 — Resumable project workflow and chat queue
+
+- Add local FIFO chat submissions, immediate composer clearing, cancellable waiting messages and pause on failure.
+- Persist project checkpoints and resume unfinished stages with source/test fingerprint verification.
+- Expand approved workflow scope to 20 small files / 96 KB and eight stages; use compact project maps and bounded per-file reviews for large diffs.
+- Add up to two automatic repair rounds after actual test failure or rejected review; free/local repair workers only.
+- Preserve explicit final apply, fresh premium authorization and per-connection trust. Automatic restart or daily-reset resume and unrestricted remote agent execution remain unsupported.
+
 ## 0.17.0 — Bounded multi-step project workflow
 
 - Add a local sequential chat queue with immediate composer clearing, cancellable waiting messages, request-ID deduplication, and pause on failure. Waiting payloads are process-local; a server restart does not resend them.

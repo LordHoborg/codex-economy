@@ -23,6 +23,10 @@
 
 Waiting chat payloads are held only in the running local process. They are not written to conversation history until dispatched; images are not retained after an attempt. A failed request pauses its queue. No automatic replay after server restart or a failed model response. Provider configuration changes are restricted while queued work is pending. The existing per-request trust and quota checks still apply.
 
+## Project checkpoints
+
+Resumable workflows retain task, staged source, approved path list and source/test fingerprints in the Studio-owned state directory. These files are local plaintext like the existing saved plans. Resume explicitly after reviewing the recorded task and scope; changed source or tests require a new workflow. No automatic retry of an interrupted premium request, no remote tool execution or automatic deployment, and no raw acceptance-test log upload. At most two repair rounds; apply still requires explicit review.
+
 ## Code execution and review
 
 - Model output is untrusted. Plans only target explicitly selected small text files. Check paths, symlinks, likely secrets, syntax and stale hashes before applying.

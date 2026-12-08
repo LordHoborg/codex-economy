@@ -9,6 +9,9 @@ import uuid
 
 import workspace
 
+class AcceptanceFailure(ValueError):
+    """An actual acceptance test failure, distinct from Docker setup errors."""
+
 class PythonGate:
     def __init__(self, root, names, image="python:3.12-slim"):
         self.root = Path(root).resolve(strict=True)
@@ -67,5 +70,5 @@ class PythonGate:
                 except (OSError, subprocess.TimeoutExpired):
                     pass
             if result.returncode != 0 or not re.search(r"\bRan [1-9]\d* tests?\b", report):
-                raise ValueError("Candidate failed the isolated acceptance tests.")
+                raise AcceptanceFailure("Candidate failed the isolated acceptance tests. Check the selected test contracts; raw logs remain local.")
             return edits

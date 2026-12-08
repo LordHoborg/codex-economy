@@ -78,6 +78,36 @@ class SmartTests(unittest.TestCase):
             self.assertEqual(args[args.index("--sandbox")+1],"read-only")
             self.assertEqual(args[args.index("--ask-for-approval")+1],"never")
             self.assertIn('model_provider="openai"',args)
+    def test_workflow_checkpoint_resume_and_repair(self):
+        root=Path(self.temp.name)
+        (root/"a.py").write_text("a=1\n",encoding="utf-8")
+        state={}
+        class Model:
+            last_model="fixture"
+            def __init__(self,replies):self.replies=iter(replies)
+            def run(self,prompt,validate,**kw):
+                value=next(self.replies)
+                if isinstance(value,Exception):raise value
+                return validate(json.dumps(value))
+        plan={"steps":[{"task":"change a","files":["a.py"]}]}
+        sup=Model([plan])
+        worker=Model([ValueError("temporary quota failure")])
+        with self.assertRaisesRegex(ValueError,"quota"):
+            workspace.prepare_multistep(root,"Change a",["a.py"],[],sup,worker,checkpoint=state)
+        self.assertEqual(len(state["steps"]),1)
+        self.assertEqual(state["progress"],[])
+        sup=Model([{"approved":False,"reason":"Need a=3"}])
+        worker=Model([{"edits":[{"path":"a.py","content":"a=2\n"}]},plan,
+                      {"edits":[{"path":"a.py","content":"a=3\n"}]},
+                      {"approved":True,"reason":"Corrected"}])
+        result=workspace.prepare_multistep(root,"Change a",["a.py"],[],sup,worker,checkpoint=state)
+        self.assertEqual(result["edits"]["a.py"],"a=3\n")
+        self.assertEqual(result["workflow"]["repair_round"],1)
+        self.assertEqual((root/"a.py").read_text(),"a=1\n")
+        (root/"a.py").write_text("a=99\n",encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"changed since checkpoint"):
+            workspace.prepare_multistep(root,"Change a",["a.py"],[],sup,worker,checkpoint=state)
+
     def test_smart_ordinary_starts_free(self):
         r = smart.Router("smart", 1, True)
         with patch.object(r, "candidates", return_value=[candidate("paid", "paid"), candidate("free")]), patch.object(smart, "complete", return_value="ok") as call:

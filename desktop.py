@@ -416,25 +416,49 @@ class Application:
             root = Path(c["root"]).resolve(strict=True)
             record = workspace.snapshot(root, [name])[name]
             return {"path":name,"text":record["content"]}
-        if action in ("plan","project-workflow"):
+        if action=="workflow-status":
+            history.get_chat(chat_id)
+            return workspace.workflow_summary(workspace.load_workflow(chat_id))
+        if action=="workflow-discard":
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm discarding the local staged checkpoint.")
+            workspace.discard_workflow(chat_id)
+            return {"discarded":True}
+        if action in ("plan","project-workflow","project-resume"):
             c = history.get_chat(chat_id)
             if not c["root"]:
                 raise ValueError("Set the existing workspace path first.")
-            task = data.get("task", "").strip()
-            if not task:
-                raise ValueError("Enter a coding task.")
-            names, tests = data.get("files", []), data.get("tests", [])
-            new = data.get("new", [])
+            saved=workspace.load_workflow(chat_id) if action!="plan" else None
+            if action=="project-resume":
+                if not saved:raise ValueError("No saved workflow to resume.")
+                if saved["root"]!=str(Path(c["root"]).resolve()):
+                    raise ValueError("Workspace changed; discard the old checkpoint.")
+                if saved.get("phase")=="blocked":
+                    raise ValueError("Repair limit reached. Discard the checkpoint and revise the objective.")
+                if saved["public"]!=(data.get("public") is True):
+                    raise ValueError("Restore the original reviewed data permission before resuming.")
+                task,names,tests,new=saved["task"],saved["names"],saved["tests"],saved["new"]
+            else:
+                if saved:raise ValueError("Resume or discard the existing project checkpoint first.")
+                task=data.get("task","").strip()
+                names,tests=data.get("files",[]),data.get("tests",[])
+                new=data.get("new",[])
+            if not task or len(task)>12000:
+                raise ValueError("Enter a coding task within 12,000 characters.")
             if not all(isinstance(v, list) and all(isinstance(n, str) for n in v) for v in (names, tests, new)):
                 raise ValueError("Select files explicitly.")
-            context = history.context(chat_id, task, max_chars=9000)
-            if action=="project-workflow" and data.get("confirm") is not True:
+            context = saved["context"] if saved else history.context(chat_id, task, max_chars=9000)
+            if action in ("project-workflow","project-resume") and data.get("confirm") is not True:
                 raise ValueError("Confirm the approved project scope and automatic multi-step workflow.")
             gate = verification.PythonGate(c["root"], tests) if tests else None
             def store(plan, model):
                 plan["chat_id"] = chat_id
-                identifier = uuid.uuid4().hex
-                workspace.save_plan(plan, economy.state_dir() / "plans" / (identifier + ".json"))
+                identifier = checkpoint["id"] if action!="plan" else uuid.uuid4().hex
+                destination=economy.state_dir() / "plans" / (identifier + ".json")
+                if destination.exists() and action!="plan":
+                    existing=workspace.open_saved_plan(identifier,chat_id)
+                    return {"plan":identifier,"diff":workspace.preview(existing),"tested":bool(existing.get("workflow",{}).get("tested")),"workflow":existing.get("workflow"),"premium":self.premium_left}
+                workspace.save_plan(plan,destination)
                 history.add_message(chat_id, "user", task)
                 history.add_message(chat_id, "assistant", "Prepared local edit plan " + identifier
                                     + " for: " + ", ".join(plan["edits"])
@@ -446,12 +470,17 @@ class Application:
                 def run(router):
                     return store(workspace.prepare(c["root"],context,names,new,router,gate),getattr(router,"last_model",""))
                 return self.routed(data,run)
-            use_codex=data.get("codex_supervisor") is True
-            if use_codex and (data.get("mode") not in ("smart","quality") or self.premium_left<2):
-                raise ValueError("Codex supervision requires Smart or Quality mode and two authorized premium invocations.")
+            use_codex=saved["codex"] if saved else data.get("codex_supervisor") is True
+            needed=(int(not saved or not saved.get("steps"))+int(not saved or not saved.get("initial_review"))) if use_codex else 0
+            if needed and (data.get("mode") not in ("smart","quality") or self.premium_left<needed):
+                raise ValueError("Codex supervision requires Smart or Quality mode and two authorized premium invocations for a new workflow (remaining authorized calls: "+str(needed)+").")
+            checkpoint=saved or {"version":1,"id":uuid.uuid4().hex,"chat_id":chat_id,"root":str(Path(c["root"]).resolve()),
+                                 "task":task,"context":context,"names":names,"new":new,"tests":tests,
+                                 "codex":use_codex,"public":data.get("public") is True}
+            checkpoint["error"]=""
             worker=smart.Router("free",0,data.get("public") is True,attempts=3)
             supervisor=worker
-            if use_codex:
+            if needed:
                 if not economy.quota_status()["allowed"]:
                     if data.get("live_quota") is True:
                         codex_reader.refresh_quota()
@@ -462,7 +491,7 @@ class Application:
                     account=runtime.call("account/read",{"refreshToken":False}).get("account")
                     if not isinstance(account,dict) or account.get("type")!="chatgpt":
                         raise ValueError("Existing ChatGPT login not confirmed.")
-                supervisor=smart.Router("quality",2,data.get("public") is True,attempts=1)
+                supervisor=smart.Router("quality",needed,data.get("public") is True,attempts=1)
                 supervisor.provider_filter={"codex"}
                 supervisor.live_quota=data.get("live_quota") is True
             self.project_stop.clear()
@@ -471,13 +500,19 @@ class Application:
                 self.progress={"state":"Starting project workflow","model":"","text":""}
             try:
                 plan=workspace.prepare_multistep(c["root"],context,names,new,supervisor,worker,gate,
-                                                 self.event,self.project_stop.is_set)
+                                                 self.event,self.project_stop.is_set,checkpoint=checkpoint,save=workspace.save_workflow)
                 if self.project_stop.is_set():
                     raise ValueError("Project workflow stopped. No project files were written.")
                 result=store(plan,getattr(supervisor,"last_model",""))
+                workspace.discard_workflow(chat_id)
+            except (ValueError,OSError) as exc:
+                checkpoint["error"]=str(exc)[:1600]
+                # Save only after the workspace function created validated fingerprints.
+                if "fingerprints" in checkpoint:workspace.save_workflow(checkpoint)
+                raise
             finally:
-                if use_codex:
-                    self.premium_left-=2-supervisor.premium_left
+                if needed:
+                    self.premium_left-=needed-supervisor.premium_left
                 self.project_running=False
                 with self.progress_lock:
                     self.progress={"state":"idle","model":"","text":""}
@@ -574,7 +609,7 @@ class Handler(BaseHTTPRequestHandler):
             if action=="chat-resume":
                 self.json_reply(200,queue.resume(data.get("id")))
                 return
-            if action in ("get-page","plans","list"):
+            if action in ("get-page","plans","list","workflow-status"):
                 self.json_reply(200,self.server.app.dispatch(data))
                 return
             if queue.has_pending() and action not in ("progress","preferences","save-preferences","usage"):
