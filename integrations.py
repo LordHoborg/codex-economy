@@ -158,3 +158,91 @@ def check(service,root=""):
         raise ValueError("Integration check failed or timed out.") from None
     return {"service":service,"ok":result.returncode==0,
             "note":"Existing CLI identity check only; no model inference or remote modification."}
+
+
+def ssh_target(command):
+    """Recognize simple ssh commands only, without returning their arguments."""
+    if not isinstance(command,str) or len(command)>16000:
+        return None
+    try:
+        parts=shlex.split(command,posix=True)
+    except ValueError:
+        return None
+    if not parts or parts[0].lower() not in ("ssh","ssh.exe"):
+        return None
+    # Skip only known options taking one argument. Do not recover passwords,
+    # key filenames, options, remote commands, or anything from tool output.
+    i=1
+    while i<len(parts):
+        part=parts[i]
+        if part=="--":
+            i+=1
+            break
+        if part in ("-p","-i","-l","-o","-F","-J","-b","-B","-E","-L","-R","-D","-S","-W","-w"):
+            i+=2
+            continue
+        if part in ("-4","-6","-T","-t","-tt","-v","-vv","-vvv","-q","-A","-a","-n","-N","-C","-f","-X","-x","-Y","-y"):
+            i+=1
+            continue
+        if part.startswith("-"):
+            return None
+        break
+    if i>=len(parts):
+        return None
+    target=parts[i]
+    if not SAFE_NAME.fullmatch(target) or target.count("@")>1 or target.endswith("@"):
+        return None
+    return target
+
+def ssh_history(chat):
+    if chat.get("source")!="Codex":
+        return []
+    locator=chat.get("locator","")
+    if not locator or locator=="official:codex":
+        return []
+    home=history.codex_home()
+    path=history.catalog_path(locator,home,[home/"sessions",home/"archived_sessions"])
+    if path is None:
+        return []
+    targets=set()
+    try:
+        for row in history.read_jsonl(path,history.MAX_CODEX_FILE,{"omitted":0}):
+            p=row.get("payload")
+            if row.get("type")!="response_item" or not isinstance(p,dict) or p.get("type")!="function_call" or p.get("name")!="exec_command":
+                continue
+            try:
+                args=json.loads(p.get("arguments",""))
+            except (TypeError,ValueError):
+                continue
+            target=ssh_target(args.get("cmd")) if isinstance(args,dict) else None
+            if target:
+                targets.add(target)
+            if len(targets)>=100:
+                break
+    except (OSError,ValueError):
+        return []
+    return sorted(targets)
+
+def probe_ssh(target,chat=None):
+    known=set(ssh_aliases(Path.home()))
+    if chat:
+        known.update(ssh_history(chat))
+    if not isinstance(target,str) or target not in known or not SAFE_NAME.fullmatch(target):
+        raise ValueError("Select a detected SSH alias or historical target.")
+    executable=shutil.which("ssh")
+    if not executable:
+        raise ValueError("OpenSSH client not found.")
+    # No credential harvesting; reuse existing SSH configuration/agent. Explicit
+    # user approval is required because ProxyCommand/Match may run local commands.
+    args=[executable,"-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes",
+          "-o","UpdateHostKeys=no","-o","ConnectTimeout=8","-o","ConnectionAttempts=1",
+          "-o","ControlMaster=no","-o","ClearAllForwardings=yes","-o","ForwardAgent=no",
+          "-o","ForwardX11=no","-o","PermitLocalCommand=no","--",target,"printf economy-studio-ok"]
+    env={k:v for k,v in os.environ.items() if not re.search(r"API_KEY|TOKEN|PASSWORD|SECRET",k,re.I)}
+    try:
+        result=subprocess.run(args,cwd=str(Path.home()),env=env,stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=15)
+    except (OSError,subprocess.TimeoutExpired):
+        raise ValueError("SSH check failed or timed out.") from None
+    return {"ok":result.returncode==0 and result.stdout.strip()==b"economy-studio-ok",
+            "note":"Existing SSH authentication, known-host verification and a fixed remote marker only. No project files changed."}
