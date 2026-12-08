@@ -103,7 +103,13 @@ class Application:
         if action == "native":
             args, root = history.native_command(chat_id)
             return {"command": "economy-studio native " + chat_id, "portable_command": "python launch.py native " + chat_id, "root": root,
-                    "handoff": history.context(chat_id, "Continue this work in the original session. Inspect the current workspace first.", max_chars=6500)}
+                    "handoff": history.native_handoff(chat_id)}
+        if action == "queue-handoff":
+            if data.get("confirm") is not True or self.premium_left <= 0:
+                raise ValueError("Review handoff and authorize a premium invocation first.")
+            # Reserve before calling; an ambiguous outcome must not permit endless retries.
+            self.premium_left -= 1
+            return history.queue_codex_handoff(chat_id, data.get("message", ""))
         if action == "quota":
             return economy.quota_status()
         if action == "quota-refresh":
