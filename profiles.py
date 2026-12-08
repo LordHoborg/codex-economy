@@ -116,15 +116,9 @@ def update_key(name,key,remember=False):
             backend.set_password(SERVICE,"profile:"+identifier,key)
         except Exception:
             raise ValueError("OS credential vault rejected this key.") from None
-    elif row.get("remember"):
-        if not backend:
-            raise ValueError("OS credential vault unavailable; cannot remove old saved key.")
-        try:
-            if backend.get_password(SERVICE,"profile:"+identifier):
-                backend.delete_password(SERVICE,"profile:"+identifier)
-        except Exception:
-            raise ValueError("Could not remove old saved key.") from None
-    row["remember"]=bool(remember)
+    # Re-entering an existing key with the checkbox off must not erase a saved credential.
+    # Explicit Remove selected is the only removal path.
+    row["remember"]=bool(remember or row.get("remember"))
     MEMORY[identifier]=key
     write(config)
     return True
