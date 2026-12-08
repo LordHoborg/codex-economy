@@ -18,6 +18,7 @@ import workspace
 import verification
 import project_index
 import codex_reader
+import connections
 from ui_page import HTML
 
 MAX_REQUEST = 128000
@@ -26,6 +27,8 @@ class Application:
     def __init__(self):
         self.lock = threading.Lock()
         self.premium_left = 0
+        connections.load_saved_keys()
+        self.authorization = connections.OpenRouterAuthorization()
         self.routers = {}
         self.progress_lock = threading.Lock()
         self.progress = {"state":"idle","model":"","text":""}
@@ -125,28 +128,61 @@ class Application:
                 raise ValueError("Explicitly authorize 0–5 premium invocations.")
             self.premium_left = data["calls"]
             return {"premium": self.premium_left}
+        if action == "provider-directory":
+            return connections.directory()
+        if action == "public-catalog":
+            return connections.catalog()
+        if action == "direct-catalog":
+            try:
+                return {"models":connections.direct_catalog(data["name"],data.get("account_id",""))}
+            except smart.Unavailable as exc:
+                raise ValueError(str(exc)) from None
+        if action == "connect-key":
+            connections.save_key(data["name"],data["key"],data.get("remember") is True)
+            self.routers.clear()
+            return {"ok":True}
+        if action == "forget-key":
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm removing the local credential.")
+            connections.forget_key(data["name"])
+            self.routers.clear()
+            return {"ok":True}
+        if action == "openrouter-authorize":
+            return {"url":self.authorization.begin()}
+        if action == "openrouter-exchange":
+            result=self.authorization.exchange(data.get("code",""),data.get("remember") is True)
+            self.routers.clear()
+            return result
         if action == "providers":
             return {"providers": [{"name": p.name, "billing": p.billing, "ready": p.enabled(),
-                                   "private": p.private, "models": list(p.models)} for p in smart.providers()]}
+                                   "private": p.private, "models": list(p.models), "access":p.access} for p in smart.providers()]}
         if action == "setup":
             name = data["name"]
             models = [m.strip() for m in data.get("models", "").split(",") if m.strip()]
             verified = ""
-            if name in ("groq", "nvidia"):
+            if name in ("groq", "nvidia", "cloudflare"):
                 if data.get("confirm_free") is not True:
                     raise ValueError("Confirm free-only access before configuring direct free providers.")
                 verified = (dt.date.today() + dt.timedelta(days=30)).isoformat()
             url, key_env = data.get("url", ""), data.get("key_env", "")
-            smart.configure(name, models, verified, url, key_env,
-                            data.get("private") is True, 0.5, data.get("auto") is True)
             key = data.get("key", "")
+            if key and not connections.valid_key(key):
+                raise ValueError("Invalid API key.")
+            smart.configure(name, models, verified, url, key_env,
+                            data.get("private") is True, 0.5, data.get("auto") is True,
+                            data.get("access") if name=="openrouter" else None, data.get("account_id",""))
             if key:
                 if not isinstance(key, str) or len(key) > 4000 or "\n" in key or "\r" in key:
                     raise ValueError("Invalid API key.")
                 env = smart.PRESETS[name][1] if name in smart.PRESETS else key_env
                 if not env or name == "codex":
                     raise ValueError("This provider uses no API key in Studio.")
-                os.environ[env] = key
+                if name in connections.KEY_NAMES:
+                    connections.save_key(name,key,data.get("remember") is True)
+                else:
+                    if data.get("remember") is True:
+                        raise ValueError("Use environment variables for custom provider keys.")
+                    os.environ[env] = key
             self.routers.clear()
             return {"ok": True}
         if action == "chat":
