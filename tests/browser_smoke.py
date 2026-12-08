@@ -175,6 +175,8 @@ class BrowserSmoke(unittest.TestCase):
                         page.goto("http://"+server.host+"/#"+server.token)
                         expect(page.locator("#status")).to_contain_text("Ready. Import")
                         page.locator("#conversation").select_option(identifier)
+                        expect(page.locator("#title")).to_have_text("Long prompt test")
+                        expect(page.locator("#status")).to_have_text("Ready.")
                         page.locator('[data-page="settings"]').click()
                         page.locator("#stream").uncheck()
                         page.locator('[data-page="chat"]').click()
