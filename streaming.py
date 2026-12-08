@@ -80,7 +80,7 @@ def consume(response, anthropic, emit, reported=None, allow_partial=False):
         raise smart.Unavailable("Incomplete or empty stream")
     return answer+("\n\n[Output limit reached; ask to continue.]" if limited else "")
 
-def stream_complete(candidate, prompt, output_tokens, emit):
+def stream_complete(candidate, prompt, output_tokens, emit, strict_action=False):
     p = candidate.provider
     if p.access == "discovery":
         raise smart.Unavailable("Discovery-only provider cannot perform inference")
@@ -126,16 +126,18 @@ def stream_complete(candidate, prompt, output_tokens, emit):
                     answer="\n".join(b.get("text","") for b in result.get("content",[]) if isinstance(b,dict) and b.get("type")=="text")
                     limited=result.get("stop_reason")=="max_tokens"
                     if result.get("stop_reason")=="refusal":raise smart.Unavailable("Refused response")
+                    if strict_action and result.get("stop_reason") not in ("end_turn","stop_sequence"):raise smart.Unavailable("Incomplete agent response")
                 else:
                     choice=(result.get("choices") or [{}])[0]
                     answer=choice.get("message",{}).get("content","")
                     limited=choice.get("finish_reason")=="length"
                     if choice.get("finish_reason")=="content_filter":raise smart.Unavailable("Filtered response")
+                    if strict_action and choice.get("finish_reason")!="stop":raise smart.Unavailable("Incomplete agent response")
                 if not isinstance(answer,str) or not answer.strip():raise smart.Unavailable("Empty non-stream response")
                 if limited:answer+="\n\n[Output limit reached; ask to continue.]"
                 emit(answer)
             else:
-                answer=consume(response, anthropic, emit, reported,allow_partial=True)
+                answer=consume(response, anthropic, emit, reported,allow_partial=not strict_action)
             state="ok"
             return answer
     except urllib.error.HTTPError as error:

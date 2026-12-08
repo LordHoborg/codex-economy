@@ -117,6 +117,16 @@ class LongChatTests(unittest.TestCase):
         self.assertIn(("delta","partial"),events)
         self.assertNotIn(("delta","discard"),events)
 
+    def test_strict_action_stream_never_returns_truncated_json(self):
+        action=json.dumps({"op":"list","path":"."})
+        def source(reason=None,done=False):
+            obj={"choices":[{"delta":{"content":action},"finish_reason":reason}]}
+            return io.BytesIO(("data: "+json.dumps(obj)+"\n\n"+("data: [DONE]\n\n" if done else "")).encode())
+        for response in (source(),source("length",True),source("content_filter",True)):
+            with self.assertRaises(smart.Unavailable):
+                streaming.consume(response,False,lambda _:None,allow_partial=False)
+        self.assertEqual(streaming.consume(source("stop",True),False,lambda _:None,allow_partial=False),action)
+
     def test_safe_transport_error_categories(self):
         for exc,expected,wide in [
             (urllib.error.URLError(socket.timeout("secret")), "Timeout",False),

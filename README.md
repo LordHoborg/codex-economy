@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.22.3 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.22.4 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.22.4 — recover interrupted agent decisions
+
+An interrupted free Cloudflare/Groq non-streaming decision can recover once per decision using a strict text stream and the compact context when available. Only a complete response is sent to the same action validator; incomplete streamed JSON is discarded. No operation is replayed, and no new command or file permission is granted. Authentication, rate limits, TLS and provider-wide failures are not bypassed. A recovery request can consume free usage; it cannot guarantee recovery of a persistent provider or network outage. The cross-platform absolute-path regression fixture uses the approved canonical path rather than an OS-specific temporary directory alias.
 
 ## Version 0.22.3 — recover missing reads and reduce agent context
 

@@ -677,6 +677,7 @@ class Router:
         agent_reason=""
         repair_used=False
         native_fallback_used=False
+        agent_transport_recovered=False
         stream_recovered=False
         for attempt in range(self.attempts):
             check_stop()
@@ -751,19 +752,57 @@ class Router:
                         if native:
                             return complete_agent(c,p,request_output,agent_tools)
                         return complete(c,p,request_output)
-                    try:
+                    def propose_with_recovery(p):
+                        nonlocal agent_transport_recovered, native, native_fallback_used, repair_used
                         try:
-                            answer=propose(request_prompt)
+                            try:
+                                return propose(p)
+                            except Unavailable as e:
+                                if not native or native_fallback_used or not str(e).startswith(("HTTP 400","HTTP 422")):
+                                    raise
+                                native_fallback_used=True
+                                if not hasattr(self,"native_agent_disabled"):self.native_agent_disabled=set()
+                                self.native_agent_disabled.add(c.id)
+                                native=False
+                                if on_event:on_event("context","Native tool schema rejected; using JSON action compatibility")
+                                return propose(p)
                         except Unavailable as e:
-                            if not native or native_fallback_used or not str(e).startswith(("HTTP 400","HTTP 422")):
+                            check_stop()
+                            reason=str(e).lower()
+                            # Retry generation only, never an executed operation. One extra
+                            # streaming request per decision across all candidates.
+                            if (c.premium or agent_transport_recovered or e.provider_wide
+                                    or c.provider.name not in ("cloudflare","groq")
+                                    or time.monotonic()-started>120
+                                    or not reason.startswith(("connection closed before complete","timeout waiting for","provider returned invalid json or text encoding"))):
                                 raise
-                            # Compatibility fallback only. Never bypass quota, permission or trust.
-                            native_fallback_used=True
-                            if not hasattr(self,"native_agent_disabled"):self.native_agent_disabled=set()
-                            self.native_agent_disabled.add(c.id)
-                            native=False
-                            if on_event:on_event("context","Native tool schema rejected; using JSON action compatibility")
-                            answer=propose(request_prompt)
+                            # Preserve validator feedback and the exact objective in the
+                            # runtime-provided compact alternative, not a cut source file.
+                            retry_prompt=p
+                            if fallback_prompt and estimate_tokens(fallback_prompt)<estimate_tokens(p):
+                                retry_prompt=fallback_prompt
+                                if agent_reason:retry_prompt+="\nLocal action rejection: "+agent_reason
+                            retry_prompt+="\nReturn exactly one complete JSON action as text, without commentary. Use the allowed action shapes and exact observed hashes."
+                            size=estimate_tokens(retry_prompt)
+                            limit=request_output
+                            if c.context:limit=min(limit,c.context-size-256)
+                            if groq_limit:limit=min(limit,groq_limit-size-256)
+                            if len(retry_prompt)>MAX_CONTEXT or limit<512:
+                                raise
+                            agent_transport_recovered=True
+                            # Do not keep repairing the compatibility stream on the same
+                            # candidate; another candidate can still use the fixed reason.
+                            repair_used=True
+                            if on_event:on_event("context","Recovering interrupted agent decision with a complete text stream")
+                            from streaming import stream_complete
+                            def receive(_):
+                                check_stop()
+                            time.sleep(0.5)
+                            check_stop()
+                            return stream_complete(c,retry_prompt,limit,receive,strict_action=True)
+                    try:
+                        answer=propose_with_recovery(request_prompt)
+                        check_stop()
                         value=validate(answer)
                     except ActionValidationError as e:
                         agent_reason=str(e)[:240]
@@ -776,7 +815,8 @@ class Router:
                         if len(correction)>MAX_CONTEXT or (c.context and correction_size+request_output+(tool_overhead if native else 0)>c.context) or (groq_limit and correction_size+request_output+(tool_overhead if native else 0)+256>groq_limit):
                             raise
                         if on_event:on_event("context","Correcting rejected tool action with the same model")
-                        answer=propose(correction)
+                        answer=propose_with_recovery(correction)
+                        check_stop()
                         value=validate(answer)
                 elif images:
                     answer=complete(c,request_prompt,request_output,images=images,allow_partial=True)

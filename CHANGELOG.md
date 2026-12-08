@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.4 — Interrupted decision recovery
+
+- Recover a dropped free Cloudflare/Groq model decision once via strict streamed text and compact context; validate only complete results.
+- Retain cancellation, quota, private trust, command approval and file hash guards. Never retry an executed operation.
+- Correct the cross-platform absolute-path regression fixture to use the verified canonical workspace.
+
+
 ## 0.22.3 — Agent context and automatic read recovery
 
 - Supply verified project root and normalize in-scope literal paths and terminal working directories before validation/approval.

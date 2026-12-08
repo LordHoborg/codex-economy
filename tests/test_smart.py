@@ -77,6 +77,48 @@ class SmartTests(unittest.TestCase):
         self.assertNotIn("history "*100,send.call_args.args[1])
         self.assertEqual(router.premium_left,0)
 
+    def test_agent_disconnect_recovers_once_with_complete_stream(self):
+        import agent_runtime
+        import streaming
+        c=smart.Candidate(smart.Provider("cloudflare","https://example.test","","catalog",private=True),"@cf/zai-org/glm-4.7-flash")
+        scope={"kind":"local","write":False,"commands":[]}
+        router=smart.Router("free",0,False,attempts=1)
+        router.agent_tools=agent_runtime.agent_tools(scope,{},0)
+        events=[]
+        err=smart.Unavailable("Connection closed before complete completion",30,False)
+        with patch.object(router,"candidates",return_value=[c]),patch.object(smart,"complete_agent",side_effect=err),patch.object(streaming,"stream_complete",return_value='{"op":"list","path":"."}') as stream,patch.object(smart.time,"sleep"):
+            result=router.run("Objective\n"+"history "*3000,validate=lambda x:agent_runtime.parse_action(x,scope,{},{}),
+                              fallback_prompt="Objective\nCompact context.",on_event=lambda k,v:events.append((k,v)))
+        self.assertEqual(result,{"op":"list","path":"."})
+        stream.assert_called_once()
+        self.assertTrue(stream.call_args.kwargs["strict_action"])
+        self.assertIn("Compact context",stream.call_args.args[1])
+        self.assertNotIn("history "*100,stream.call_args.args[1])
+        self.assertEqual(router.premium_left,0)
+
+    def test_agent_disconnect_recovery_never_bypasses_http_denial_or_repeats(self):
+        import agent_runtime
+        import streaming
+        candidates=[smart.Candidate(smart.Provider("groq","https://example.test","","catalog",private=True),name)
+                    for name in ("openai/gpt-oss-20b","openai/gpt-oss-120b")]
+        scope={"kind":"local","write":False,"commands":[]}
+        def configured():
+            router=smart.Router("free",0,False,attempts=2)
+            router.agent_tools=agent_runtime.agent_tools(scope,{},0)
+            return router
+        for error in (smart.Unavailable("HTTP 403",3600,True),smart.Unavailable("HTTP 429: rate or quota limit",60,True)):
+            router=configured()
+            with patch.object(router,"candidates",return_value=candidates),patch.object(smart,"complete_agent",side_effect=error),patch.object(streaming,"stream_complete") as stream:
+                with self.assertRaises(ValueError):router.run("List files",validate=lambda x:agent_runtime.parse_action(x,scope,{},{}))
+                stream.assert_not_called()
+        router=configured()
+        router.health={}
+        err=smart.Unavailable("Connection closed before complete completion",30,False)
+        with patch.object(router,"candidates",return_value=candidates),patch.object(smart,"complete_agent",side_effect=err) as call,patch.object(streaming,"stream_complete",side_effect=err) as stream,patch.object(smart.time,"sleep"):
+            with self.assertRaisesRegex(ValueError,"Connection closed"):router.run("List files",validate=lambda x:agent_runtime.parse_action(x,scope,{},{}))
+            stream.assert_called_once()
+            self.assertEqual(call.call_count,2)
+
     def test_free_only_never_uses_premium(self):
         r = smart.Router("free", 0, True)
         with patch.object(r, "candidates", return_value=[candidate("paid", "paid")]), patch.object(smart, "complete") as call:

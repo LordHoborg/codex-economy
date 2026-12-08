@@ -179,7 +179,7 @@ class AgentRuntimeTests(unittest.TestCase):
 
     def test_missing_read_recovers_without_executing_proposed_write(self):
         scope=agent_runtime.validate_scope(self.scope,self.chat)
-        actions=iter([{"op":"write","path":str(self.root/"main.py"),"expected":"missing","text":"answer=999\n"},
+        actions=iter([{"op":"write","path":str(Path(scope["root"])/"main.py"),"expected":"missing","text":"answer=999\n"},
                       {"op":"write","path":"./main.py","expected":agent_runtime.hashlib.sha256((self.root/"main.py").read_bytes()).hexdigest(),"text":"answer=2\n"},
                       {"op":"final","status":"done","text":"Updated."}])
         class Model:
