@@ -33,6 +33,7 @@ MAX_TASK = 80000
 class Application:
     def __init__(self):
         self.lock = threading.Lock()
+        self.preferences_lock=threading.Lock()
         self.premium_left = 0
         connections.load_saved_keys()
         self.authorization = connections.OpenRouterAuthorization()
@@ -411,6 +412,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid request.")
             if data.get("action") == "progress":
                 self.json_reply(200, self.server.app.snapshot_progress())
+                return
+            if data.get("action") in ("preferences","save-preferences"):
+                with self.server.app.preferences_lock:
+                    result=self.server.app.dispatch(data)
+                self.json_reply(200,result)
                 return
             if not self.server.app.lock.acquire(blocking=False):
                 self.json_reply(409, {"error": "Another operation is running. Finish it first."})
