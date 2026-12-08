@@ -2,18 +2,25 @@
 
 You only need one eligible provider to start. Every additional independent provider improves your fallback options. Never buy credits just to install this project. Provider free tiers, terms, region availability and quotas can change.
 
-Set API keys in your shell using your operating system's environment-variable or secret-manager interface. The application stores only names of environment variables, never their values. Do not paste a key into an AI conversation, command history or Git repository.
+Set API keys in your shell using your operating system's environment-variable or secret-manager interface. The application stores only names of environment variables in its configuration. Keys may optionally be saved to a supported OS credential vault, never to the project or plaintext configuration. Do not paste a key into an AI conversation, command history or Git repository.
 
-## OpenRouter (automatic catalog)
+## OpenRouter (independent catalog and optional fallback)
 
-Get an official key at https://openrouter.ai/keys and set OPENROUTER_API_KEY. No setup command is needed. The free model catalog is discovered automatically; models with unknown or nonzero listed prices are excluded. Explicit :free models and provider max_price are used, not a paid fallback. The provider data_collection restriction can reduce available endpoints. Your account's actual request limits still apply. The project never requires purchasing $10 of credit.
+For catalog-only discovery, click **Discover free model listings** or run `economy-studio catalog`. The public models endpoint is attempted without a key; if it rejects anonymous access, a configured OpenRouter key may be used for metadata. No completion is requested. To enable inference, get an official key at https://openrouter.ai/keys, set OPENROUTER_API_KEY, or click **Authorize OpenRouter in browser**. Open the official link, sign in and approve, then paste the single-use authorization code (not your password). This uses the documented headless PKCE exchange at https://openrouter.ai/docs/guides/overview/auth/oauth. The free model catalog is discovered automatically; models with unknown or nonzero listed prices are excluded. Explicit :free models and provider max_price are used, not a paid fallback. The provider data_collection restriction can reduce available endpoints. Your account's actual request limits still apply. The project never requires purchasing $10 of credit.
 
 ```sh
-economy-studio radar --public
+economy-studio setup openrouter --access discovery
+# Or allow it as a fallback (default):
+economy-studio setup openrouter --access fallback
+economy-studio catalog
 economy-studio chat --public
 ```
 
 References: https://openrouter.ai/collections/free-models and https://openrouter.ai/docs/guides/routing/provider-selection.
+
+## One-time provider setup
+
+Open Providers and keys, select a provider and follow its official setup link. Connect the independent key; for Groq/Cloudflare, confirm your account cannot incur charges and opt into automatic discovery. For NVIDIA, fetch direct model IDs and select only models you have verified are eligible. No app can exchange a general Google sign-in for third-party API permissions without that provider's supported authorization flow. Do not scrape passwords, cookies or developer dashboards to create credentials. Existing keys in environment variables are detected. To remember keys on supported platforms, optionally install `keyring` using `python -m pip install 'keyring>=25,<26'` (use the same Python as launch.py), or install the package with its `vault` extra; then choose Remember in supported OS credential vault. OS credential vault failures do not fall back to plaintext. The Remove local key button removes the local value and supported vault entry; revoke the original key on the provider site if necessary. Environment keys defined outside Studio may reappear on restart.
 
 ## Groq (independent direct API)
 
@@ -40,6 +47,18 @@ economy-studio setup nvidia --model YOUR_ELIGIBLE_MODEL --confirm-free-account -
 ```
 
 The same expiring account attestation and allowlist rules as Groq apply. Hosted API: https://integrate.api.nvidia.com/v1. See NVIDIA documentation at https://docs.nvidia.com/aiq-blueprint/2.2.0-rc1/customization/swapping-models.html. A catalog failure disables that provider temporarily rather than assuming a model is available.
+
+## Cloudflare Workers AI (independent direct API)
+
+Use https://dash.cloudflare.com/ and the official REST setup guide: https://developers.cloudflare.com/workers-ai/get-started/rest-api/. Create a scoped Workers AI token and find the 32-character account ID. Use only a verified Workers Free account that cannot incur charges; Workers Paid may bill overage. Free allocation is 10,000 Neurons per day as documented at https://developers.cloudflare.com/workers-ai/platform/pricing/ (limits may change). Some models require a paid plan and will reject free accounts; do not upgrade automatically.
+
+Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, or enter them locally in Studio. With an explicitly confirmed non-billable account, use:
+
+```sh
+economy-studio setup cloudflare --auto-discover --confirm-free-account --verified-until YYYY-MM-DD
+```
+
+Discovery reads the official model search API, bounded to the first 100 text-generation listings. It filters native @cf/ and @hf/ IDs and never routes external providers through the unified gateway. Use explicit model allowlists if preferred. The chat adapter uses the official Workers AI /ai/v1/chat/completions endpoint. Model discovery is metadata, not proof of account eligibility. HTTP 403/429 or other failures trigger conservative cooldown; no paid upgrade or quota bypass. Real-account testing remains necessary.
 
 ## Local inference (no API key)
 
