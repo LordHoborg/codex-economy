@@ -147,6 +147,19 @@ class UsageProfileTests(unittest.TestCase):
         self.assertEqual(streaming.consume(raw,False,lambda _:None,report),"ok")
         self.assertEqual(report,{"prompt_tokens":7,"completion_tokens":3})
 
+    def test_openrouter_official_balance_is_not_an_inference_attempt(self):
+        response=MagicMock()
+        response.read.return_value=b'{"data":{"free_model_daily_requests":{"limit":1000,"used":37,"remaining":963},"label":"never-store-this"}}'
+        with patch.dict(os.environ,{"OPENROUTER_API_KEY":"fixture-key"}), patch.object(connections.urllib.request,"build_opener") as build:
+            build.return_value.open.return_value.__enter__.return_value=response
+            result=connections.refresh_openrouter_balance()
+            self.assertEqual(result["remaining"],963)
+            self.assertEqual(build.return_value.open.call_args.args[0].full_url,"https://openrouter.ai/api/v1/key")
+        report=usage.report()
+        self.assertEqual(report["requests"],0)
+        self.assertEqual(report["balances"][0]["used"],37)
+        self.assertNotIn("never-store-this",json.dumps(report))
+
     def test_icon_contains_multiple_valid_png_sizes(self):
         data=app_icon.ico()
         zero,kind,n=struct.unpack_from("<HHH",data)
