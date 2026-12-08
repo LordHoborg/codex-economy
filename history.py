@@ -190,8 +190,16 @@ def parse_codex(path):
     # Prefer visible events, but use response messages when the event stream lacks
     # actual user turns or omits every assistant answer. Never concatenate mirrors.
     messages = events if any(m["role"] == "user" for m in events) else responses
-    if messages is events and not any(m["role"]=="assistant" for m in events) and any(m["role"]=="assistant" for m in responses) and sum(m["role"]=="user" for m in responses)>=sum(m["role"]=="user" for m in events):
-        messages=responses
+    if messages is events:
+        # Use the response stream only when it covers the event user turns in order.
+        event_users=[m["text"] for m in events if m["role"]=="user"]
+        response_users=[m["text"] for m in responses if m["role"]=="user"]
+        cursor=iter(response_users)
+        covers=all(any(candidate==wanted for candidate in cursor) for wanted in event_users)
+        if covers and len(response_users)>len(event_users) and any(m["role"]=="assistant" for m in responses):
+            messages=responses
+        elif covers and not any(m["role"]=="assistant" for m in events) and any(m["role"]=="assistant" for m in responses):
+            messages=responses
     record = make_record("Codex", str(meta["id"]), meta.get("cwd", ""), messages, meta.get("title", ""))
     record["locator"] = str(path.resolve())
     record["native_updated"] = dt.datetime.fromtimestamp(path.stat().st_mtime,dt.timezone.utc).isoformat()
@@ -364,7 +372,7 @@ def create_chat(title="New conversation", root=""):
 def list_chats():
     with connect() as db:
         return [dict(row) for row in db.execute(
-            "SELECT id,source,account,native_id,title,root,updated,partial FROM chats ORDER BY updated DESC LIMIT 3000")]
+            "SELECT id,source,account,native_id,title,root,updated,partial FROM chats WHERE source != 'Codex' OR imported != '[]' OR notes != '' OR EXISTS (SELECT 1 FROM messages WHERE messages.chat_id=chats.id) ORDER BY updated DESC LIMIT 3000")]
 
 def get_chat(identifier):
     with connect() as db:
@@ -593,6 +601,8 @@ def repair_codex_history():
         # cached snapshot rather than deleting the conversation or Studio turns.
         old=json.loads(row["imported"])
         clean=sanitize_snapshot(old)
+        if not any(m["role"]=="user" for m in clean):
+            clean=[]
         filtered+=len(old)-len(clean)
         first=next((m["text"] for m in clean if m["role"]=="user"),"")
         title=titles.get(row["native_id"],("", ""))[0] or clean_title(row["title"]) or clean_title(first)[:100] or "Unavailable original conversation"
