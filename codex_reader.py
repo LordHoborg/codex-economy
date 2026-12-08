@@ -12,7 +12,7 @@ import economy
 import integrations
 
 class Reader:
-    experimental=False
+    experimental=True
     def __init__(self):
         self.proc = None
         self.queue = queue.Queue(maxsize=256)
@@ -81,7 +81,7 @@ class Reader:
             raise ValueError("Codex app-server stopped.") from None
 
     def call(self, method, params=None):
-        if method not in ("initialize", "thread/list", "thread/read", "account/rateLimits/read"):
+        if method not in ("initialize", "thread/list", "thread/read", "account/rateLimits/read", "thread/items/list"):
             raise ValueError("Unsupported read-only app-server method.")
         self.seq += 1
         identifier = self.seq
@@ -162,23 +162,78 @@ def list_threads(limit=100, cursor=None, archived=False, search=""):
             "next_cursor": next_cursor}
 
 def read_thread(identifier):
+    """Read newest native items first; older servers use legacy thread/read."""
     import history
+    messages=[]
+    partial=False
     with Reader() as reader:
-        result = reader.call("thread/read", {"threadId": identifier, "includeTurns": True})
-    thread = result.get("thread")
-    if not isinstance(thread, dict) or thread.get("id") != identifier:
-        raise ValueError("Thread not available.")
-    messages = []
-    for turn in thread.get("turns", []):
-        if not isinstance(turn, dict):
-            continue
-        for item in turn.get("items", []):
-            if not isinstance(item, dict):
-                continue
-            if item.get("type") == "userMessage":
-                history.append_text(messages, "user", history.text_content(item.get("content")))
-            elif item.get("type") == "agentMessage":
-                history.append_text(messages, "assistant", item.get("text"))
-    record = history.make_record("Codex", identifier, thread.get("cwd", ""), messages, thread.get("name", ""))
-    record["locator"] = "official:codex"
+        result=reader.call("thread/read",{"threadId":identifier,"includeTurns":False})
+        thread=result.get("thread")
+        if not isinstance(thread,dict) or thread.get("id")!=identifier:
+            raise ValueError("Thread not available.")
+        cursor=None
+        seen=set()
+        newest=[]
+        retained=0
+        try:
+            for _ in range(250):
+                params={"threadId":identifier,"sortDirection":"desc","limit":20}
+                if cursor:params["cursor"]=cursor
+                page=reader.call("thread/items/list",params)
+                rows=page.get("data")
+                if not isinstance(rows,list):
+                    raise ValueError("Unsupported paginated native history.")
+                stop=False
+                for entry in rows:
+                    if not isinstance(entry,dict):
+                        continue
+                    item=entry.get("item")
+                    if not isinstance(item,dict):
+                        continue
+                    before=len(newest)
+                    history.append_native_item(newest,item)
+                    if len(newest)>before:
+                        retained+=len(newest[-1]["text"])
+                        if retained>history.MAX_TRANSCRIPT or len(newest)>history.MAX_MESSAGES:
+                            newest.pop()
+                            partial=True
+                            stop=True
+                            break
+                if stop:
+                    break
+                cursor=page.get("nextCursor")
+                if not cursor:
+                    break
+                if not isinstance(cursor,str) or cursor in seen:
+                    partial=True
+                    break
+                seen.add(cursor)
+            else:
+                partial=bool(cursor)
+            messages=list(reversed(newest))
+        except (ValueError,OSError):
+            if newest:
+                messages=list(reversed(newest))
+                partial=True
+            else:
+                # A legacy server may not support thread/items/list.
+                result=reader.call("thread/read",{"threadId":identifier,"includeTurns":True})
+                legacy=result.get("thread")
+                if not isinstance(legacy,dict) or legacy.get("id")!=identifier:
+                    raise ValueError("Thread not available.")
+                for turn in legacy.get("turns",[]):
+                    if not isinstance(turn,dict):
+                        continue
+                    for item in turn.get("items",[]):
+                        if isinstance(item,dict):
+                            history.append_native_item(messages,item)
+                partial=True
+    if not messages:
+        raise ValueError("No visible native messages returned.")
+    # A bounded latest page can start with an assistant answer. Keep it when
+    # user messages also exist instead of treating it as a new conversation.
+    record=history.make_record("Codex",identifier,thread.get("cwd",""),messages,thread.get("name",""))
+    record["partial"]=bool(record["partial"] or partial)
+    record["locator"]="official:codex"
+    record["native_updated"]=history.stamp()
     return record
