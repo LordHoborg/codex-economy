@@ -62,6 +62,10 @@ def consume(response, anthropic, emit):
 
 def stream_complete(candidate, prompt, output_tokens, emit):
     p = candidate.provider
+    if p.access == "discovery":
+        raise smart.Unavailable("Discovery-only provider cannot perform inference")
+    if p.name == "cloudflare":
+        return smart.complete(candidate, prompt, output_tokens)
     if p.billing == "subscription":
         return smart.complete(candidate, prompt, output_tokens)
     anthropic = p.name == "anthropic"
