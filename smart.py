@@ -145,6 +145,8 @@ def transport(provider, endpoint, body=None):
             raise Unavailable("Missing API key", 300, True)
         headers["Authorization"] = "Bearer " + key
         if provider.name == "anthropic":
+            headers.pop("Authorization", None)
+            headers["x-api-key"] = key
             headers["anthropic-version"] = "2023-06-01"
     data = None
     if body is not None:
@@ -373,7 +375,7 @@ class Router:
                     print("Discovery skipped: " + p.name + " (" + str(e) + ")", file=sys.stderr)
         return result
 
-    def run(self, prompt, validate=None, task_hint=None, output_tokens=MAX_OUTPUT):
+    def run(self, prompt, validate=None, task_hint=None, output_tokens=MAX_OUTPUT, on_event=None, stream=False):
         if not prompt.strip() or len(prompt) > MAX_CONTEXT or not 1 <= output_tokens <= MAX_OUTPUT:
             raise ValueError("Empty or oversized task/output.")
         if economy.SECRET.search(prompt):
@@ -401,18 +403,28 @@ class Router:
                 self.premium_left -= 1
             print("Route: " + c.id + (" [premium]" if c.premium else " [free/local]"), file=sys.stderr)
             start = time.monotonic()
+            if on_event:
+                on_event("route", c.id)
             try:
                 request_prompt = prompt + ("\nPrevious candidate failed local validation. Produce a corrected result following the requested format." if failed_validation else "")
-                answer = complete(c, request_prompt, output_tokens)
+                if stream and on_event and validate is None and c.provider.billing != "subscription":
+                    from streaming import stream_complete
+                    answer = stream_complete(c, request_prompt, output_tokens, lambda text: on_event("delta", text))
+                else:
+                    answer = complete(c, request_prompt, output_tokens)
                 value = validate(answer) if validate else answer
             except Unavailable as e:
                 record(self.health, c, False, time.monotonic() - start, e.cooldown, e.provider_wide)
                 print("Switch: " + str(e), file=sys.stderr)
+                if on_event:
+                    on_event("switch", str(e))
                 continue
             except ValueError:
                 failed_validation = True
                 record(self.health, c, False, time.monotonic() - start, 30, checked=True)
                 print("Switch: response failed local validation", file=sys.stderr)
+                if on_event:
+                    on_event("switch", "Validation failed")
                 continue
             record(self.health, c, True, time.monotonic() - start, validated=validate is not None)
             self.last_model = c.id
