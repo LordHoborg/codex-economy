@@ -12,7 +12,7 @@ You need Python 3.11+ (from https://www.python.org/downloads/). The portable UI 
 
 ### Option A — portable ZIP (simplest)
 
-1. [Download the current preview ZIP](https://github.com/LordHoborg/codex-economy/archive/refs/heads/v0.3-workspace-history.zip).
+1. [Download the current preview ZIP](https://github.com/LordHoborg/codex-economy/archive/refs/heads/main.zip).
 2. Extract it to a normal folder outside your private project.
 3. On Windows, double-click **Start Studio.cmd**. On macOS/Linux, open a terminal in the extracted folder and run:
 
@@ -27,7 +27,7 @@ On Windows you can also run py -3 launch.py. A browser opens on a private 127.0.
 If you already use pipx and Git:
 
 ```sh
-pipx install git+https://github.com/LordHoborg/codex-economy.git@v0.3-workspace-history
+pipx install git+https://github.com/LordHoborg/codex-economy.git
 economy-studio
 ```
 
@@ -35,13 +35,17 @@ The same command opens the interface; economy-studio --help lists CLI features. 
 
 ## First use
 
-1. Open **Providers and keys**. If OPENROUTER_API_KEY is already set in your environment, it works automatically. Otherwise choose a supported provider, enter its official independent API key in the password field, and save. Entered keys are held only in the running process; no password or account session cookie is required. Set the environment variable outside Studio for reuse on restart.
+1. Open **Providers and keys**. If OPENROUTER_API_KEY is already set in your environment, it works automatically. Otherwise choose a supported provider, enter its official independent API key in the password field, and save. Entered keys are held only in the running process; no password or account session cookie is required. Set the environment variable outside Studio for reuse on restart. For your first free run, this key (unless already set), selecting/importing the conversation, and choosing a trusted provider are the only required setup. The original workspace is inferred where available; enter it only if missing or moved.
 2. In **Import existing conversations**, choose Codex files or Claude Code files. For Claude/ChatGPT web conversations, import an extracted official JSON export. Select an account label and the desired conversation in the grouped dropdown.
 3. Confirm the existing project directory and add any persistent project notes under **Project workspace and memory**.
 4. Choose Free only (default) or Smart. Private chats remain private by default; only explicitly trusted providers or a genuine local model may receive them. Mark a conversation public only when its history, notes, task and selected files can safely be shared.
 5. Send a message or choose **Suggest project files** and generate a reviewed edit plan. Approve the diff to apply changes to the existing project.
 
 You do not need to create a new project if you already have one. Importing history and opening the UI do not consume Codex model quota. Inference still requires at least one configured eligible provider or a real local model. Free access is subject to that provider's limits.
+
+## Context memory
+
+Select Compact (8,000 characters), Balanced (24,000, default), or Extended (100,000). Studio combines recent turns with locally ranked relevant older messages and saved notes. Context preview shows how many messages and characters will be included. Extended mode can fall back to the balanced prompt for a model whose known context capacity is too small. These are character budgets, not token guarantees. Edit plans keep a smaller history budget to leave space for source files. This is deterministic retrieval, not a semantic embedding index or LLM summarizer; no inference is used to retrieve context.
 
 ## Conversation continuity
 
@@ -54,7 +58,7 @@ You do not need to create a new project if you already have one. Importing histo
 | Other | Generic exported text JSON | Yes | Provider-specific; not implemented |
 | Studio | Persistent local conversations | Yes | Not applicable |
 
-The original transcript is never overwritten. Studio keeps a local snapshot and new Studio messages. For a supported native session it provides a resume command and copyable handoff. Refresh imports without losing your Studio turns. See [history guide](docs/history.md) for precise formats, bounds, remote-machine limitations and privacy.
+The original transcript is never overwritten. Use Sync from original to refresh the linked native snapshot. On compatible Codex versions, explicitly review and queue a Studio-only handoff to the original native UUID using the official codex queue command, after authorizing a premium invocation and refreshing quota. Native processing is not guaranteed by queue acceptance. Claude Code uses native resume and the reviewed copyable handoff. Studio keeps a local snapshot and new Studio messages. For a supported native session it provides a resume command and copyable handoff. Refresh imports without losing your Studio turns. See [history guide](docs/history.md) for precise formats, bounds, remote-machine limitations and privacy.
 
 ## Intelligent routing
 
