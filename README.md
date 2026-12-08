@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.12.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.13.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -39,6 +39,14 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.13 — long chat and verified settings
+
+Cloudflare chat now uses the documented OpenAI-compatible SSE endpoint when streaming is selected, and automatically for prompts over 4,000 characters. Non-stream JSON replies remain supported. Cloudflare inference socket timeout is 120 seconds, and a stream has a 180-second soft processing limit; socket reads may extend that limit. The router stops starting additional attempts after its 240-second soft budget. These are client settings, not guarantees of provider runtime. Timeout, DNS, TLS, incomplete response, and invalid JSON are reported separately without logging raw exception strings or credentials. A timeout does not block unrelated Cloudflare models. The current task is preserved; no automatic summarization of user instructions.
+
+Explicitly approved known Cloudflare model IDs are considered even if the first catalog page omits them. Known paid-only IDs remain blocked; unknown IDs still need catalog confirmation. Actual account entitlement and quota are not inferred from a model name. Save & connect now reads back provider settings and shows saved model IDs, connection profile and verification expiry beside the form. A saved configuration is not proof of working inference. Existing valid free-account confirmation is reflected when reopening the editor. Existing credentials and local history are retained.
+
+References: https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/ and https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/. Regression tests simulate a long Persian request through the real SSE client, first-model timeout, second-model fallback and settings readback. Live account behavior remains unverified.
 
 ## Version 0.12 — history visibility and provider recovery
 
