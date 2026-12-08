@@ -19,6 +19,9 @@ import verification
 import project_index
 import codex_reader
 import connections
+import profiles
+import preferences
+import usage
 from ui_page import HTML
 
 MAX_REQUEST = 128000
@@ -68,6 +71,34 @@ class Application:
     def dispatch(self, data):
         action = data.get("action")
         chat_id = data.get("id", "")
+        if action == "preferences":
+            return preferences.load()
+        if action == "save-preferences":
+            return preferences.save(data.get("values",{}))
+        if action == "usage":
+            report=usage.report()
+            report["profiles"]=profiles.directory()
+            report["codex"]=economy.quota_status()
+            report["cooldowns"]={k[9:]:v.get("until",0) for k,v in smart.load_health().items() if k.startswith("provider:") and isinstance(v,dict)}
+            return report
+        if action == "connection-list":
+            return {"profiles":profiles.directory()}
+        if action == "connection-add":
+            name=data["name"]
+            identifier=profiles.add(name,data.get("label",""),data.get("key",""),data.get("remember") is True)
+            profiles.select(name,identifier)
+            self.routers.clear()
+            return {"id":identifier}
+        if action == "connection-select":
+            profiles.select(data["name"],data["profile"])
+            self.routers.clear()
+            return {"ok":True}
+        if action == "connection-remove":
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm removing this local connection.")
+            profiles.remove(data["name"],data["profile"])
+            self.routers.clear()
+            return {"ok":True}
         if action == "list":
             return {"chats": history.list_chats(), "premium": self.premium_left}
         if action == "get":
@@ -157,7 +188,7 @@ class Application:
             return result
         if action == "providers":
             return {"providers": [{"name": p.name, "billing": p.billing, "ready": p.enabled(),
-                                   "private": p.private, "models": list(p.models), "access":p.access,
+                                   "private": p.private, "models": list(p.models), "access":p.access, "profile":p.profile,
                                    "auto":p.auto_discover, "verified_until":p.verified_until,
                                    "account_id":p.url.split("/accounts/",1)[1].split("/",1)[0] if p.name=="cloudflare" else "",
                                    "url":p.url if p.name not in smart.PRESETS and p.name!="codex" else "",
@@ -174,9 +205,6 @@ class Application:
             key = data.get("key", "")
             if key and not connections.valid_key(key):
                 raise ValueError("Invalid API key.")
-            smart.configure(name, models, verified, url, key_env,
-                            data.get("private") is True, 0.5, data.get("auto") is True,
-                            data.get("access") if name=="openrouter" else None, data.get("account_id",""))
             if key:
                 if not isinstance(key, str) or len(key) > 4000 or "\n" in key or "\r" in key:
                     raise ValueError("Invalid API key.")
@@ -189,6 +217,9 @@ class Application:
                     if data.get("remember") is True:
                         raise ValueError("Use environment variables for custom provider keys.")
                     os.environ[env] = key
+            smart.configure(name, models, verified, url, key_env,
+                            data.get("private") is True, 0.5, data.get("auto") is True,
+                            data.get("access") if name=="openrouter" else None, data.get("account_id",""))
             self.routers.clear()
             return {"ok": True}
         if action == "chat":
