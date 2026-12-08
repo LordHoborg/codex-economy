@@ -161,7 +161,7 @@ class AgentRuntimeTests(unittest.TestCase):
                 self.assertIn("Expected hash does not match",prompt)
                 self.assertNotIn("answer=999",prompt)
                 self.assertEqual((self.root/"main.py").read_text(),"answer=1\n")
-                name,args="write",{"path":"main.py","expected":agent_runtime.hashlib.sha256(b"answer=1\n").hexdigest(),"text":"answer=2\n"}
+                name,args="write",{"path":"main.py","expected":agent_runtime.hashlib.sha256((self.root/"main.py").read_bytes()).hexdigest(),"text":"answer=2\n"}
             elif index==3:name,args="command",{"index":0}
             elif index==4:name,args="final",{"status":"done","text":"Changed and tested."}
             else:self.fail("Unexpected repeated operation")

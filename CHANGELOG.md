@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.1 — Idle send and DNS recovery
+
+- Restore Send when no work is active or waiting; a new explicit message can recover an empty paused queue without replaying the old task. Require review after possible mutations or uncertain outcomes.
+- Allow provider retest after idle failure; retry DNS resolution once in both streaming and non-streaming transports, retaining normal TLS and authorization checks.
+- Fix Windows newline-dependent hash in the native execution regression fixture.
+
 ## 0.22.0 — Native tool proposals and action repair
 
 - Add native single-action function calling for documented Cloudflare and Groq models, with bounded JSON compatibility fallback.

@@ -30,7 +30,7 @@ class ChatQueue:
         chat,key=data.get("id"),data.get("request_id")
         if not isinstance(chat,str) or not isinstance(key,str) or not re.fullmatch(r"[a-f0-9]{32}",key):
             raise ValueError("Invalid conversation or request ID.")
-        payload={k:data[k] for k in ("id","task","images","retry","mode","public","live_quota","context_mode","stream","agent_access") if k in data}
+        payload={k:data[k] for k in ("id","task","images","retry","mode","public","live_quota","context_mode","stream","agent_access","acknowledge_failure") if k in data}
         payload["action"]="chat"
         task=payload.get("task")
         if not isinstance(task,str) or not task.strip() or len(task)>80000:
@@ -65,6 +65,17 @@ class ChatQueue:
             live=[j for j in self.jobs.values() if j["state"] in ("waiting","running","failed")]
             if len(live)>=20 or sum(j["chat"]==chat for j in live)>=10:
                 raise ValueError("Queue full (10 per conversation, 20 total). Your message was not queued.")
+            # A fresh explicit send is not a retry. If nothing else is waiting,
+            # retire the old failure instead of trapping the new message in a paused queue.
+            if chat in self.paused and not payload.get("retry") and not any(j["chat"]==chat and j["state"] in ("waiting","running") for j in live):
+                failures=[j for j in live if j["chat"]==chat and j["state"]=="failed"]
+                if any(j.get("review_required") for j in failures) and payload.get("acknowledge_failure") is not True:
+                    raise ValueError("Review the previous execution result before sending a new instruction.")
+                for j in failures:
+                    j["state"]="dismissed"
+                    j.pop("payload",None)
+                self.paused.discard(chat)
+            payload.pop("acknowledge_failure",None)
             if payload.get("retry") is True:
                 if images or any(j["chat"]==chat and j["state"]=="running" for j in live):
                     raise ValueError("Wait for the current response before retrying.")
@@ -102,10 +113,11 @@ class ChatQueue:
                         self._changed(job["chat"])
                     result=self.app.dispatch(job["payload"])
                     if result.get("status") in ("blocked","uncertain") and result.get("run_id"):
-                        outcome={"state":"failed","error":"Agent "+result["status"]+". Inspect the saved execution result before resuming the queue. Do not blindly replay this task."}
+                        review=result["status"]=="uncertain" or any(s.get("op") in ("write","mkdir","command","request_command","terminal") for s in result.get("steps",[]))
+                        outcome={"state":"failed","review_required":review,"error":"Agent "+result["status"]+". Inspect the saved execution result (run "+result["run_id"]+"). Do not blindly replay this task."}
                     else:outcome={"state":"done","model":result.get("model","")}
                 except Exception as exc:
-                    outcome={"state":"failed","error":str(exc)[:1600] if isinstance(exc,ValueError) else "Request failed; inspect local history before retrying."}
+                    outcome={"state":"failed","review_required":job["payload"].get("agent_access","none")!="none","error":str(exc)[:1600] if isinstance(exc,ValueError) else "Request failed; inspect local history before retrying."}
             with self.lock:
                 job.update(outcome)
                 if job["state"]=="failed":
@@ -130,7 +142,7 @@ class ChatQueue:
                     continue
                 p=j["payload"]
                 jobs.append({"id":j["id"],"state":j["state"],"text":p["task"],"mode":p.get("mode","free"),
-                             "images":len(p.get("images",[])),"access":p.get("agent_access","none"),"error":j.get("error",""),"retry":j["retry"],"baseline":j.get("baseline")})
+                             "images":len(p.get("images",[])),"access":p.get("agent_access","none"),"error":j.get("error",""),"review_required":j.get("review_required",False),"retry":j["retry"],"baseline":j.get("baseline")})
             active=next((j for j in self.jobs.values() if j["state"]=="running"),None)
             return {"jobs":jobs,"paused":chat in self.paused,"revision":self.revisions.get(chat,0),
                     "last":self.last.get(chat),"active_chat":active["chat"] if active else "",
@@ -163,6 +175,10 @@ class ChatQueue:
                     j["state"]="dismissed"
                     j.pop("payload",None)
                     self._changed(j["chat"])
+
+    def has_work_items(self):
+        with self.lock:
+            return any(j["state"] in ("waiting","running") for j in self.jobs.values())
 
     def has_pending(self):
         with self.lock:

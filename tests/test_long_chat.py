@@ -83,6 +83,23 @@ class LongChatTests(unittest.TestCase):
             with self.assertRaises(ValueError):smart.Router("free",0,False).run("Answer.",stream=True,on_event=lambda *_:None)
             complete.assert_not_called()
 
+    def test_dns_retry_is_bounded_and_never_retries_http_denial(self):
+        opener=MagicMock()
+        req=object()
+        dns=urllib.error.URLError(socket.gaierror("fixture"))
+        with patch.object(smart.time,"sleep"):
+            opener.open.side_effect=[dns,"recovered"]
+            self.assertEqual(smart.open_with_dns_retry(opener,req,40),"recovered")
+            self.assertEqual(opener.open.call_count,2)
+            opener.reset_mock();opener.open.side_effect=dns
+            with self.assertRaises(urllib.error.URLError):
+                smart.open_with_dns_retry(opener,req,40)
+            self.assertEqual(opener.open.call_count,2)
+            opener.reset_mock();opener.open.side_effect=urllib.error.HTTPError("https://example.test",403,"denied",{},None)
+            with self.assertRaises(urllib.error.HTTPError):
+                smart.open_with_dns_retry(opener,req,40)
+            opener.open.assert_called_once()
+
     def test_safe_transport_error_categories(self):
         for exc,expected,wide in [
             (urllib.error.URLError(socket.timeout("secret")), "Timeout",False),

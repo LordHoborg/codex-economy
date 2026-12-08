@@ -724,7 +724,7 @@ function queueControls(state,changed=true){
   list.append(row);
  }}
  $("resumeQueue").hidden=!state.paused||state.jobs.some(j=>j.state==="failed");
- $("send").textContent=state.working||state.paused?"Queue ↑":"Send ↑";
+ $("send").textContent=state.working||state.jobs.some(j=>j.state==="waiting")?"Queue ↑":"Send ↑";
  $("retryMessage").hidden=(!!linkedScope&&agentAccess!=="none")||!pendingTask||state.working;
  $("livePreview").hidden=state.active_chat!==selected;
 }
@@ -774,7 +774,9 @@ async function sendMessage(retry=false){
  const task=retry?pendingTask:(raw.trim()||(!images.length?"":"Describe the attached image."))+files.filter(f=>!f.image).map(f=>"\n\n[Attached text file: "+f.name+"]\n"+f.text+"\n[End attachment]").join("");
  if(linkedScope&&agentAccess!=="none"&&(images.length||retry||Array.from(task).length>12000)){$("chatError").hidden=false;$("chatError").textContent="Workspace agent accepts new text messages up to 12,000 characters; image input and blind retry are not supported. Nothing was sent.";return;}
  if(!task.trim()||Array.from(task).length>80000){$("chatError").hidden=false;$("chatError").textContent="Enter up to 80,000 characters including text attachments. Nothing was sent or cut.";return;}
- const payload={...route(),agent_access:agentAccess,task,images,retry,stream:$("stream").checked,request_id:requestId()};
+ const needsReview=!retry&&failedQueueJob?.review_required&&$("send").textContent.startsWith("Send");
+ if(needsReview&&!confirm("The previous agent may have made changes. Review its result before sending a NEW instruction. Continue?"))return;
+ const payload={...route(),acknowledge_failure:!!needsReview,agent_access:agentAccess,task,images,retry,stream:$("stream").checked,request_id:requestId()};
  queueSubmitting=true;$("send").disabled=true;$("chatError").hidden=true;
  // Clear synchronously; preserve the exact payload until local acknowledgement.
  if(!retry){$("task").value="";attachments=[];renderAttachments();updateLength();$("task").focus();}

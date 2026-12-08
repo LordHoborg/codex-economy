@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.22.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.22.1 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.22.1 — idle send and DNS recovery
+
+An idle failed request no longer labels the composer Queue. A fresh explicit Send with no other waiting messages retires the previous failure without replaying it. If the previous agent may have changed files, run commands, or returned an uncertain outcome, review confirmation is required. Existing waiting work remains paused until explicitly resolved. Provider tests are available after an idle failure. DNS resolution failures get one bounded retry through the normal system resolver; explicit provider retest clears DNS cooldown, not rate limits. Persistent DNS failure still requires working network/DNS access on the computer running Studio. No TLS bypass, alternate IP, proxy or paid fallback is introduced.
 
 ## Version 0.22 — reliable agent actions
 

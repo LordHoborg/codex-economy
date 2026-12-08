@@ -111,7 +111,7 @@ def stream_complete(candidate, prompt, output_tokens, emit):
     state="error"
     try:
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
-        with opener.open(req, timeout=120 if p.name=="cloudflare" else 45) as response:
+        with smart.open_with_dns_retry(opener,req,120 if p.name=="cloudflare" else 45) as response:
             observed_headers=response.headers
             if "text/event-stream" not in response.headers.get("Content-Type",""):
                 raw=response.read(economy.MAX_RESPONSE+1)

@@ -26,6 +26,7 @@ class ChatQueueTests(unittest.TestCase):
             if data["task"]=="first":
                 self.release.wait(5)
             if data["task"]=="fail":
+                self.release.wait(5)
                 raise ValueError("test failure")
             return {"model":"fixture"}
         self.app.dispatch=dispatch
@@ -83,6 +84,7 @@ class ChatQueueTests(unittest.TestCase):
     def test_failure_pauses_and_explicit_resume(self):
         self.submit(1,"fail")
         self.submit(2,"later")
+        self.release.set()
         self.wait(lambda:self.q.state(self.chat)["paused"])
         self.assertEqual(self.calls,["fail"])
         with self.assertRaises(ValueError):self.q.resume(self.chat)
@@ -90,3 +92,32 @@ class ChatQueueTests(unittest.TestCase):
         self.q.resume(self.chat)
         self.wait(lambda:not self.q.state(self.chat)["working"])
         self.assertEqual(self.calls,["fail","later"])
+
+
+    def test_idle_failure_does_not_trap_new_send(self):
+        self.release.set()
+        self.submit(1,"fail")
+        self.wait(lambda:self.q.state(self.chat)["paused"])
+        self.assertFalse(self.q.has_work_items())
+        self.submit(2,"new instruction")
+        self.wait(lambda:not self.q.state(self.chat)["working"])
+        self.assertEqual(self.calls,["fail","new instruction"])
+        self.assertFalse(self.q.state(self.chat)["paused"])
+        self.assertEqual(self.q.state(self.chat)["jobs"],[])
+
+    def test_uncertain_agent_requires_review_before_new_instruction(self):
+        original=self.app.dispatch
+        def dispatch(data):
+            if data["task"]=="uncertain":
+                self.calls.append("uncertain")
+                return {"status":"uncertain","run_id":"fixture","steps":[]}
+            return original(data)
+        self.app.dispatch=dispatch
+        self.submit(1,"uncertain")
+        self.wait(lambda:self.q.state(self.chat)["paused"])
+        with self.assertRaisesRegex(ValueError,"Review"):
+            self.submit(2,"new instruction")
+        self.assertEqual(self.calls,["uncertain"])
+        self.q.enqueue({"id":self.chat,"request_id":format(2,"032x"),"task":"new instruction","mode":"free","acknowledge_failure":True})
+        self.wait(lambda:not self.q.state(self.chat)["working"])
+        self.assertEqual(self.calls,["uncertain","new instruction"])

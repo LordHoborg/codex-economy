@@ -844,12 +844,12 @@ class Handler(BaseHTTPRequestHandler):
             if action in ("get-page","plans","list","workflow-status","providers","provider-directory","connection-list","agent-access-set"):
                 self.json_reply(200,self.server.app.dispatch(data))
                 return
-            if queue.has_pending() and action not in ("progress","preferences","save-preferences","usage"):
+            if queue.has_work_items() and action not in ("progress","preferences","save-preferences","usage"):
                 # Do not let a queued task unexpectedly use a changed provider, identity,
                 # workspace or native session. Resolve waiting messages first.
                 if queue.state(data.get("id",""))["working"]:
                     raise ValueError("Chat queue is running. Wait for it to finish or remove waiting messages.")
-                if action not in ("quota","quota-refresh","quota-manual","grant","integrations","provider-list","connection-list","workflow-auto-cancel"):
+                if action not in ("quota","quota-refresh","quota-manual","grant","integrations","provider-list","connection-list","workflow-auto-cancel","test-provider"):
                     raise ValueError("Resolve or dismiss the paused chat queue before changing this setting.")
             if data.get("action") == "progress":
                 self.json_reply(200, self.server.app.snapshot_progress())

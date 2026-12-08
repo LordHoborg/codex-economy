@@ -321,6 +321,7 @@ class BrowserSmoke(unittest.TestCase):
                         expect(page.locator("#attachmentList")).to_contain_text("note.txt")
                         composer.press("Enter")
                         expect(page.locator("#failedBar")).to_be_visible()
+                        expect(page.locator("#send")).to_have_text("Send ↑")
                         expect(page.locator("#queueItems")).not_to_contain_text(task[:40])
                         page.locator("#failedDetails").click()
                         expect(page.locator("#failedTechnical")).to_contain_text("permission required")

@@ -247,7 +247,7 @@ def clear_recoverable_health(provider):
         reason=item.get("reason","")
         # Old records do not distinguish 403 from real quota exhaustion.
         # Leave unknown active account-wide locks for the reported expiry.
-        if reason and ("403" in reason or "401" in reason or "413" in reason or "Network" in reason):
+        if reason and ("403" in reason or "401" in reason or "413" in reason or "Network" in reason or "DNS lookup failed" in reason):
             item["until"]=0
     save_health(health)
     return health
@@ -266,6 +266,17 @@ def transport_failure(exc, phase):
     if isinstance(reason,(http.client.IncompleteRead,http.client.RemoteDisconnected,ConnectionResetError,BrokenPipeError)):
         return Unavailable("Connection closed before complete "+phase,30,False)
     return Unavailable("Connection or response failure during "+phase+" ("+type(reason).__name__+")",60,False)
+
+def open_with_dns_retry(opener,request,timeout):
+    """Retry a resolver failure once before any HTTP response. Keep normal DNS/TLS."""
+    try:
+        return opener.open(request,timeout=timeout)
+    except (urllib.error.URLError,socket.gaierror) as exc:
+        # HTTPError is a URLError too; never retry HTTP auth/quota failures here.
+        reason=exc.reason if isinstance(exc,urllib.error.URLError) else exc
+        if not isinstance(reason,socket.gaierror):raise
+        time.sleep(0.5)
+        return opener.open(request,timeout=timeout)
 
 def transport(provider, endpoint, body=None):
     if provider.access == "discovery" and endpoint != "/models":
@@ -298,7 +309,7 @@ def transport(provider, endpoint, body=None):
         # No redirects or environment proxy forwarding of credentials.
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
         timeout=120 if body is not None and provider.name=="cloudflare" else 40
-        with opener.open(req, timeout=timeout) as res:
+        with open_with_dns_retry(opener,req,timeout) as res:
             observed_headers=res.headers
             raw = res.read(economy.MAX_RESPONSE + 1)
         if len(raw) > economy.MAX_RESPONSE:
