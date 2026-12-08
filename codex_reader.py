@@ -2,6 +2,7 @@
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import threading
@@ -20,7 +21,8 @@ class Reader:
         if not exe:
             raise ValueError("Official Codex CLI is not installed.")
         self.proc = subprocess.Popen([exe, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, bufsize=0)
+                                     stderr=subprocess.DEVNULL, bufsize=-1,
+                                     env={k: v for k, v in os.environ.items() if not re.search(r"API_KEY|TOKEN|PASSWORD|SECRET", k, re.I)})
         def read():
             try:
                 while True:
@@ -129,7 +131,7 @@ def refresh_quota():
     with Reader() as reader:
         result = reader.call("account/rateLimits/read")
     weekly, short, days = quota_from_reply(result)
-    economy.record_quota(weekly, short, days)
+    economy.record_quota(weekly, short, days, source="official Codex app-server snapshot")
     return economy.quota_status()
 
 def list_threads(limit=100):
