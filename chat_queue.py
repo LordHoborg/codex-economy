@@ -101,6 +101,7 @@ class ChatQueue:
                         return
                     job=next((j for j in choices if j["retry"]),choices[0])
                     job["state"]="running"
+                    job["stop_event"]=threading.Event()
                     self._changed(job["chat"])
                 try:
                     scope=history.get_chat(job["chat"])
@@ -111,8 +112,11 @@ class ChatQueue:
                     with self.lock:
                         job["baseline"]=baseline
                         self._changed(job["chat"])
-                    result=self.app.dispatch(job["payload"])
-                    if result.get("status") in ("blocked","uncertain") and result.get("run_id"):
+                    result=self.app.dispatch({**job["payload"],"_stop_requested":job["stop_event"].is_set})
+                    if result.get("status")=="stopped":
+                        review=any(s.get("op") in ("write","mkdir","command","request_command","terminal") for s in result.get("steps",[]))
+                        outcome={"state":"failed" if review else "stopped","review_required":review,"error":"Stopped by user. Review completed operations before continuing." if review else "Stopped by user."}
+                    elif result.get("status") in ("blocked","uncertain") and result.get("run_id"):
                         review=result["status"]=="uncertain" or any(s.get("op") in ("write","mkdir","command","request_command","terminal") for s in result.get("steps",[]))
                         outcome={"state":"failed","review_required":review,"error":"Agent "+result["status"]+". Inspect the saved execution result (run "+result["run_id"]+"). Do not blindly replay this task."}
                     else:outcome={"state":"done","model":result.get("model","")}
@@ -120,6 +124,10 @@ class ChatQueue:
                     outcome={"state":"failed","review_required":job["payload"].get("agent_access","none")!="none","error":str(exc)[:1600] if isinstance(exc,ValueError) else "Request failed; inspect local history before retrying."}
             with self.lock:
                 job.update(outcome)
+                job.pop("stop_event",None)
+                if job["state"]=="stopped":
+                    if any(j["chat"]==job["chat"] and j["state"]=="waiting" for j in self.jobs.values()):self.paused.add(job["chat"])
+                    else:self.paused.discard(job["chat"])
                 if job["state"]=="failed":
                     self.paused.add(job["chat"])
                     # Never retain image bytes after an attempt; retry requires reattachment.
@@ -142,11 +150,21 @@ class ChatQueue:
                     continue
                 p=j["payload"]
                 jobs.append({"id":j["id"],"state":j["state"],"text":p["task"],"mode":p.get("mode","free"),
-                             "images":len(p.get("images",[])),"access":p.get("agent_access","none"),"error":j.get("error",""),"review_required":j.get("review_required",False),"retry":j["retry"],"baseline":j.get("baseline")})
+                             "images":len(p.get("images",[])),"access":p.get("agent_access","none"),"error":j.get("error",""),"review_required":j.get("review_required",False),"retry":j["retry"],"baseline":j.get("baseline"),"stopping":bool(j.get("stop_event") and j["stop_event"].is_set())})
             active=next((j for j in self.jobs.values() if j["state"]=="running"),None)
             return {"jobs":jobs,"paused":chat in self.paused,"revision":self.revisions.get(chat,0),
                     "last":self.last.get(chat),"active_chat":active["chat"] if active else "",
                     "working":any(j["state"]=="running" or (j["state"]=="waiting" and j["chat"] not in self.paused) for j in self.jobs.values())}
+
+    def stop(self,chat,key):
+        with self.lock:
+            job=self.jobs.get(key)
+            if not job or job["chat"]!=chat or job["state"]!="running":
+                return {"requested":False}
+            job["stop_event"].set()
+            self.paused.add(chat)
+            self._changed(chat)
+            return {"requested":True}
 
     def cancel(self,chat,key):
         with self.lock:
@@ -171,6 +189,7 @@ class ChatQueue:
         with self.lock:
             self.closed=True
             for j in self.jobs.values():
+                if j["state"]=="running":j["stop_event"].set()
                 if j["state"]=="waiting":
                     j["state"]="dismissed"
                     j.pop("payload",None)

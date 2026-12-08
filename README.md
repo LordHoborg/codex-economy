@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.22.1 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.22.2 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.22.2 — Stop current response
+
+The composer shows Stop next to Send/Queue during a running chat or linked execution agent. Stop is cooperative: it stops reading streamed text at the next chunk and prevents new model attempts or agent operations. A blocking HTTP request or already executing command may need to finish or time out; completed changes are not undone, and provider usage may still be counted. Partial streamed text is saved as incomplete. Waiting messages remain paused until Resume queue; they are neither discarded nor automatically executed. Completed or uncertain mutations still require review. Native Codex and staged project workflow retain their own stop controls.
 
 ## Version 0.22.1 — idle send and DNS recovery
 

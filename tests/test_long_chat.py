@@ -100,6 +100,23 @@ class LongChatTests(unittest.TestCase):
                 smart.open_with_dns_retry(opener,req,40)
             opener.open.assert_called_once()
 
+    def test_stop_does_not_fallback_or_mark_provider_failed(self):
+        router=smart.Router("free",0,False)
+        stopped=[False]
+        router.stop_requested=lambda:stopped[0]
+        def stream(c,p,n,emit):
+            emit("partial")
+            stopped[0]=True
+            emit("discard")
+        events=[]
+        with patch.object(streaming,"stream_complete",side_effect=stream) as call,patch.object(smart,"complete") as fallback:
+            with self.assertRaises(smart.RequestStopped):
+                router.run("Answer the question.",stream=True,on_event=lambda k,v:events.append((k,v)))
+            call.assert_called_once()
+            fallback.assert_not_called()
+        self.assertIn(("delta","partial"),events)
+        self.assertNotIn(("delta","discard"),events)
+
     def test_safe_transport_error_categories(self):
         for exc,expected,wide in [
             (urllib.error.URLError(socket.timeout("secret")), "Timeout",False),

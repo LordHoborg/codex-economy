@@ -192,16 +192,16 @@ class Application:
                 if job.get("timer"):job["timer"].cancel()
             self.workflow_auto.clear()
 
-    def _approve_agent_command(self,chat_id,scope,argv,cwd=None):
+    def _approve_agent_command(self,chat_id,scope,argv,cwd=None,stopped=lambda:False):
         pending={"nonce":secrets.token_urlsafe(18),"chat":chat_id,"target":(scope["target"]+(" (port "+str(scope["port"])+")" if scope.get("port") else "")) if scope["target"] else "local computer",
                  "root":cwd or scope["root"],"argv":list(argv),"decision":None,"event":threading.Event()}
         with self.agent_approval_lock:self.agent_approval=pending
         self.event("context","Waiting for explicit command approval")
         try:
             deadline=time.monotonic()+120
-            while not self.agent_stop.is_set() and time.monotonic()<deadline:
+            while not self.agent_stop.is_set() and not stopped() and time.monotonic()<deadline:
                 if pending["event"].wait(.25):
-                    return pending["decision"] is True and not self.agent_stop.is_set()
+                    return pending["decision"] is True and not self.agent_stop.is_set() and not stopped()
             return False
         finally:
             with self.agent_approval_lock:
@@ -223,7 +223,7 @@ class Application:
             p["event"].set()
             return {"accepted":True}
 
-    def _run_chat_agent(self,c,task,scope):
+    def _run_chat_agent(self,c,task,scope,stop_requested=lambda:False):
         chat_id=c["id"]
         if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
             raise ValueError("Enter a non-sensitive agent task within 12,000 characters.")
@@ -233,11 +233,13 @@ class Application:
         router=smart.Router("free",0,False,attempts=3)
         history.add_message(chat_id,"user",task)
         self.agent_stop.clear();self.agent_running=True;self.agent_chat=chat_id
+        stopped=lambda:self.agent_stop.is_set() or stop_requested()
+        router.stop_requested=stopped
         with self.progress_lock:
             self.progress={"state":"Starting workspace agent","model":"","text":""}
         try:
-            result=agent_runtime.run(c,task,scope,router,self.event,self.agent_stop.is_set,
-                                     approve=lambda argv,cwd=None:self._approve_agent_command(chat_id,scope,argv,cwd),reference=reference)
+            result=agent_runtime.run(c,task,scope,router,self.event,stopped,
+                                     approve=lambda argv,cwd=None:self._approve_agent_command(chat_id,scope,argv,cwd,stopped),reference=reference)
             history.add_message(chat_id,"assistant",history.clip(result["answer"]),result["model"])
             result["premium"]=self.premium_left
             return result
@@ -578,7 +580,7 @@ class Application:
                 c=history.get_chat(chat_id)
                 scope=agent_runtime.validate_scope(saved_scope,c)
                 if scope["root"]!=saved_scope["root"]:raise ValueError("Workspace path changed. Review and link it again.")
-                return self._run_chat_agent(c,task,{**agent_runtime.effective_scope(scope,access),"pinned":True})
+                return self._run_chat_agent(c,task,{**agent_runtime.effective_scope(scope,access),"pinned":True},data["_stop_requested"]) if "_stop_requested" in data else self._run_chat_agent(c,task,{**agent_runtime.effective_scope(scope,access),"pinned":True})
             if access!="none":raise ValueError("No approved project access. Link the workspace first.")
             if retry and images:
                 raise ValueError("For an image retry, edit the original message and attach the image again.")
@@ -598,9 +600,17 @@ class Application:
             def run(router):
                 with self.progress_lock:
                     self.progress = {"state":"discovering","model":"","text":""}
+                router.stop_requested=data.get("_stop_requested",lambda:False)
                 try:
                     answer = router.run(prompt, task_hint=task, on_event=self.event, stream=data.get("stream") is True, fallback_prompt=fallback, images=images)
+                except smart.RequestStopped:
+                    partial=self.snapshot_progress()
+                    text=partial["text"] if partial["state"]=="streaming" else ""
+                    answer=(text+"\n\n" if text else "")+"[Stopped by user. Response incomplete.]"
+                    history.add_message(chat_id,"assistant",history.clip(answer),partial["model"])
+                    return {"answer":history.clip(answer),"status":"stopped","model":partial["model"]}
                 finally:
+                    router.stop_requested=lambda:False
                     with self.progress_lock:
                         self.progress = {"state":"idle","model":"","text":""}
                 history.add_message(chat_id, "assistant", history.clip(answer), getattr(router, "last_model", ""))
@@ -806,6 +816,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 raise ValueError("Invalid request.")
             data.pop("_automatic",None)  # Internal scheduler marker cannot be supplied by a browser.
+            data.pop("_stop_requested",None)
             if data.get("action") == "native-stop":
                 running=self.server.app.native_running
                 if running:self.server.app.native_stop.set()
@@ -834,6 +845,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if action=="chat-queue":
                 self.json_reply(200,queue.state(data.get("id","")))
+                return
+            if action=="chat-stop":
+                self.json_reply(200,queue.stop(data.get("id"),data.get("request_id")))
                 return
             if action=="chat-cancel":
                 self.json_reply(200,queue.cancel(data.get("id"),data.get("request_id")))

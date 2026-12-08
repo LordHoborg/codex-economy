@@ -54,6 +54,9 @@ class Unavailable(Exception):
         self.cooldown = cooldown
         self.provider_wide = provider_wide
 
+class RequestStopped(RuntimeError):
+    """Cooperative local cancellation, never a provider failure."""
+
 class ActionValidationError(ValueError):
     """Fixed local rejection reason; never contains raw model output."""
 
@@ -647,6 +650,10 @@ class Router:
         return result
 
     def run(self, prompt, validate=None, task_hint=None, output_tokens=MAX_OUTPUT, on_event=None, stream=False, fallback_prompt=None, images=None):
+        def check_stop():
+            if getattr(self,"stop_requested",lambda:False)():
+                raise RequestStopped("Stopped by user.")
+        check_stop()
         if not prompt.strip() or len(prompt) > MAX_CONTEXT or not 1 <= output_tokens <= MAX_OUTPUT:
             raise ValueError("Empty or oversized task/output.")
         if economy.SECRET.search(prompt):
@@ -660,6 +667,7 @@ class Router:
         hard = complexity(task_hint or prompt) == "hard"
         started=time.monotonic()
         candidates = self.candidates()
+        check_stop()
         tried = set()
         oversized=set()
         failures=[]
@@ -671,6 +679,7 @@ class Router:
         native_fallback_used=False
         stream_recovered=False
         for attempt in range(self.attempts):
+            check_stop()
             if time.monotonic()-started>240:
                 failures.append("Time budget reached before another attempt")
                 break
@@ -709,6 +718,7 @@ class Router:
                 return base,x.id
             c=max(pool,key=ranking)
             tried.add(c.id)
+            check_stop()
             if c.premium:
                 # Reserve BEFORE the call. Failure/timeouts may still incur costs.
                 self.premium_left -= 1
@@ -736,6 +746,7 @@ class Router:
                     if native and groq_limit:
                         request_output=min(request_output,max(1,groq_limit-prompt_tokens-tool_overhead-256))
                     def propose(p):
+                        check_stop()
                         if native:
                             return complete_agent(c,p,request_output,agent_tools)
                         return complete(c,p,request_output)
@@ -771,7 +782,10 @@ class Router:
                 elif (stream or (c.provider.name=="cloudflare" and len(request_prompt)>4000)) and on_event and validate is None and c.provider.billing != "subscription":
                     from streaming import stream_complete
                     try:
-                        answer = stream_complete(c, request_prompt, request_output, lambda text: on_event("delta", text))
+                        def emit(text):
+                            check_stop()
+                            on_event("delta",text)
+                        answer = stream_complete(c, request_prompt, request_output, emit)
                     except Unavailable as e:
                         reason=str(e).lower()
                         if c.premium or stream_recovered or e.provider_wide or time.monotonic()-started>120 or not any(x in reason for x in ("connection closed","incomplete","empty stream","timeout","invalid streaming")):
@@ -779,13 +793,16 @@ class Router:
                         stream_recovered=True
                         on_event("route",c.id)
                         on_event("context","Recovering interrupted stream with a non-streaming request")
+                        check_stop()
                         answer=complete(c,request_prompt,request_output,allow_partial=True)
                 elif on_event and validate is None:
                     answer = complete(c, request_prompt, request_output, allow_partial=True)
                 else:
                     answer = complete(c, request_prompt, request_output)
+                check_stop()
                 if not agent_tools:value = validate(answer) if validate else answer
             except Unavailable as e:
+                check_stop()
                 record(self.health, c, False, time.monotonic() - start, e.cooldown, e.provider_wide,reason=str(e))
                 if str(e).startswith("HTTP 413"):
                     if fallback_prompt and selected_prompt==prompt and fallback_size<full_size:
@@ -800,6 +817,7 @@ class Router:
                     on_event("switch", str(e))
                 continue
             except ValueError as exc:
+                check_stop()
                 reason=str(exc)[:240] if isinstance(exc,ActionValidationError) else "response validation failed"
                 if agent_tools and isinstance(exc,ActionValidationError):
                     agent_reason=reason
@@ -821,6 +839,7 @@ class Router:
             record(self.health, c, True, time.monotonic() - start, validated=validate is not None)
             self.last_model = c.id
             return value
+        check_stop()
         notes=failures+getattr(self,"discovery_notes",[])
         if images and not any(c.vision for c in candidates):notes.insert(0,"No approved image-capable model available.")
         if candidates and not tried:notes.insert(0,"Models blocked by context size, cooldown or routing policy; try compact context.")

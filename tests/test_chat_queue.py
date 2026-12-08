@@ -94,6 +94,37 @@ class ChatQueueTests(unittest.TestCase):
         self.assertEqual(self.calls,["fail","later"])
 
 
+    def test_stop_active_keeps_waiting_messages_paused(self):
+        started=threading.Event()
+        stopped=threading.Event()
+        def dispatch(data):
+            self.calls.append(data["task"])
+            if data["task"]=="first":
+                started.set()
+                for _ in range(500):
+                    if data["_stop_requested"]():
+                        stopped.set()
+                        return {"status":"stopped"}
+                    time.sleep(.01)
+                raise ValueError("fixture timeout")
+            return {"model":"fixture"}
+        self.app.dispatch=dispatch
+        self.submit(1,"first")
+        self.assertTrue(started.wait(5))
+        self.submit(2,"second")
+        self.assertFalse(self.q.stop("other",format(1,"032x"))["requested"])
+        self.assertTrue(self.q.stop(self.chat,format(1,"032x"))["requested"])
+        self.assertTrue(stopped.wait(5))
+        self.wait(lambda:not self.q.state(self.chat)["working"])
+        state=self.q.state(self.chat)
+        self.assertTrue(state["paused"])
+        self.assertEqual(state["last"]["state"],"stopped")
+        self.assertEqual([j["text"] for j in state["jobs"]],["second"])
+        self.assertEqual(self.calls,["first"])
+        self.q.resume(self.chat)
+        self.wait(lambda:not self.q.state(self.chat)["working"])
+        self.assertEqual(self.calls,["first","second"])
+
     def test_idle_failure_does_not_trap_new_send(self):
         self.release.set()
         self.submit(1,"fail")

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.2 — Stop current response
+
+- Add a composer Stop control for ordinary queued chat and linked execution agents.
+- Scope cancellation to the active request, prevent additional fallback/model calls and agent operations, preserve incomplete streamed text and pause waiting work.
+- Cancellation is cooperative; already running network calls or commands may finish. No automatic rollback or guarantee of quota refund.
+
 ## 0.22.1 — Idle send and DNS recovery
 
 - Restore Send when no work is active or waiting; a new explicit message can recover an empty paused queue without replaying the old task. Require review after possible mutations or uncertain outcomes.
