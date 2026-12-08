@@ -26,11 +26,17 @@ class Application:
     def __init__(self):
         self.lock = threading.Lock()
         self.premium_left = 0
+        self.routers = {}
 
     def routed(self, data, operation):
         mode = data.get("mode", "free")
         public = data.get("public") is True
-        router = smart.Router(mode, self.premium_left if mode != "free" else 0, public)
+        key = (mode, public)
+        if key not in self.routers:
+            self.routers[key] = smart.Router(mode, self.premium_left if mode != "free" else 0, public)
+        router = self.routers[key]
+        router.premium_left = self.premium_left if mode != "free" else 0
+        router.health = smart.load_health()
         try:
             return operation(router)
         finally:
@@ -66,7 +72,8 @@ class Application:
                                                 data.get("account", "Local"))}
         if action == "native":
             args, root = history.native_command(chat_id)
-            return {"command": "economy-studio native " + chat_id, "root": root}
+            return {"command": "economy-studio native " + chat_id, "root": root,
+                    "handoff": history.context(chat_id, "Continue this work in the original session. Inspect the current workspace first.", max_chars=6500)}
         if action == "quota":
             return economy.quota_status()
         if action == "quota-refresh":
@@ -104,6 +111,7 @@ class Application:
                 if not env or name == "codex":
                     raise ValueError("This provider uses no API key in Studio.")
                 os.environ[env] = key
+            self.routers.clear()
             return {"ok": True}
         if action == "chat":
             task = data.get("task", "").strip()
@@ -147,6 +155,11 @@ class Application:
                                     getattr(router, "last_model", ""))
                 return {"plan": identifier, "diff": workspace.preview(plan), "tested": bool(gate)}
             return self.routed(data, run)
+        if action == "plans":
+            return {"plans": workspace.list_plans(chat_id)}
+        if action == "plan-read":
+            plan = workspace.open_saved_plan(data.get("plan", ""), chat_id)
+            return {"diff": workspace.preview(plan), "root": plan["root"], "applied": bool(plan.get("applied"))}
         if action == "apply":
             if data.get("confirm") is not True:
                 raise ValueError("Approve the reviewed diff first.")
@@ -154,10 +167,12 @@ class Application:
             if not isinstance(identifier, str) or len(identifier) != 32 or any(c not in "0123456789abcdef" for c in identifier):
                 raise ValueError("Invalid plan ID.")
             c = history.get_chat(chat_id)
-            plan = workspace.load_plan(economy.state_dir() / "plans" / (identifier + ".json"))
-            if plan.get("chat_id") != chat_id:
-                raise ValueError("Plan belongs to a different conversation.")
+            plan = workspace.open_saved_plan(identifier, chat_id)
+            if plan.get("applied"):
+                raise ValueError("This plan has already been applied.")
             applied = workspace.apply_plan(plan, c["root"])
+            plan["applied"] = True
+            economy.atomic_write(economy.state_dir() / "plans" / (identifier + ".json"), json.dumps(plan, ensure_ascii=False, indent=2) + "\n")
             history.add_message(chat_id, "assistant", "User approved and applied changes to: " + ", ".join(applied)
                                 + ". Inspect git diff and run trusted project tests.", "local")
             return {"files": applied}
