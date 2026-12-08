@@ -16,4 +16,4 @@ codex-economy = "economy:main"
 economy-studio = "studio:main"
 
 [tool.setuptools]
-py-modules = ["economy", "smart", "workspace", "studio", "verification", "history", "codex_reader", "project_index", "desktop", "ui_page"]
+py-modules = ["economy", "smart", "workspace", "studio", "verification", "history", "codex_reader", "project_index", "desktop", "ui_page", "streaming"]
