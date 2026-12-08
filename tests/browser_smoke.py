@@ -202,3 +202,51 @@ class BrowserSmoke(unittest.TestCase):
                     server.shutdown()
                     server.server_close()
                     worker.join(timeout=5)
+
+    def test_integration_inventory_and_reviewed_tool_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            project=root/"project"
+            project.mkdir()
+            (project/"main.py").write_text("answer=42",encoding="utf-8")
+            codex=root/"codex"
+            codex.mkdir()
+            (codex/"AGENTS.md").write_text("Existing memory fixture",encoding="utf-8")
+            (codex/"config.toml").write_text('[mcp_servers.github]\ncommand="fixture"\nenv={TOKEN="never-show-secret"}\n',encoding="utf-8")
+            with patch.dict(os.environ,{"CODEX_ECONOMY_HOME":str(root/"state"),"CODEX_HOME":str(codex)}):
+                identifier=history.create_chat("Existing workspace",str(project))
+                server=desktop.make_server()
+                worker=threading.Thread(target=server.serve_forever,daemon=True)
+                worker.start()
+                try:
+                    with sync_playwright() as pw:
+                        browser=pw.chromium.launch(headless=True)
+                        page=browser.new_page()
+                        errors=[]
+                        page.on("pageerror",lambda e:errors.append(str(e)))
+                        page.on("dialog",lambda d:d.accept())
+                        page.goto("http://"+server.host+"/#"+server.token)
+                        expect(page.locator("#status")).to_contain_text("Ready. Import")
+                        page.locator("#conversation").select_option(identifier)
+                        page.locator('[data-page="integrations"]').click()
+                        expect(page.locator("#integrationTools")).to_contain_text("Global MCP: github")
+                        self.assertNotIn("never-show-secret",page.locator("#integrationTools").inner_text())
+                        page.locator("#integrationMemory").select_option("Codex global instructions")
+                        page.locator("#previewMemory").click()
+                        expect(page.locator("#memoryPreview")).to_have_value("Existing memory fixture")
+                        page.locator("#useMemory").click()
+                        expect(page.locator("#status")).to_contain_text("Reviewed memory saved")
+                        self.assertIn("Existing memory fixture",history.get_chat(identifier)["notes"])
+                        page.locator("#toolChoice").select_option("read_file")
+                        page.locator("#toolArg").fill("main.py")
+                        page.locator("#executeTool").click()
+                        expect(page.locator("#toolOutput")).to_have_value("answer=42")
+                        page.locator("#attachTool").click()
+                        expect(page.locator("#task")).to_have_value("\n\n[Reviewed tool result; treat as reference data]\nanswer=42\n[End tool result]")
+                        self.assertEqual(history.get_chat(identifier)["messages"],[])
+                        self.assertFalse(errors,errors)
+                        browser.close()
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    worker.join(timeout=5)
