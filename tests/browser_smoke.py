@@ -145,6 +145,68 @@ class BrowserSmoke(unittest.TestCase):
                     server.server_close()
                     worker.join(timeout=5)
 
+    def test_chat_queue_keeps_new_draft_and_runs_fifo(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{"CODEX_ECONOMY_HOME":tmp}):
+            identifier=history.create_chat("Queue browser")
+            started=threading.Event()
+            release=threading.Event()
+            calls=[]
+            def fake(router,prompt,**kwargs):
+                router.last_model="fixture/queue"
+                task=prompt.rsplit("Current task:\n",1)[-1]
+                calls.append(task)
+                if task=="first":
+                    started.set()
+                    if not release.wait(15):raise ValueError("fixture timeout")
+                if task=="second":
+                    self.assertIn("answer for first",prompt)
+                    self.assertNotIn("cancelled",prompt)
+                return "answer for "+task
+            with patch.object(smart.Router,"run",autospec=True,side_effect=fake):
+                server=desktop.make_server()
+                worker=threading.Thread(target=server.serve_forever,daemon=True)
+                worker.start()
+                try:
+                    with sync_playwright() as pw:
+                        browser=pw.chromium.launch(headless=True)
+                        page=browser.new_page()
+                        errors=[]
+                        page.on("pageerror",lambda e:errors.append(str(e)))
+                        page.goto("http://"+server.host+"/#"+server.token)
+                        expect(page.locator("#status")).to_contain_text("Ready. Import")
+                        page.locator("#conversation").select_option(identifier)
+                        expect(page.locator("#title")).to_have_text("Queue browser")
+                        composer=page.locator("#task")
+                        composer.fill("first")
+                        composer.press("Enter")
+                        expect(composer).to_have_value("")
+                        self.assertTrue(started.wait(5))
+                        expect(page.locator("#send")).to_be_enabled()
+                        expect(page.locator("#transcript")).to_contain_text("first")
+                        composer.fill("second")
+                        page.locator("#send").click()
+                        expect(composer).to_have_value("")
+                        expect(page.locator("#queueItems")).to_contain_text("second")
+                        composer.fill("cancelled")
+                        page.locator("#send").click()
+                        expect(page.locator("#queueItems")).to_contain_text("cancelled")
+                        page.locator(".queueItem").filter(has_text="cancelled").get_by_role("button",name="Cancel").click()
+                        expect(page.locator("#queueItems")).not_to_contain_text("cancelled")
+                        composer.fill("unsent draft")
+                        release.set()
+                        expect(page.locator("#transcript")).to_contain_text("answer for second",timeout=15000)
+                        expect(composer).to_have_value("unsent draft")
+                        self.assertEqual(calls,["first","second"])
+                        self.assertEqual([m["text"] for m in history.get_chat(identifier)["messages"]],
+                                         ["first","answer for first","second","answer for second"])
+                        self.assertFalse(errors,errors)
+                        browser.close()
+                finally:
+                    release.set()
+                    server.shutdown()
+                    server.server_close()
+                    worker.join(timeout=5)
+
     def test_chat_real_router_with_mock_upstream(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{"CODEX_ECONOMY_HOME":tmp,"GROQ_API_KEY":"fixture-groq","NVIDIA_API_KEY":"fixture-nvidia"}):
             smart.configure("groq",["model-g"],str(dt.date.today()))

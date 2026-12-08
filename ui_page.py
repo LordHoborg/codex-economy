@@ -628,6 +628,7 @@ bind("grant",async()=>{const calls=Number($("calls").value);if(!confirm("Authori
 function requestId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
 function queueControls(state){
  queueWorking=state.working;
+ $("conversation").disabled=queueWorking||queueSubmitting;
  $("chatQueue").hidden=!state.jobs.length&&!state.paused;
  $("queueHeading").textContent=state.paused?"Queue paused · resolve the failed request":state.jobs.filter(j=>j.state==="waiting").length+" waiting · messages run in order";
  const list=$("queueItems");list.replaceChildren();
@@ -637,6 +638,7 @@ function queueControls(state){
   const body=element("span",job.text+(job.images?" · image attached":""));body.className="queueText";body.dir="auto";
   row.append(label,body);
   if(job.state!=="running"){
+   const copy=element("button","Copy");copy.className="ghost";copy.onclick=()=>copyText(copy,job.text);row.append(copy);
    const remove=element("button",job.state==="failed"?"Dismiss":"Cancel");remove.className="ghost";
    remove.onclick=async()=>{try{await api("chat-cancel",{id:current(),request_id:job.id});await pollQueue();}catch(e){status(e.message);}};row.append(remove);
   }
@@ -665,6 +667,8 @@ async function pollQueue(){
    if(selected!==id)return;
    $("transcript").replaceChildren();
    for(const m of c.items)showMessage(m,m.origin,m.index);
+   const active=state.jobs.find(j=>j.state==="running"&&!j.retry);
+   if(active&&(active.baseline===null||c.total<=active.baseline))showMessage({role:"user",text:active.text},"Sending",null);
    historyShown=c.items.length;coverage(c);pendingTask=c.pending||"";
    $("retryMessage").hidden=!pendingTask||state.working;
    $("transcript").scrollTop=$("transcript").scrollHeight;
@@ -707,7 +711,7 @@ async function sendMessage(retry=false){
   }
   $("chatError").hidden=false;$("chatError").textContent+=($("chatError").textContent?"\n":"")+e.message;
   status("Queue submission not confirmed: "+e.message);
- }finally{queueSubmitting=false;}
+ }finally{queueSubmitting=false;$("conversation").disabled=queueWorking;}
 }
 $("resumeQueue").onclick=async()=>{try{await api("chat-resume",{id:current()});await pollQueue();}catch(e){status(e.message);}};
 setInterval(()=>{if(uiReady&&selected&&!busy)pollQueue();},500);

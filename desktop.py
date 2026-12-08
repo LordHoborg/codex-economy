@@ -582,7 +582,7 @@ class Handler(BaseHTTPRequestHandler):
                 # workspace or native session. Resolve waiting messages first.
                 if queue.state(data.get("id",""))["working"]:
                     raise ValueError("Chat queue is running. Wait for it to finish or remove waiting messages.")
-                if action in ("delete","fork-message","chat","native-turn","connection-select","connection-remove","setup","connection-add","forget-key","connect-key"):
+                if action not in ("quota","quota-refresh","quota-manual","grant","integrations","provider-list","connection-list"):
                     raise ValueError("Resolve or dismiss the paused chat queue before changing this setting.")
             if data.get("action") == "progress":
                 self.json_reply(200, self.server.app.snapshot_progress())

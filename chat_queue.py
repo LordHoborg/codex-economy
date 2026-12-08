@@ -82,6 +82,10 @@ class ChatQueue:
                 with self.app.lock:
                     if self.closed:
                         return
+                    baseline=history.chat_page(job["chat"])["total"]
+                    with self.lock:
+                        job["baseline"]=baseline
+                        self._changed(job["chat"])
                     result=self.app.dispatch(job["payload"])
                 outcome={"state":"done","model":result.get("model","")}
             except Exception as exc:
@@ -110,7 +114,7 @@ class ChatQueue:
                     continue
                 p=j["payload"]
                 jobs.append({"id":j["id"],"state":j["state"],"text":p["task"],"mode":p.get("mode","free"),
-                             "images":len(p.get("images",[])),"error":j.get("error",""),"retry":j["retry"]})
+                             "images":len(p.get("images",[])),"error":j.get("error",""),"retry":j["retry"],"baseline":j.get("baseline")})
             active=next((j for j in self.jobs.values() if j["state"]=="running"),None)
             return {"jobs":jobs,"paused":chat in self.paused,"revision":self.revisions.get(chat,0),
                     "last":self.last.get(chat),"active_chat":active["chat"] if active else "",
