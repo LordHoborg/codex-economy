@@ -97,3 +97,37 @@ class HistoryRoutingTests(unittest.TestCase):
             self.assertEqual(smart.Router("free",0,True).run(task),"answer")
             self.assertEqual(complete.call_args.args[0].provider.name,"cloudflare")
             self.assertEqual(complete.call_args.args[1],task)
+
+    def test_local_sync_preserves_studio_messages_and_original_file(self):
+        path=self.root/"rollout.jsonl"
+        rows=[{"type":"session_meta","payload":{"id":"fixture-local","cwd":str(self.root)}},
+              {"type":"event_msg","payload":{"type":"user_message","message":"Original question"}},
+              {"type":"event_msg","payload":{"type":"agent_message","message":"Original answer"}}]
+        path.write_text("\n".join(json.dumps(x) for x in rows)+"\n",encoding="utf-8")
+        identifier=history.store_import(history.parse_codex(path))
+        history.add_message(identifier,"user","Studio question")
+        history.add_message(identifier,"assistant","External answer","fixture/free")
+        rows.extend([{"type":"event_msg","payload":{"type":"user_message","message":"New native question"}},
+                     {"type":"event_msg","payload":{"type":"agent_message","message":"New native answer"}}])
+        path.write_text("\n".join(json.dumps(x) for x in rows)+"\n",encoding="utf-8")
+        original=path.read_bytes()
+        with patch.object(codex_reader,"read_thread") as rpc, patch.object(history,"native_catalog",return_value=({},"fixture",0)):
+            self.assertTrue(history.sync_local_native(identifier)["changed"])
+            self.assertFalse(history.sync_local_native(identifier)["changed"])
+            rpc.assert_not_called()
+        c=history.get_chat(identifier)
+        self.assertEqual(c["imported"][-1]["text"],"New native answer")
+        self.assertEqual(c["messages"][-1]["text"],"External answer")
+        self.assertEqual(path.read_bytes(),original)
+
+    def test_local_sync_does_not_replace_divergent_native_history(self):
+        path=self.root/"rollout.jsonl"
+        rows=[{"type":"session_meta","payload":{"id":"fixture-local"}},
+              {"type":"event_msg","payload":{"type":"user_message","message":"Original question"}}]
+        path.write_text("\n".join(json.dumps(x) for x in rows)+"\n",encoding="utf-8")
+        identifier=history.store_import(history.parse_codex(path))
+        rows[-1]["payload"]["message"]="Different question"
+        path.write_text("\n".join(json.dumps(x) for x in rows)+"\n",encoding="utf-8")
+        with patch.object(history,"native_catalog",return_value=({},"fixture",0)):
+            self.assertFalse(history.sync_local_native(identifier)["changed"])
+        self.assertEqual(history.get_chat(identifier)["imported"][0]["text"],"Original question")
