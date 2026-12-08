@@ -10,6 +10,7 @@ import economy
 import smart
 import workspace
 import studio
+import verification
 
 def candidate(name, billing="catalog", private=False):
     return smart.Candidate(smart.Provider(name, "https://example.test", "", billing, private=private), "test:free")
@@ -45,6 +46,24 @@ class SmartTests(unittest.TestCase):
             self.assertTrue(call.call_args.args[0].premium)
             self.assertEqual(r.premium_left, 0)
             self.assertEqual(call.call_count, 3)
+
+    def test_hard_task_tries_free_then_escalates(self):
+        r = smart.Router("smart", 1, True)
+        with patch.object(r, "candidates", return_value=[candidate("free"), candidate("paid", "paid")]), patch.object(
+            smart, "complete", side_effect=[smart.Unavailable("failure"), "ok"]
+        ) as call:
+            self.assertEqual(r.run("Review architecture"), "ok")
+            self.assertFalse(call.call_args_list[0].args[0].premium)
+            self.assertTrue(call.call_args_list[1].args[0].premium)
+
+    def test_anthropic_native_adapter(self):
+        p = smart.parse_provider("anthropic", {"models": ["test-claude"]})
+        c = smart.Candidate(p, "test-claude")
+        with patch.object(smart, "transport", return_value={"content": [{"type": "text", "text": "ok"}]}) as request:
+            self.assertEqual(smart.complete(c, "Task", 100), "ok")
+            self.assertEqual(request.call_args.args[1], "/messages")
+            self.assertEqual(request.call_args.args[2]["max_tokens"], 100)
+            self.assertEqual(p.billing, "paid")
 
     def test_premium_failure_consumes_call_budget(self):
         r = smart.Router("quality", 1, True)
@@ -168,6 +187,32 @@ class WorkspaceTests(unittest.TestCase):
         plan = {"version": 1, "root": str(self.root), "files": records, "edits": {"new.py": "x = 2\n"}}
         self.assertEqual(workspace.apply_plan(plan, self.root), ["new.py"])
         self.assertTrue((self.root / "new.py").exists())
+
+    def test_gate_failure_triggers_model_retry(self):
+        r = smart.Router("smart", 1, True)
+        class Gate:
+            tests = {"test_main.py": {}}
+            def check(self, edits, originals):
+                if edits["main.py"] != "x = 3\n":
+                    raise ValueError("tests failed")
+                return edits
+        bad = json.dumps({"edits": [{"path": "main.py", "content": "x = 2\n"}]})
+        good = json.dumps({"edits": [{"path": "main.py", "content": "x = 3\n"}]})
+        with patch.object(r, "candidates", return_value=[candidate("a"), candidate("b")]), patch.object(
+            smart, "complete", side_effect=[bad, good]
+        ), patch.object(smart, "save_health"):
+            plan = workspace.prepare(self.root, "Change x", ["main.py"], [], r, Gate())
+            self.assertEqual(plan["edits"]["main.py"], "x = 3\n")
+            self.assertEqual((self.root / "main.py").read_text(), "x = 1\n")
+
+    @unittest.skipUnless(os.environ.get("ECONOMY_DOCKER_TEST") == "1", "Optional Docker integration")
+    def test_real_docker_gate(self):
+        (self.root / "test_main.py").write_text("import unittest\nimport main\nclass Test(unittest.TestCase):\n    def test_x(self):\n        self.assertEqual(main.x, 3)\n", encoding="utf-8")
+        records = workspace.snapshot(self.root, ["main.py"])
+        gate = verification.PythonGate(self.root, ["test_main.py"])
+        with self.assertRaises(ValueError):
+            gate.check({"main.py": "x = 2\n"}, records)
+        self.assertEqual(gate.check({"main.py": "x = 3\n"}, records), {"main.py": "x = 3\n"})
 
     def test_router_validates_before_accepting_plan(self):
         class FakeRouter:
