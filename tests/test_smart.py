@@ -124,6 +124,28 @@ class SmartTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             smart.parse_provider("nvidia", {})
 
+    def test_groq_account_level_discovery(self):
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}):
+            p = smart.parse_provider("groq", {"auto_discover": True, "verified_until": str(dt.date.today())})
+            with patch.object(smart, "transport", return_value={"data": [
+                {"id": "coding-model", "active": True, "context_window": 32000},
+                {"id": "whisper-audio", "active": True, "context_window": 32000},
+                {"id": "missing-metadata"},
+                {"id": "inactive", "active": False, "context_window": 32000}
+            ]}):
+                self.assertEqual([x.model for x in smart.discover(p)], ["coding-model"])
+        with self.assertRaises(ValueError):
+            smart.parse_provider("nvidia", {"auto_discover": True})
+
+    def test_probe_never_uses_premium(self):
+        with patch.object(smart.Router, "candidates", return_value=[candidate("free"), candidate("paid", "paid")]), patch.object(
+            smart, "complete", return_value='[2,14,[7,5,3],1,false]'
+        ) as call:
+            smart.probe_models(2)
+            self.assertEqual(call.call_count, 1)
+            self.assertFalse(call.call_args.args[0].premium)
+            self.assertEqual(smart.load_health()["free/test:free"]["probe_pass"], 1)
+
     def test_custom_provider_is_always_paid(self):
         p = smart.parse_provider("custom", {"url": "https://example.test/v1", "key_env": "MY_KEY", "models": ["test"], "billing": "local"})
         self.assertEqual(p.billing, "paid")
