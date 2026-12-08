@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — Direct provider preview
+
+- Separate OpenRouter metadata discovery from inference: discovery-only, fallback-only (default), and full-access policies.
+- Direct Groq/NVIDIA/Cloudflare routing, Cloudflare native model search and official chat endpoint; account-level free-only confirmation and automatic Groq/Cloudflare catalog refresh.
+- Official provider directory, existing key detection, direct model selection, optional supported OS credential vault, official OpenRouter headless PKCE authorization.
+- No automatic third-party account creation or universal Google sign-in. Direct provider access still requires legitimate authorization; free account eligibility is not independently machine-verifiable.
+
 ## 0.3.0 — Workspace and History preview
 
 - Portable ZIP launcher (Windows command file and Python entry point).
