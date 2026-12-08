@@ -345,7 +345,10 @@ class Application:
                             data.get("private") is True, 0.5, data.get("auto") is True,
                             data.get("access") if name=="openrouter" else None, data.get("account_id",""))
             self.routers.clear()
-            return {"ok": True}
+            saved=next((p for p in smart.providers() if p.name==name),None)
+            if saved is None or list(saved.models)!=models or saved.private!=(data.get("private") is True) or saved.auto_discover!=(data.get("auto") is True):
+                raise ValueError("Saved provider settings could not be verified. Reload the provider form.")
+            return {"ok":True,"saved":{"name":saved.name,"profile":saved.profile,"models":list(saved.models),"ready":saved.enabled(),"verified_until":saved.verified_until,"auto":saved.auto_discover}}
         if action == "chat":
             task = data.get("task", "")
             if not isinstance(task,str) or not task.strip() or len(task)>MAX_TASK:
