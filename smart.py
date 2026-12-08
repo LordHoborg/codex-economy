@@ -4,6 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
 import datetime as dt
 import json
+import socket
+import ssl
+import http.client
 import math
 import os
 from pathlib import Path
@@ -238,6 +241,21 @@ def clear_recoverable_health(provider):
     save_health(health)
     return health
 
+def transport_failure(exc, phase):
+    """Report a safe category, not raw exception strings (URLs can contain secrets)."""
+    reason=exc.reason if isinstance(exc,urllib.error.URLError) else exc
+    if isinstance(reason,(TimeoutError,socket.timeout)):
+        return Unavailable("Timeout waiting for "+phase+"; request may have been counted",30,False)
+    if isinstance(reason,socket.gaierror):
+        return Unavailable("DNS lookup failed",120,True)
+    if isinstance(reason,ssl.SSLError):
+        return Unavailable("TLS certificate or handshake failed",120,True)
+    if isinstance(reason,(json.JSONDecodeError,UnicodeError)):
+        return Unavailable("Provider returned invalid JSON or text encoding",30,False)
+    if isinstance(reason,(http.client.IncompleteRead,http.client.RemoteDisconnected,ConnectionResetError,BrokenPipeError)):
+        return Unavailable("Connection closed before complete "+phase,30,False)
+    return Unavailable("Connection or response failure during "+phase+" ("+type(reason).__name__+")",60,False)
+
 def transport(provider, endpoint, body=None):
     if provider.access == "discovery" and endpoint != "/models":
         raise Unavailable("Discovery-only provider cannot perform inference", 3600, True)
@@ -268,7 +286,8 @@ def transport(provider, endpoint, body=None):
     try:
         # No redirects or environment proxy forwarding of credentials.
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
-        with opener.open(req, timeout=40) as res:
+        timeout=120 if body is not None and provider.name=="cloudflare" else 40
+        with opener.open(req, timeout=timeout) as res:
             observed_headers=res.headers
             raw = res.read(economy.MAX_RESPONSE + 1)
         if len(raw) > economy.MAX_RESPONSE:
@@ -282,8 +301,8 @@ def transport(provider, endpoint, body=None):
     except urllib.error.HTTPError as error:
         observed_headers=error.headers
         raise http_failure(error,provider,endpoint) from None
-    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
-        raise Unavailable("Network or response error", 120, True) from None
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError, http.client.HTTPException) as exc:
+        raise transport_failure(exc,"catalog" if endpoint=="/models" else "completion") from None
     finally:
         usage.finish(call,provider.name,state,reported,observed_headers)
 
@@ -296,6 +315,11 @@ def discover(provider):
         return [Candidate(provider, m) for m in provider.models]
     if provider.billing == "paid":
         return [Candidate(provider, m) for m in provider.models]
+    # For manually approved Cloudflare models, known documented IDs are safe
+    # candidates even if absent from the first catalog page. Their actual account
+    # entitlement is checked by inference. Unknown IDs still need catalog proof.
+    if provider.name=="cloudflare" and provider.models and all(m in CF_FREE_AUTO or m in CF_PAID_ONLY for m in provider.models):
+        return [Candidate(provider,m,CF_FREE_AUTO[m]) for m in dict.fromkeys(provider.models) if m in CF_FREE_AUTO]
     reply = transport(provider, "/models")
     data = reply.get("result", []) if provider.name == "cloudflare" else reply.get("data", [])
     if not isinstance(data, list):
@@ -344,6 +368,9 @@ def discover(provider):
         modalities=arch.get("input_modalities",[]) if isinstance(arch,dict) else []
         vision=(provider.name=="openrouter" and "image" in modalities) or (provider.name=="groq" and model=="qwen/qwen3.8-27b")
         result.append(Candidate(provider, model, context, vision))
+    if provider.name=="cloudflare" and provider.models:
+        seen={c.model for c in result}
+        result.extend(Candidate(provider,m,CF_FREE_AUTO[m]) for m in dict.fromkeys(provider.models) if m in CF_FREE_AUTO and m not in seen)
     return result
 
 def load_health():
@@ -554,7 +581,7 @@ class Router:
         # Context metadata is in tokens, not bytes. Conservative rough estimate;
         # the upstream model is still the authoritative tokenizer.
         full_size = estimate_tokens(prompt)+(2048*len(images) if images else 0)
-        fallback_size = estimate_tokens(fallback_prompt)+(1024*len(images) if images else 0) if fallback_prompt else full_size
+        fallback_size = estimate_tokens(fallback_prompt)+(2048*len(images) if images else 0) if fallback_prompt else full_size
         hard = complexity(task_hint or prompt) == "hard"
         started=time.monotonic()
         candidates = self.candidates()
@@ -563,7 +590,7 @@ class Router:
         failures=[]
         failed_validation = False
         for attempt in range(self.attempts):
-            if time.monotonic()-started>100:
+            if time.monotonic()-started>240:
                 failures.append("Time budget reached before another attempt")
                 break
             choices = [c for c in candidates if c.id not in tried and (not images or c.vision) and eligible(
@@ -613,7 +640,7 @@ class Router:
                 request_prompt = selected_prompt + ("\nPrevious candidate failed local validation. Produce a corrected result following the requested format." if failed_validation else "")
                 if images:
                     answer=complete(c,request_prompt,request_output,images=images,allow_partial=True)
-                elif stream and on_event and validate is None and c.provider.billing != "subscription":
+                elif (stream or (c.provider.name=="cloudflare" and len(request_prompt)>4000)) and on_event and validate is None and c.provider.billing != "subscription":
                     from streaming import stream_complete
                     answer = stream_complete(c, request_prompt, request_output, lambda text: on_event("delta", text))
                 elif on_event and validate is None:
