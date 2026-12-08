@@ -82,7 +82,13 @@ class Application:
         chat_id = data.get("id", "")
         if action == "integrations":
             root=history.get_chat(chat_id)["root"] if chat_id else ""
-            return integrations.inventory(root)
+            result=integrations.inventory(root)
+            result["ssh_history"]=integrations.ssh_history(history.get_chat(chat_id)) if chat_id else []
+            return result
+        if action == "integration-ssh":
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm the explicit SSH connection check.")
+            return integrations.probe_ssh(data.get("target"),history.get_chat(chat_id) if chat_id else None)
         if action == "integration-check":
             if data.get("confirm") is not True:
                 raise ValueError("Confirm the explicit CLI identity check.")
