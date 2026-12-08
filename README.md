@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.3.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It adds a browser-based local UI, source/account conversation dropdown, read-only native history imports, persistent chat and project memory, and reviewed changes to existing project files.
+Version **0.4.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It adds a browser-based local UI, source/account conversation dropdown, read-only native history imports, persistent chat and project memory, and reviewed changes to existing project files.
 
 ## Start in minutes — no Codex required
 
@@ -35,7 +35,7 @@ The same command opens the interface; economy-studio --help lists CLI features. 
 
 ## First use
 
-1. Open **Providers and keys**. If OPENROUTER_API_KEY is already set in your environment, it works automatically. Otherwise choose a supported provider, enter its official independent API key in the password field, and save. Entered keys are held only in the running process; no password or account session cookie is required. Set the environment variable outside Studio for reuse on restart. For your first free run, this key (unless already set), selecting/importing the conversation, and choosing a trusted provider are the only required setup. The original workspace is inferred where available; enter it only if missing or moved.
+1. Open **Providers and keys**. Existing environment keys are detected. Choose an official provider, follow its setup link and connect its independent API key once (or use the official OpenRouter browser authorization and single-use code). Optional OS-vault persistence is available with keyring and a supported OS backend. No password, Google account session, purchased credits or OpenRouter key is required for independent direct inference. Confirm free-only account access and enable automatic model discovery where supported. See [provider setup](docs/providers.md).
 2. In **Import existing conversations**, choose Codex files or Claude Code files. For Claude/ChatGPT web conversations, import an extracted official JSON export. Select an account label and the desired conversation in the grouped dropdown.
 3. Confirm the existing project directory and add any persistent project notes under **Project workspace and memory**.
 4. Choose Free only (default) or Smart. Private chats remain private by default; only explicitly trusted providers or a genuine local model may receive them. Mark a conversation public only when its history, notes, task and selected files can safely be shared.
@@ -74,15 +74,19 @@ Use **Quota and premium permission** to authorize a bounded number of premium in
 
 ## Providers
 
+**Direct-first routing:** Groq, NVIDIA, Cloudflare and local inference are independent of OpenRouter. OpenRouter defaults to Fallback only (used when direct routes are unavailable or after bounded failures). Choose Discovery only to prohibit all OpenRouter inference, including legacy helper commands, or Full access to compete normally. Discover free model listings reads catalog metadata only; anonymous access is attempted first, and a connected key may be used for metadata if required. A free listing on OpenRouter is not proof of direct API eligibility.
+
+
 - OpenRouter: automatic zero-price :free catalog discovery. No credit purchase required by Studio.
 - Groq: official direct API, confirmed free-only account and optional account-level discovery.
+- Cloudflare Workers AI: independent direct API, confirmed Workers Free account, account ID and token; optional text-model catalog discovery. Hosted Workers AI models only; no external AI Gateway routing.
 - NVIDIA NIM: official direct API, currently approved free-only models and expiring account attestation.
 - Ollama-compatible loopback inference: explicitly approved truly local models.
 - Codex: official installed CLI, optional subscription bridge with fresh quota snapshot.
 - Claude API: official native Messages API, explicitly authorized paid models.
 - Other OpenAI-compatible HTTPS endpoints: explicitly configured premium adapters.
 
-See [provider setup](docs/providers.md). Free eligibility is not inferred from unknown price metadata. Groq/NVIDIA require confirmation that the account cannot incur charges. If all legitimate capacity is exhausted, Studio stops rather than evading limits.
+See [provider setup](docs/providers.md). Free eligibility is not inferred from unknown price metadata. Groq/NVIDIA/Cloudflare require confirmation that the account cannot incur charges. If all legitimate capacity is exhausted, Studio stops rather than evading limits.
 
 ## Work on an existing project
 
@@ -94,7 +98,7 @@ Review the diff, then apply. Stale source hashes and unauthorized paths are reje
 
 The optional **Read official Codex quota** action uses the installed app-server's read-only rate-limit RPC. You may opt into refreshing stale readings when eligible premium Codex routing is enabled. Unknown or unsupported quota schemas remain blocked; the manual reading is still available. No login/token scraping is used. Verify the official CLI is configured for the intended account and subscription. The bridge does not monitor every in-session quota change.
 
-Chat can show live SSE text for supported HTTP providers; disable streaming if an endpoint does not support it. Failed partial streams are not saved as final answers. Codex and validated code-edit plans use non-streaming completion in this preview.
+Chat can show live SSE text for supported HTTP providers; disable streaming if an endpoint does not support it. Failed partial streams are not saved as final answers. Codex, Cloudflare and validated code-edit plans use non-streaming completion in this preview.
 
 ## Existing Codex integration (optional)
 
@@ -122,7 +126,7 @@ CI runs on Linux, Windows and macOS with Python 3.11 and 3.12, plus a Linux Dock
 - The browser is a local interface, not a public SaaS. Use it on the machine holding the code and history. No remote deployment by default.
 - Durable chat, source snapshots, notes and plans are local and unencrypted by this application. Read [SECURITY.md](SECURITY.md) before importing private history.
 - Actual quota and monetary savings have not been established. The premium allowance counts invocations, not money or internal Codex turns.
-- No Google login, Antigravity, OpenCode dependency, scraped credentials, account sharing or paid fallback in Free mode.
+- No Google login, Antigravity, OpenCode dependency, scraped credentials, account sharing or paid fallback in Free mode. Independent providers do not share authorization or quotas; no automatic registration or universal key is available.
 
 [Architecture](docs/architecture.md) · [History](docs/history.md) · [Providers](docs/providers.md) · [Security](SECURITY.md) · [Install with Codex (optional)](docs/install-with-codex.md) · [Changelog](CHANGELOG.md)
 
