@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0 — Native tool proposals and action repair
+
+- Add native single-action function calling for documented Cloudflare and Groq models, with bounded JSON compatibility fallback.
+- Accept one complete fenced JSON object; reject duplicate fields, ambiguous batches and unsafe actions.
+- Provide fixed actionable validation feedback, one bounded same-model repair, and agent-specific routing statistics.
+- Preserve observed hashes and decision rejection metadata in local receipts. Keep file permissions, command approval, quota and data-trust checks unchanged.
+
 ## 0.21.0 — Simpler chat permissions and SSH recovery
 
 - Add explicit Full access with one-use approved terminal commands in an absolute working directory on the selected machine; no GUI or OS privilege elevation.

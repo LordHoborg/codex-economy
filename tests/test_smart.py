@@ -23,6 +23,45 @@ class SmartTests(unittest.TestCase):
         self.addCleanup(self.env.stop)
         self.addCleanup(self.temp.cleanup)
 
+    def test_agent_native_tool_proposal_and_local_repair(self):
+        import agent_runtime
+        c=smart.Candidate(smart.Provider("cloudflare","https://example.test","","catalog",private=True),"@cf/zai-org/glm-4.7-flash")
+        scope={"kind":"local","write":True,"commands":[]}
+        router=smart.Router("free",0,False,attempts=3)
+        router.agent_tools=agent_runtime.agent_tools(scope,{},0)
+        def response(name,args):
+            return {"choices":[{"finish_reason":"tool_calls","message":{"content":None,"tool_calls":[{"type":"function","function":{"name":name,"arguments":json.dumps(args)}}]}}]}
+        events=[]
+        with patch.object(router,"candidates",return_value=[c]),patch.object(smart,"transport",side_effect=[
+            response("write",{"path":"main.py","expected":"missing","text":"x=2"}),
+            response("read",{"path":"main.py"})]) as send:
+            result=router.run("Change file",validate=lambda x:agent_runtime.parse_action(x,scope,{},{}),on_event=lambda k,v:events.append((k,v)))
+            self.assertEqual(result,{"op":"read","path":"main.py"})
+            self.assertEqual(send.call_count,2)
+            self.assertIn("Read that exact file",send.call_args.args[2]["messages"][-1]["content"])
+            self.assertIn("tools",send.call_args.args[2])
+            self.assertNotIn("x=2",send.call_args.args[2]["messages"][-1]["content"])
+            self.assertTrue(any(k=="validation" for k,v in events))
+            self.assertEqual(router.premium_left,0)
+
+    def test_agent_native_compatibility_and_no_permission_bypass(self):
+        import agent_runtime
+        c=smart.Candidate(smart.Provider("groq","https://example.test","","catalog",private=True),"openai/gpt-oss-120b")
+        scope={"kind":"local","write":False,"commands":[]}
+        def configured():
+            router=smart.Router("free",0,False,attempts=3)
+            router.agent_tools=agent_runtime.agent_tools(scope,{},0)
+            return router
+        validate=lambda x:agent_runtime.parse_action(x,scope,{}, {})
+        router=configured()
+        with patch.object(router,"candidates",return_value=[c]),patch.object(smart,"complete_agent",side_effect=smart.Unavailable("HTTP 400")),patch.object(smart,"complete",return_value='{"op":"list","path":"."}') as fallback:
+            self.assertEqual(router.run("List files",validate=validate)["op"],"list")
+            fallback.assert_called_once()
+        router=configured()
+        with patch.object(router,"candidates",return_value=[c]),patch.object(smart,"complete_agent",side_effect=smart.Unavailable("HTTP 403",3600,True)),patch.object(smart,"complete") as fallback:
+            with self.assertRaisesRegex(ValueError,"403"):router.run("List files",validate=validate)
+            fallback.assert_not_called()
+
     def test_free_only_never_uses_premium(self):
         r = smart.Router("free", 0, True)
         with patch.object(r, "candidates", return_value=[candidate("paid", "paid")]), patch.object(smart, "complete") as call:

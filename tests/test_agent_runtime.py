@@ -123,6 +123,25 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertIn("fixture",value["output"])
         with self.assertRaises(ValueError):agent_runtime.effective_scope(self.scope,"full")
 
+    def test_action_decoder_accepts_single_fence_not_ambiguous_commands(self):
+        raw='{"op":"read","path":"main.py"}'
+        fence=chr(96)*3
+        self.assertEqual(agent_runtime.parse_action(fence+"json\n"+raw+"\n"+fence,self.scope,{},{}),json.loads(raw))
+        for bad in (raw+raw,'{"op":"read","op":"write","path":"main.py"}',
+                    "Explanation: "+raw, '{"op":"read","path":"../other.py"}'):
+            with self.assertRaises(agent_runtime.smart.ActionValidationError):
+                agent_runtime.parse_action(bad,self.scope,{}, {})
+        with self.assertRaisesRegex(agent_runtime.smart.ActionValidationError,"Read that exact file"):
+            agent_runtime.parse_action('{"op":"write","path":"main.py","expected":"missing","text":"x=2"}',self.scope,{},{})
+
+    def test_native_tool_schema_respects_access(self):
+        readonly=agent_runtime.effective_scope(self.scope,"read")
+        names=[t["function"]["name"] for t in agent_runtime.agent_tools(readonly,{},0)]
+        self.assertEqual(names,["list","read","final"])
+        names=[t["function"]["name"] for t in agent_runtime.agent_tools(self.scope,{0:2},0)]
+        self.assertNotIn("command",names)
+        self.assertIn("write",names)
+
     def test_scope_and_approval(self):
         with self.assertRaises(ValueError):
             desktop.Application().dispatch({"action":"agent-run","id":self.chat["id"],"scope":self.scope,"task":"Edit"})

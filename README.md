@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.21.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.22.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.22 — reliable agent actions
+
+The agent advertises native local function tools to supported Cloudflare Gemma 4, GLM-4.7-Flash and GPT-OSS-20B models and Groq GPT-OSS models. This is a typed proposal interface, not provider-hosted tool execution. Studio still validates every action and enforces the saved permissions, observed file hashes and exact command approvals. Other models use JSON actions; a single complete JSON code fence is accepted, but ambiguous/multiple objects and duplicate fields are rejected. A native HTTP 400/422 can fall back to JSON once per decision; 403/429 and trust restrictions are never bypassed. The model receives a fixed local validation reason and gets one bounded same-model correction per decision before fallback. Agent-specific validation history influences model selection. Observed file hashes are retained in the action context, and local receipts record rejection reasons and stop reason without raw rejected output. Provider entitlements and live account quota still need to be valid. Native API behavior is tested with fixtures, not a live paid or private account.
 
 ## Version 0.21 — simplified access and resilient chat
 

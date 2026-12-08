@@ -230,11 +230,58 @@ def _path(value):
         raise ValueError("Path must be relative to the approved project.")
     return value
 
+def agent_tools(scope,counts,requested):
+    """Advertise only permitted operations; local validation remains authoritative."""
+    def string(description):
+        return {"type":"string","description":description}
+    path=string("Relative path inside approved project; '.' only for listing.")
+    argv={"type":"array","items":{"type":"string"},"minItems":1,"maxItems":30}
+    definitions=[]
+    def add(name,description,props):
+        definitions.append({"type":"function","function":{"name":name,"description":description,
+            "parameters":{"type":"object","properties":props,"required":list(props),"additionalProperties":False}}})
+    add("list","List project directory",{"path":path})
+    add("read","Read project file and get its exact current hash",{"path":path})
+    if scope["write"]:
+        add("mkdir","Create a project subdirectory",{"path":path})
+        add("write","Replace a project file after reading its current hash",{"path":path,"expected":string("Exact observed SHA256 or missing"),"text":string("Complete replacement file text")})
+    remaining=[i for i in range(len(scope["commands"])) if counts.get(i,0)<2]
+    if remaining:add("command","Execute a previously approved exact command",{"index":{"type":"integer","enum":remaining}})
+    if requested<6 and scope.get("ask_commands"):
+        add("request_command","Request one-time user approval of exact command in project",{"argv":argv})
+    if requested<6 and scope.get("full"):
+        add("terminal","Request one-time approval of exact terminal command on selected machine",{"cwd":string("Absolute working directory"),"argv":argv})
+    add("final","Answer question or honestly report completed or blocked task",{"status":{"type":"string","enum":["answer","done","blocked"]},"text":string("Answer or verified result summary")})
+    return definitions
+
 def parse_action(answer,scope,reads,counts):
     try:
-        obj=json.loads(answer)
-    except (ValueError,TypeError):
-        raise ValueError("Expected one exact JSON agent action.") from None
+        return _parse_action(answer,scope,reads,counts)
+    except smart.ActionValidationError:raise
+    except UnicodeError:
+        raise smart.ActionValidationError("Action contains invalid text encoding.") from None
+    except (ValueError,TypeError,KeyError) as exc:
+        # All explicit ValueErrors in the action validator have fixed local messages.
+        reason=str(exc) if type(exc) is ValueError else "Invalid action field or field type."
+        raise smart.ActionValidationError(reason[:240]) from None
+
+def _parse_action(answer,scope,reads,counts):
+    if not isinstance(answer,str) or len(answer)>80000:
+        raise ValueError("Expected one bounded JSON action.")
+    # Allow a single complete fenced object, not substring extraction or batches.
+    text=answer.strip()
+    fence=re.fullmatch(r"\x60{3}(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}",text,re.I)
+    if fence:text=fence[1].strip()
+    def unique(pairs):
+        obj={}
+        for k,v in pairs:
+            if k in obj:raise smart.ActionValidationError("Duplicate JSON fields are not allowed.")
+            obj[k]=v
+        return obj
+    try:
+        obj=json.loads(text,object_pairs_hook=unique)
+    except json.JSONDecodeError:
+        raise ValueError("Return one complete JSON object, without commentary or additional actions.") from None
     if not isinstance(obj,dict):
         raise ValueError("Invalid agent action.")
     op=obj.get("op")
@@ -259,8 +306,10 @@ def parse_action(answer,scope,reads,counts):
         return obj
     if op=="write" and set(obj)=={"op","path","text","expected"}:
         path=_path(obj["path"])
-        if not scope["write"] or path=="." or path not in reads or obj["expected"]!=reads[path]:
-            raise ValueError("Write requires permission and a fresh successful read of that exact path.")
+        if not scope["write"]:raise ValueError("Write is not authorized by the selected access level.")
+        if path=="." or path not in reads:raise ValueError("Read that exact file before writing; use its observed hash.")
+        if not isinstance(obj["expected"],str) or obj["expected"]!=reads[path]:
+            raise ValueError("Expected hash does not match the last successful read; use the exact observed hash.")
         text=obj["text"]
         if not isinstance(text,str) or len(text.encode("utf-8"))>MAX_FILE or "\0" in text or economy.SECRET.search(text):
             raise ValueError("Invalid, oversized or potentially sensitive replacement.")
@@ -273,7 +322,9 @@ def parse_action(answer,scope,reads,counts):
     if op=="final" and set(obj)=={"op","status","text"} and obj["status"] in ("done","blocked","answer"):
         if isinstance(obj["text"],str) and 0<len(obj["text"])<=4000 and not economy.SECRET.search(obj["text"]):
             return obj
-    raise ValueError("Unsupported or unauthorized agent action.")
+    if op in ("list","read","mkdir","write","command","request_command","terminal","final"):
+        raise ValueError("Action fields do not match its schema or the selected permission.")
+    raise ValueError("Unknown action. Choose a defined operation or final.")
 
 def transport(scope,action):
     if action["op"] in ("mkdir","write") and not scope["write"]:
@@ -326,7 +377,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
         raise ValueError("Agent execution requires free/local routing and connection-specific private trust.")
     run_id=uuid.uuid4().hex
     receipt={"version":1,"id":run_id,"chat":chat["id"],"scope":{"kind":scope["kind"],"root":scope["root"],"target":scope["target"]},
-             "status":"running","steps":[]}
+             "status":"running","steps":[],"decision_errors":[]}
     def save():economy.atomic_write(journal_path(run_id),json.dumps(receipt,ensure_ascii=False,indent=2)+"\n")
     save()
     reads={};counts={};recent=[];issues={};writes=0;commands_ok=0;successful=0;requested=0
@@ -338,7 +389,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             if stopped() or time.monotonic()-start>1200:
                 final="Stopped or time budget reached. Inspect execution receipts; completed writes are not rolled back."
                 break
-            menu={"full_terminal":scope.get("full",False),"write_enabled":scope["write"],"ask_commands":scope.get("ask_commands",False) and requested<6,"commands":[{"index":n,"argv":a,"remaining":2-counts.get(n,0)} for n,a in enumerate(scope["commands"])]}
+            menu={"observed_hashes":dict(list(reads.items())[-40:]),"full_terminal":scope.get("full",False),"write_enabled":scope["write"],"ask_commands":scope.get("ask_commands",False) and requested<6,"commands":[{"index":n,"argv":a,"remaining":2-counts.get(n,0)} for n,a in enumerate(scope["commands"])]}
             # Keep recent tool results bounded; earlier outcomes remain as metadata.
             older=[{"op":s["op"],"path":s.get("path"),"index":s.get("index"),"ok":s.get("ok")} for s in receipt["steps"]]
             prompt=("You are the conversation assistant with actual scoped project tools. For a question that needs no tools, answer normally via final status answer. For a request to perform work, use the tools rather than giving instructions. Do not perform mutations merely because the user asks a question. "
@@ -354,8 +405,15 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                     "\nEXECUTION RECEIPTS:\n"+json.dumps(older,ensure_ascii=False)+
                     "\nRECENT TOOL RESULTS:\n"+json.dumps(recent,ensure_ascii=False))
             event("context","Agent step "+str(i+1)+"/"+str(MAX_STEPS))
+            router.agent_tools=agent_tools(scope,counts,requested)
+            def decision_event(kind,value):
+                if kind=="validation":
+                    receipt["decision_errors"].append({"step":i+1,"reason":str(value)[:350]})
+                    save()
+                    event("context","Correcting invalid model action")
+                else:event(kind,value)
             action=router.run(prompt,validate=lambda s:parse_action(s,scope,reads,counts),task_hint=task,
-                              output_tokens=smart.MAX_OUTPUT,on_event=event)
+                              output_tokens=smart.MAX_OUTPUT,on_event=decision_event)
             if stopped():
                 final="Stopped before the next operation. Existing changes may remain."
                 break
@@ -428,7 +486,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
         final="Agent stopped: "+str(exc)[:600]
         if receipt["steps"] and receipt["steps"][-1]["state"]=="pending":status="uncertain"
     finally:
-        receipt["status"]=status;save()
+        receipt["status"]=status;receipt["stop_reason"]=final[:1200] if status in ("blocked","uncertain") else "";save()
     if status=="answer":
         return {"answer":final,"status":status,"run_id":run_id,"steps":[],"model":getattr(router,"last_model","")}
     evidence=("\n\nExecution evidence (generated by Studio, not the model): "+status+
