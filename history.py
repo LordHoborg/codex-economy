@@ -291,12 +291,104 @@ def store_import(record, account="Local"):
                     encoded, record.get("native_updated") or stamp(), int(record.get("partial", False)), record.get("locator", "")))
     return identifier
 
+
+def native_catalog(home=None):
+    """Read local title index and newest compatible state database, never modify Codex."""
+    home=Path(home or codex_home()).expanduser()
+    result={identifier:{"id":identifier,"title":title,"updated":updated,"root":"","path":"","source":"index"}
+            for identifier,(title,updated) in codex_titles(home).items()}
+    databases=[]
+    for p in home.glob("state_*.sqlite"):
+        if not p.is_symlink() and p.is_file() and re.fullmatch(r"state_\d+\.sqlite",p.name):
+            databases.append(p)
+    databases.sort(key=lambda p:int(p.stem.split("_")[-1]),reverse=True)
+    state_status="not found"
+    state_count=0
+    for p in databases:
+        db=None
+        try:
+            db=sqlite3.connect(p.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)
+            db.row_factory=sqlite3.Row
+            db.execute("PRAGMA query_only=ON")
+            columns={r[1] for r in db.execute("PRAGMA table_info(threads)")}
+            if not {"id","rollout_path"}.issubset(columns):
+                continue
+            fields=[x for x in ("id","rollout_path","name","title","preview","first_user_message","cwd","source","thread_source","archived","updated_at","updated_at_ms") if x in columns]
+            rows=db.execute("SELECT "+",".join(fields)+" FROM threads LIMIT 15001").fetchall()
+            state_status="read (limit reached)" if len(rows)>15000 else "read"
+            for raw in rows[:15000]:
+                r=dict(raw); identifier=r.get("id")
+                if not isinstance(identifier,str) or not identifier or len(identifier)>250:
+                    continue
+                source=str(r.get("source") or "").lower()
+                if "subagent" in source or "sub_agent" in source:
+                    result.pop(identifier,None)
+                    continue
+                prior=result.get(identifier,{})
+                title=clean_title(r.get("name")) or prior.get("title") or clean_title(r.get("title")) or clean_title(r.get("first_user_message")) or clean_title(r.get("preview")) or "Codex conversation"
+                updated=prior.get("updated","")
+                try:
+                    ts=r.get("updated_at_ms")
+                    ts=ts/1000 if isinstance(ts,(int,float)) else r.get("updated_at")
+                    if isinstance(ts,(int,float)):
+                        updated=dt.datetime.fromtimestamp(ts,dt.timezone.utc).isoformat()
+                except (ValueError,OverflowError,OSError):
+                    pass
+                result[identifier]={"id":identifier,"title":title,"updated":updated,"root":clip(r.get("cwd"),2048),
+                                    "path":clip(r.get("rollout_path"),8192),"source":"state","archived":bool(r.get("archived"))}
+                state_count+=1
+            break
+        except (sqlite3.Error,OSError,ValueError):
+            state_status="unavailable"
+        finally:
+            if db is not None:
+                db.close()
+    return result,state_status,state_count
+
+def catalog_path(value,home,roots):
+    if not value:
+        return None
+    try:
+        p=Path(value).expanduser()
+        if not p.is_absolute():
+            p=home/p
+        if p.is_symlink() or not p.is_file() or p.suffix.lower()!=".jsonl":
+            return None
+        resolved=p.resolve()
+        if not any(resolved.is_relative_to(Path(r).expanduser().resolve()) for r in roots):
+            return None
+        return resolved
+    except (OSError,ValueError,RuntimeError):
+        return None
+
+def catalog_report(account="Local",directory=None):
+    home=codex_home()
+    if directory:
+        candidate=Path(directory).expanduser()
+        home=candidate if (candidate/"session_index.jsonl").is_file() or any(candidate.glob("state_*.sqlite")) else home
+    entries,state_status,state_count=native_catalog(home)
+    account=clip(account.strip(),80) or "Local"
+    with connect() as db:
+        imported={r["native_id"] for r in db.execute("SELECT native_id FROM chats WHERE source='Codex' AND account=? AND imported!='[]'",(account,))}
+    missing=[{"id":r["id"],"title":r["title"],"root":r["root"],"archived":r.get("archived",False),"updated":r["updated"],"source":r["source"]} for k,r in entries.items() if k not in imported]
+    missing.sort(key=lambda r:r["updated"] or "",reverse=True)
+    return {"catalog_count":len(entries),"state_status":state_status,"state_count":state_count,
+            "unique_imported":len(imported),"matched":len(imported.intersection(entries)),"missing":missing[:3000],"missing_count":len(missing)}
+
 def scan_native(source, account="Local", limit=60, directory=None, offset=0):
     if not 1 <= limit <= 100 or type(offset) is not int or not 0<=offset<=MAX_SCAN*2:
         raise ValueError("Invalid history scan page.")
     if source == "Codex":
         home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).expanduser()
-        roots = [Path(directory)] if directory else [home / "sessions", home / "archived_sessions"]
+        if directory:
+            candidate=Path(directory).expanduser()
+            if (candidate/"session_index.jsonl").is_file() or any(candidate.glob("state_*.sqlite")):
+                home=candidate
+                roots=[home/"sessions",home/"archived_sessions"]
+            else:
+                roots=[candidate]
+        else:
+            roots=[home/"sessions",home/"archived_sessions"]
         parser = parse_codex
     elif source == "Claude Code":
         home = Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude"))).expanduser()
@@ -306,6 +398,12 @@ def scan_native(source, account="Local", limit=60, directory=None, offset=0):
         raise ValueError("Unsupported native history source.")
     paths = []
     stats={}
+    catalog,state_status,state_count=native_catalog(home) if source=="Codex" else ({},"not applicable",0)
+    by_path={}
+    for entry in catalog.values():
+        p=catalog_path(entry.get("path"),home,roots)
+        if p is not None:
+            by_path.setdefault(p,[]).append(entry)
     for root in roots:
         paths.extend(walk_files(root, MAX_SCAN,stats))
     def sort_key(p):
@@ -313,15 +411,27 @@ def scan_native(source, account="Local", limit=60, directory=None, offset=0):
             return p.stat().st_mtime,str(p)
         except OSError:
             return 0,str(p)
-    paths=sorted(set(paths),key=sort_key,reverse=True)
+    paths=sorted(set(p.resolve() for p in paths).union(by_path),key=sort_key,reverse=True)
     total=len(paths)
     paths=paths[offset:offset+limit]
     imported, skipped, partial = 0, 0, 0
     reasons=Counter()
-    titles=codex_titles() if source=="Codex" else {}
+    titles=codex_titles(home) if source=="Codex" else {}
+    identities=[]
     for p in paths:
         try:
             record=title_for_record(parser(p),titles)
+            linked=by_path.get(p,[])
+            if len(linked)==1:
+                entry=linked[0]
+                # State DB explicitly associates the stable thread ID with this rollout.
+                record["native_id"]=entry["id"]
+                record["title"]=entry["title"]
+                if entry["root"]:
+                    record["root"]=entry["root"]
+                if entry["updated"]:
+                    record["native_updated"]=entry["updated"]
+            identities.append(record["native_id"])
             store_import(record, account)
             imported += 1
             partial += int(record.get("partial",False))
@@ -331,7 +441,7 @@ def scan_native(source, account="Local", limit=60, directory=None, offset=0):
             reason="size limit" if "size limit" in msg or "too large" in msg or "oversized" in msg else "internal agent" if "internal agent" in msg else "no visible user message" if "user conversation" in msg or "visible text" in msg else "unsupported metadata" if "metadata" in msg else "unreadable or unsupported"
             reasons[reason]+=1
     next_offset=offset+len(paths) if offset+len(paths)<total else None
-    return {"imported": imported, "skipped": skipped, "partial":partial,"reasons":dict(reasons), "selected": len(paths), "limit": limit,"total":total,"offset":offset,"next_offset":next_offset,"scan_capped":stats.get("truncated",False),"indexed":len(titles)}
+    return {"imported": imported, "skipped": skipped, "partial":partial,"reasons":dict(reasons), "selected": len(paths), "limit": limit,"total":total,"offset":offset,"next_offset":next_offset,"scan_capped":stats.get("truncated",False),"indexed":len(titles),"identities":identities,"state_status":state_status,"state_count":state_count}
 
 def parse_export(path, source="Other"):
     path = Path(path).expanduser()
@@ -532,6 +642,13 @@ def refresh_native(identifier):
         record = parser(Path(locator))
     else:
         raise ValueError("No linked native transcript. Reimport using the original source.")
+    if record["native_id"] != c["native_id"] and c["source"]=="Codex" and locator and locator!="official:codex":
+        catalog,_,_=native_catalog()
+        entry=catalog.get(c["native_id"],{})
+        p=catalog_path(entry.get("path"),codex_home(),[codex_home()/"sessions",codex_home()/"archived_sessions"])
+        if p is not None and p==Path(locator).resolve():
+            record["native_id"]=c["native_id"]
+            record["title"]=entry["title"]
     if record["native_id"] != c["native_id"] or record["source"] != c["source"]:
         raise ValueError("Native transcript identity changed; refusing to replace history.")
     store_import(title_for_record(record,codex_titles() if c["source"]=="Codex" else {}),c["account"])
