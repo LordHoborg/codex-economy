@@ -680,7 +680,7 @@ bind("reopenPlan",async()=>{const id=current();if(!$("savedPlans").value)throw E
 bind("projectWorkflow",async()=>{
  const id=current(),useCodex=$("codexSupervisor").checked,files=lines("files");
  if(!files.length)throw Error("Select the approved project files first.");
- if(!confirm("Run a bounded multi-step workflow on the selected files? "+(useCodex?"Codex will use up to 2 authorized premium invocations for planning and review. ":"Planning and review also use free/local models. ")+"Implementation uses only eligible free/local models. No project files will be written until you approve the combined diff.")){status("Cancelled.");return;}
+ if(!confirm("Run a bounded multi-step workflow on the selected files? "+(useCodex?"Codex will use up to 2 authorized premium invocations for planning and review. Its configured native integrations may have separate tool permissions. ":"Planning and review also use free/local models. ")+"Implementation uses only eligible free/local models. No project files will be written until you approve the combined diff.")){status("Cancelled.");return;}
  plan="";$("apply").hidden=true;$("diff").hidden=true;
  const view=$("projectWorkflowStatus");view.hidden=false;view.textContent="Starting workflow…";$("projectStop").hidden=false;
  let running=true;const poll=async()=>{if(!running)return;try{const p=await api("progress");if(running)view.textContent=p.state+(p.model?" · "+p.model:"");}catch(e){}if(running)setTimeout(poll,700);};poll();

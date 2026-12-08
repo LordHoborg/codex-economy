@@ -426,6 +426,8 @@ class Application:
             if not all(isinstance(v, list) and all(isinstance(n, str) for n in v) for v in (names, tests, new)):
                 raise ValueError("Select files explicitly.")
             context = history.context(chat_id, task, max_chars=9000)
+            if action=="project-workflow" and data.get("confirm") is not True:
+                raise ValueError("Confirm the approved project scope and automatic multi-step workflow.")
             gate = verification.PythonGate(c["root"], tests) if tests else None
             def store(plan, model):
                 plan["chat_id"] = chat_id
@@ -442,8 +444,6 @@ class Application:
                 def run(router):
                     return store(workspace.prepare(c["root"],context,names,new,router,gate),getattr(router,"last_model",""))
                 return self.routed(data,run)
-            if data.get("confirm") is not True:
-                raise ValueError("Confirm the approved project scope and automatic multi-step workflow.")
             use_codex=data.get("codex_supervisor") is True
             if use_codex and (data.get("mode") not in ("smart","quality") or self.premium_left<2):
                 raise ValueError("Codex supervision requires Smart or Quality mode and two authorized premium invocations.")
@@ -472,11 +472,15 @@ class Application:
                                                  self.event,self.project_stop.is_set)
                 if self.project_stop.is_set():
                     raise ValueError("Project workflow stopped. No project files were written.")
-                return store(plan,getattr(supervisor,"last_model",""))
+                result=store(plan,getattr(supervisor,"last_model",""))
             finally:
                 if use_codex:
                     self.premium_left-=2-supervisor.premium_left
                 self.project_running=False
+                with self.progress_lock:
+                    self.progress={"state":"idle","model":"","text":""}
+            result["premium"]=self.premium_left
+            return result
         if action == "plans":
             return {"plans": workspace.list_plans(chat_id)}
         if action == "plan-read":

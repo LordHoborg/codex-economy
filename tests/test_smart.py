@@ -68,6 +68,16 @@ class SmartTests(unittest.TestCase):
             workspace.prepare_multistep(root,"Change a",["a.py"],[],router,router)
         self.assertEqual((root/"a.py").read_text(),"a=1\n")
 
+    def test_codex_bridge_uses_readonly_and_denies_approval(self):
+        c=smart.Candidate(smart.Provider("codex","","","subscription"),"default")
+        with patch("integrations.codex_executable",return_value="fixture-codex"),patch.object(economy,"quota_status",return_value={"allowed":True}),patch.object(smart.subprocess,"run") as run:
+            run.return_value.returncode=0
+            run.return_value.stdout="fixture response"
+            self.assertEqual(smart.codex_complete(c,"Plan only"),"fixture response")
+            args=run.call_args.args[0]
+            self.assertEqual(args[args.index("--sandbox")+1],"read-only")
+            self.assertEqual(args[args.index("--ask-for-approval")+1],"never")
+            self.assertIn('model_provider="openai"',args)
     def test_smart_ordinary_starts_free(self):
         r = smart.Router("smart", 1, True)
         with patch.object(r, "candidates", return_value=[candidate("paid", "paid"), candidate("free")]), patch.object(smart, "complete", return_value="ok") as call:

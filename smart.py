@@ -310,7 +310,8 @@ def discover(provider):
     if not provider.enabled():
         return []
     if provider.billing == "subscription":
-        if not shutil.which("codex") or not economy.quota_status()["allowed"]:
+        from integrations import codex_executable
+        if not codex_executable() or not economy.quota_status()["allowed"]:
             return []
         return [Candidate(provider, m) for m in provider.models]
     if provider.billing == "paid":
@@ -439,14 +440,16 @@ def eligible(candidate, health, public, mode, premium_left, size):
 def codex_complete(candidate, prompt):
     if not economy.quota_status()["allowed"]:
         raise Unavailable("Codex quota reserve reached", 1800, True)
-    exe = shutil.which("codex")
+    from integrations import codex_executable
+    exe = codex_executable()
     if not exe:
         raise Unavailable("Codex CLI missing", 1800, True)
     env = {k: v for k, v in os.environ.items()
            if not re.search(r"API_KEY|TOKEN|PASSWORD|SECRET", k, re.I)}
     # Empty temporary workspace; never hand external model access to the project.
     with tempfile.TemporaryDirectory() as d:
-        args = [exe, "exec", "--sandbox", "read-only", "--skip-git-repo-check"]
+        args = [exe, "exec", "--sandbox", "read-only", "--ask-for-approval", "never",
+                "--config", 'model_provider="openai"', "--skip-git-repo-check"]
         if candidate.model != "default":
             args += ["--model", candidate.model]
         try:

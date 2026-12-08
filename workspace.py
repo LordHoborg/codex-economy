@@ -175,6 +175,9 @@ def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=Non
     def call(router,prompt,validator,label,tokens=smart.MAX_OUTPUT):
         check()
         event("context",label)
+        # Distinct supervisor and worker routers must not overwrite each other’s cooldowns.
+        if isinstance(router,smart.Router):
+            router.health=smart.load_health()
         result=router.run(prompt,validate=validator,task_hint=task,output_tokens=tokens)
         check()
         event("context",label+" · "+getattr(router,"last_model","unknown"))
