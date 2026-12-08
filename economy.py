@@ -75,7 +75,7 @@ def remove_policy(text):
     return first + last
 
 def install_policy(path):
-    old = path.read_text(encoding="utf-8") if path.exists() else ""
+    old = path.read_bytes().decode("utf-8") if path.exists() else ""
     if START in old or END in old:
         if policy_block() in old and old.count(START) == old.count(END) == 1:
             return False
@@ -89,7 +89,7 @@ def install_policy(path):
 def uninstall_policy(path):
     if not path.exists():
         return False
-    old = path.read_text(encoding="utf-8")
+    old = path.read_bytes().decode("utf-8")
     new = remove_policy(old)
     if old == new:
         return False
@@ -223,12 +223,41 @@ def doctor():
             "policy_installed": agents_path().exists() and policy_block() in agents_path().read_text(encoding="utf-8"),
             "quota": quota_status()}
 
+def codex_launch(extra, prompt=None):
+    status = quota_status()
+    if not status["allowed"]:
+        raise ValueError(status["reason"])
+    exe = shutil.which("codex")
+    if not exe:
+        raise ValueError("Install the official Codex CLI first.")
+    env = dict(os.environ)
+    env.pop("OPENROUTER_API_KEY", None)
+    env.pop("OPENAI_API_KEY", None)
+    env.pop("CODEX_API_KEY", None)
+    if prompt is None:
+        return subprocess.call([exe, *extra], env=env)
+    return subprocess.run([exe, *extra], input=prompt, text=True, env=env).returncode
+
+def run_task(prompt, complexity, public, model):
+    if not prompt.strip() or len(prompt) > MAX_INPUT:
+        raise ValueError("Provide 1 to 16000 characters.")
+    selected = route(complexity, "public" if public else "private", quota_status())
+    print("Selected route: " + selected, file=sys.stderr)
+    if selected == "free":
+        print(ask(prompt, model, public))
+        return 0
+    if selected == "defer":
+        raise ValueError("Codex quota guard blocked this task. No external fallback for private/complex work.")
+    # Use the official CLI, with no permission bypass or automatic edits.
+    return codex_launch(["exec", "--sandbox", "read-only", "-"], prompt)
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--version", action="version", version=VERSION)
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor")
-    sub.add_parser("install", help="Install managed global Codex policy, preserving existing instructions")
+    i = sub.add_parser("install", help="Install managed global Codex policy, preserving existing instructions")
+    i.add_argument("--rtk", action="store_true", help="Also enable the official RTK hook if already installed")
     sub.add_parser("uninstall", help="Remove only the managed policy")
     sub.add_parser("models", help="List currently advertised zero-price :free OpenRouter models")
     q = sub.add_parser("quota", help="Record percentages REMAINING from official usage UI")
@@ -244,6 +273,10 @@ def main(argv=None):
     a.add_argument("--public", action="store_true")
     a.add_argument("--model", default="openrouter/free")
     a.add_argument("--max-tokens", type=int, default=1024)
+    t = sub.add_parser("task", help="Route stdin to free advice or a quota-guarded read-only Codex task")
+    t.add_argument("--public", action="store_true", help="Explicit consent to send public/synthetic text externally")
+    t.add_argument("--complexity", choices=["simple", "complex"], default="complex")
+    t.add_argument("--model", default="openrouter/free")
     c = sub.add_parser("codex", help="Launch existing Codex CLI only above manually recorded reserve")
     c.add_argument("args", nargs=argparse.REMAINDER)
     args = p.parse_args(argv)
@@ -252,6 +285,12 @@ def main(argv=None):
         if cmd == "doctor":
             print(json.dumps(doctor(), indent=2))
         elif cmd == "install":
+            if args.rtk:
+                rtk = shutil.which("rtk")
+                if not rtk:
+                    raise ValueError("RTK not found. Install from https://github.com/rtk-ai/rtk first.")
+                if subprocess.call([rtk, "init", "--global", "--codex"]) != 0:
+                    raise ValueError("RTK setup failed. Inspect its output before retrying.")
             print("Policy installed." if install_policy(agents_path()) else "Policy already installed.")
         elif cmd == "uninstall":
             print("Managed policy removed." if uninstall_policy(agents_path()) else "No managed policy found.")
@@ -267,18 +306,11 @@ def main(argv=None):
             if not args.public:
                 raise ValueError("Explicit --public consent is required before reading input.")
             print(ask(sys.stdin.read(MAX_INPUT + 1), args.model, True, args.max_tokens))
+        elif cmd == "task":
+            return run_task(sys.stdin.read(MAX_INPUT + 1), args.complexity, args.public, args.model)
         elif cmd == "codex":
-            status = quota_status()
-            if not status["allowed"]:
-                raise ValueError(status["reason"])
-            exe = shutil.which("codex")
-            if not exe:
-                raise ValueError("Install the official Codex CLI first.")
             extra = args.args[1:] if args.args[:1] == ["--"] else args.args
-            env = dict(os.environ)
-            env.pop("OPENROUTER_API_KEY", None)
-            env.pop("OPENAI_API_KEY", None)
-            return subprocess.call([exe, *extra], env=env)
+            return codex_launch(extra)
         return 0
     except (ValueError, OSError, KeyError, TypeError) as exc:
         # Do not echo provider bodies, prompts, or credentials.
