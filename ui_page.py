@@ -60,7 +60,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border);b
 <label>Persistent project notes / handoff (up to 6000 characters)</label><textarea id="notes" maxlength="6000"></textarea>
 <div class="row"><button id="saveWorkspace">Save workspace</button><button id="native">Open original in native CLI</button></div>
 <p id="nativeInfo" class="muted"></p><textarea id="handoff" hidden readonly aria-label="Local handoff to original session" rows="5"></textarea><button id="copyHandoff" hidden>Copy handoff</button></details>
-<div id="transcript" aria-live="polite"></div>
+<div id="transcript" aria-live="polite"></div><pre id="livePreview" hidden></pre><label><input id="stream" type="checkbox" checked> Stream live preview for compatible APIs (uncheck if a provider does not support streaming)</label>
 <div class="row"><div><label>Routing mode</label><select id="mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select></div>
 <div><label><input id="public" type="checkbox"> I approve sending the selected history, task, notes and files as public/synthetic data</label></div></div>
 <label for="task">Message or coding task</label><textarea id="task" maxlength="12000" rows="4" placeholder="Continue the previous work..."></textarea>
@@ -144,7 +144,11 @@ bind("setup",async()=>{try{await api("setup",{name:$("provider").value.trim(),ke
 async function quota(action,data={}){const r=await api(action,data);$("quotaView").textContent=JSON.stringify(r,null,2);status("Quota reading displayed.");}
 bind("quota",()=>quota("quota"));bind("liveQuota",()=>quota("quota-refresh"));bind("manualQuota",()=>quota("quota-manual",{weekly:$("weekly").value,five_hour:$("fiveHour").value,days:$("days").value}));
 bind("grant",async()=>{const calls=Number($("calls").value);if(!confirm("Authorize "+calls+" premium invocations for this Studio process? API costs and subscription quotas may apply.")){status("Cancelled.");return;}const r=await api("grant",{calls,confirm:true});setBudget(r.premium);status("Premium allowance updated.");});
-bind("send",async()=>{const id=current();const task=$("task").value;try{const r=await api("chat",{...route(),task});$("task").value="";setBudget(r.premium);status("Answered by "+r.model);}finally{await load(id,false);const r=await api("list");setBudget(r.premium);}});
+bind("send",async()=>{const id=current();const task=$("task").value;
+ let active=true;const poll=async()=>{if(!active)return;try{const p=await api("progress");if(active&&p.state!=="idle"){$("livePreview").hidden=false;$("livePreview").textContent=(p.model||p.state)+"\n"+p.text;}}catch(e){}if(active)setTimeout(poll,500);};
+ poll();
+ try{const r=await api("chat",{...route(),task,stream:$("stream").checked});$("task").value="";setBudget(r.premium);status("Answered by "+r.model);}
+ finally{active=false;$("livePreview").hidden=true;$("livePreview").textContent="";await load(id,false);const r=await api("list");setBudget(r.premium);}});
 bind("suggest",async()=>{const r=await api("suggest",{id:current(),task:$("task").value});$("suggestions").replaceChildren();for(const f of r.files){const label=document.createElement("label");const box=document.createElement("input");box.type="checkbox";box.addEventListener("change",()=>{const chosen=new Set(lines("files"));if(box.checked)chosen.add(f.path);else chosen.delete(f.path);$("files").value=Array.from(chosen).join("\n");});label.append(box,document.createTextNode(f.path+" ("+f.bytes+" B)"));$("suggestions").append(label);}$("editPanel").open=true;status("Suggested "+r.files.length+" files locally. Confirm which files may be read.");});
 bind("plan",async()=>{const id=current();plan="";$("apply").hidden=true;$("diff").hidden=true;
  const r=await api("plan",{...route(),task:$("task").value,files:lines("files"),new:lines("newFiles"),tests:lines("tests")});plan=r.plan;$("diff").textContent=r.diff;$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const info=await api("list");setBudget(info.premium);status(r.tested?"Isolated tests passed. Review diff.":"Plan saved. Review diff before applying.");});
