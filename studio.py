@@ -10,6 +10,7 @@ import uuid
 import economy
 import smart
 import workspace
+import verification
 
 def options(p):
     p.add_argument("--mode", choices=["free", "smart", "quality"], default="free")
@@ -57,6 +58,8 @@ def main(argv=None):
     edit.add_argument("--root", default=".")
     edit.add_argument("--file", action="append", required=True)
     edit.add_argument("--new", action="append", default=[])
+    edit.add_argument("--test-file", action="append", default=[], help="Trusted Python test file; run only in optional Docker gate")
+    edit.add_argument("--test-image", default="python:3.12-slim")
     apply = sub.add_parser("apply", help="Review and apply saved plan")
     apply.add_argument("plan")
     apply.add_argument("--root", default=".")
@@ -107,7 +110,10 @@ def main(argv=None):
                     print("Task deferred: " + str(exc), file=sys.stderr)
                 print("Premium invocations remaining: " + str(r.premium_left), file=sys.stderr)
         elif args.command == "edit":
-            plan = workspace.prepare(args.root, args.task, args.file, args.new, router(args))
+            gate = verification.PythonGate(args.root, args.test_file, args.test_image) if args.test_file else None
+            plan = workspace.prepare(args.root, args.task, args.file, args.new, router(args), gate)
+            if gate:
+                print("Candidate passed isolated acceptance tests. Review before applying.")
             destination = economy.state_dir() / "plans" / (uuid.uuid4().hex + ".json")
             workspace.save_plan(plan, destination)
             safe_print(workspace.preview(plan))
