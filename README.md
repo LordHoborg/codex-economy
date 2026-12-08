@@ -42,6 +42,10 @@ python3 launch.py
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
 
+## Chat queue
+
+Send clears the composer immediately. Subsequent messages can be queued while a response is running. Waiting messages appear in a separate list and are not included in model context until their own turn starts. The local server executes one chat at a time; a failed request pauses that conversation. Retry the last saved message, or dismiss it and explicitly resume the queue. Cancel waiting messages without sending them. Queue settings are captured at submission and provider changes are blocked while work is pending. The queue survives a page reload while the same local server runs; pending messages are not saved across application shutdown. Native Codex sends are separate explicit operations and are not queued. Do not close the app with waiting messages.
+
 ## Version 0.17 — bounded multi-step project planning
 
 In Project & changes, describe one concrete coding objective, select 1–5 approved files, then use **Run multi-step project plan**. The workflow plans up to three stages, implements each using eligible free/local models on staged source, and reviews the combined diff. Optionally select unchanged trusted Python tests for the existing restricted Docker gate. A successful review produces a saved edit plan; review and apply it once. Model approval is advisory, not proof of correctness. A rejected review, test failure, unavailable provider or cancellation stops without writing project files. Stop requests are observed between stages; the current model request may finish first. The ten-minute time budget is checked between stages, not a hard in-flight timeout. No auto-resume of interrupted workflows yet.

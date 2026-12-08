@@ -2,6 +2,8 @@
 
 ## 0.17.0 — Bounded multi-step project workflow
 
+- Add a local sequential chat queue with immediate composer clearing, cancellable waiting messages, request-ID deduplication, and pause on failure. Waiting payloads are process-local; a server restart does not resend them.
+
 - Add an explicit project workflow with 1–3 sequential free/local implementation stages, combined model review, optional trusted isolated tests and one final reviewed edit plan.
 - Optional Codex-only supervisor uses at most two authorized CLI invocations for planning and review; no premium worker fallback.
 - Keep project writes behind existing explicit apply and stale-file guards. Stop between stages, reject unapproved paths and failed reviews, and report limits. No automatic resume or unrestricted agent execution.

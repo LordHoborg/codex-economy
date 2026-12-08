@@ -28,6 +28,7 @@ import connections
 import profiles
 import preferences
 import usage
+from chat_queue import ChatQueue
 from ui_page import HTML
 
 MAX_REQUEST = 2200000
@@ -48,6 +49,7 @@ class Application:
         self.project_running = False
         self.tool_proposals = {}
         self.progress = {"state":"idle","model":"","text":""}
+        self.chat_queue=ChatQueue(self)
 
     def event(self, kind, value):
         with self.progress_lock:
@@ -558,6 +560,30 @@ class Handler(BaseHTTPRequestHandler):
                 if running:self.server.app.project_stop.set()
                 self.json_reply(200,{"requested":running})
                 return
+            action=data.get("action")
+            queue=self.server.app.chat_queue
+            if action=="chat-enqueue":
+                self.json_reply(200,queue.enqueue(data))
+                return
+            if action=="chat-queue":
+                self.json_reply(200,queue.state(data.get("id","")))
+                return
+            if action=="chat-cancel":
+                self.json_reply(200,queue.cancel(data.get("id"),data.get("request_id")))
+                return
+            if action=="chat-resume":
+                self.json_reply(200,queue.resume(data.get("id")))
+                return
+            if action in ("get-page","plans","list"):
+                self.json_reply(200,self.server.app.dispatch(data))
+                return
+            if queue.has_pending() and action not in ("progress","preferences","save-preferences","usage"):
+                # Do not let a queued task unexpectedly use a changed provider, identity,
+                # workspace or native session. Resolve waiting messages first.
+                if queue.state(data.get("id",""))["working"]:
+                    raise ValueError("Chat queue is running. Wait for it to finish or remove waiting messages.")
+                if action in ("delete","fork-message","chat","native-turn","connection-select","connection-remove","setup","connection-add","forget-key","connect-key"):
+                    raise ValueError("Resolve or dismiss the paused chat queue before changing this setting.")
             if data.get("action") == "progress":
                 self.json_reply(200, self.server.app.snapshot_progress())
                 return

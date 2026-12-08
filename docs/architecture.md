@@ -31,6 +31,10 @@
 7. For compatible chat APIs, stream local preview. Reset preview when switching models. Save only accepted complete responses. For edit plans, validate syntax and optionally unchanged tests before accepting.
 8. Keep model identity on saved messages. Review and apply only explicitly selected file changes. Store plan and conversation locally so the work survives restart.
 
+## Chat queue
+
+A process-local FIFO serializes ordinary chat requests through the same application lock and router. Waiting messages are separate from the durable conversation until dispatch. Request IDs deduplicate repeated submissions within the process. Failure pauses a conversation and does not advance later messages. Cancellation removes only waiting/failed payloads; a running request is not interrupted. The browser polls local state and refreshes the transcript without clearing a subsequent draft. The queue is not persisted across server restarts.
+
 ## Bounded project workflow
 
 The explicit multi-step project operation plans 1–3 steps against a snapshot of at most five user-selected files. Free/local workers modify only in-memory staged source within each approved step. A separate supervisor review evaluates the final combined diff. The optional supervisor is restricted to the configured Codex CLI adapter and two authorized premium invocations; otherwise it is free/local. No premium worker fallback is permitted. An optional isolated acceptance-test gate checks the final staged changes. Only the existing reviewed apply action writes to the project, after stale-file validation. Model review is advisory. Stop is cooperative between stages; failed or interrupted workflows are not automatically resumed.

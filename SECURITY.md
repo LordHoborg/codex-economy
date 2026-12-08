@@ -19,6 +19,10 @@
 - No third-party assets or HTML injection from conversation content. Private keys or unrelated files must not be imported or selected. The secret-pattern check is incomplete.
 - Model history statistics contain metadata, not prompts or completion text. Studio's local conversation store is intentionally different.
 
+## Chat queue
+
+Waiting chat payloads are held only in the running local process. They are not written to conversation history until dispatched; images are not retained after an attempt. A failed request pauses its queue. No automatic replay after server restart or a failed model response. Provider configuration changes are restricted while queued work is pending. The existing per-request trust and quota checks still apply.
+
 ## Code execution and review
 
 - Model output is untrusted. Plans only target explicitly selected small text files. Check paths, symlinks, likely secrets, syntax and stale hashes before applying.

@@ -85,7 +85,7 @@ main{height:calc(100dvh - 92px)}
 @media(max-width:760px){main{height:calc(100dvh - 88px)}#usageDrawer{left:0;padding:14px}#quotaSummary{display:none}#usageBar{gap:6px}}
 #usageDrawer{max-height:min(70vh,620px)} #usageCards{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))} .usageCard progress{width:100%;height:8px;accent-color:var(--accent);margin:7px 0} .usageCard .muted{margin:4px 0} #chatCount{font-variant-numeric:tabular-nums} #usageNotice{margin:6px 0}
 .nav button{justify-content:flex-start;text-align:left;width:100%;padding-left:12px}.nav button svg{margin:0;flex-shrink:0}.native-catalog-list{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:8px}.native-catalog-list select{margin:8px 0}.key-persistence{margin:10px 0;color:var(--sub);font-size:12px}.key-persistence.ready{color:var(--green)}
-#chatError{padding:10px 12px;border:1px solid #d36d69;border-radius:8px;color:var(--fg);background:#bd4b4b12;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font-size:12px}.messageTools{display:flex;gap:6px;margin-top:8px}.messageTools button{min-height:26px;padding:3px 8px;font-size:11px}.attachmentChip{display:inline-flex;gap:8px;align-items:center;margin:3px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;font-size:12px}.attachmentChip button{min-height:20px;padding:1px 5px}.chatConsent{font-size:11px!important}.composer textarea{max-height:30vh}.composer{flex-shrink:0} #livePreview{white-space:pre-wrap;overflow-wrap:anywhere} #messageLength{font-variant-numeric:tabular-nums}
+#chatQueue{max-height:140px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:7px;margin:6px 0}.queueItem{display:flex;align-items:center;gap:8px;padding:5px;border-bottom:1px solid var(--line)}.queueItem:last-child{border-bottom:0}.queueText{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:58px;overflow:auto}.queueItem button{flex:none}#chatError{padding:10px 12px;border:1px solid #d36d69;border-radius:8px;color:var(--fg);background:#bd4b4b12;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font-size:12px}.messageTools{display:flex;gap:6px;margin-top:8px}.messageTools button{min-height:26px;padding:3px 8px;font-size:11px}.attachmentChip{display:inline-flex;gap:8px;align-items:center;margin:3px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;font-size:12px}.attachmentChip button{min-height:20px;padding:1px 5px}.chatConsent{font-size:11px!important}.composer textarea{max-height:30vh}.composer{flex-shrink:0} #livePreview{white-space:pre-wrap;overflow-wrap:anywhere} #messageLength{font-variant-numeric:tabular-nums}
 #integrationCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:14px 0}.integrationCard{border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--base)}.integrationCard strong{display:block;margin-bottom:4px}#nativeResult{max-height:180px;overflow:auto;white-space:pre-wrap}#nativeStop{color:#d66b65}
 #historyBar{padding:7px 14px;border-bottom:1px solid var(--line);font-size:11px;flex-shrink:0}#historyBar button{min-height:25px;padding:3px 8px;font-size:11px}
 
@@ -168,7 +168,7 @@ body[data-page=chat]:has(#composer[hidden]) #status.error{position:static;clip:a
 <main><aside id="sidebar"><button class="primary" id="new">＋ New conversation</button><nav class="nav" aria-label="Workspace navigation"><button data-page="chat" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</button><button data-page="projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>Project & changes</button><button data-page="imports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Import history</button><button data-page="providers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5m8-5v5M6 8h12v4a6 6 0 0 1-12 0zm6 10v3"/></svg>Providers</button><button data-page="integrations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v5m10-5v5M5 8h14v4a7 7 0 0 1-7 7v3"/></svg>Integrations</button><button data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--panel)"/><circle cx="15" cy="17" r="2" fill="var(--panel)"/></svg>Settings & quota</button></nav>
 <div class="sideheading">Conversations <span id="chatCount"></span></div><input id="chatSearch" placeholder="Search conversations" aria-label="Search conversations"><select id="conversation" disabled aria-label="Choose source / account / conversation"></select><label class="muted" style="font-size:11px"><input id="showBranches" type="checkbox"> Show edited branches</label><div id="chatList"></div><div class="row"><button id="refresh">Refresh</button><button class="ghost danger" id="remove">Delete local</button></div><p class="muted">Local workspace · Free-first</p></aside>
 <section><div class="workspace-head"><div><h2 id="title" dir="auto">Welcome to Economy Studio</h2></div><span class="spacer"></span><span id="routeLabel" class="muted">Free only</span><details id="chatInfo" class="chatInfo" hidden><summary aria-label="Conversation details" title="Conversation details">⋯</summary><div class="chatInfoPanel"><p id="origin" class="muted"></p><p id="chatStatus" class="muted"></p><p id="syncState" class="muted"></p><div id="historyBar" class="row" hidden><span id="historyCoverage" class="muted"></span><button id="olderMessages" hidden>Load earlier messages</button><button id="latestMessages">Latest</button></div><button id="refreshChatHistory" class="ghost" hidden>Refresh original history</button><button id="chatPrivacySettings" class="ghost">Provider permissions</button><div id="nativeContextControls" hidden><button id="previewNativeContext" class="ghost">Review Studio context for Codex</button><textarea id="nativeContextText" rows="6" readonly hidden aria-label="Exact Studio context to transfer"></textarea><button id="transferNativeContext" hidden>Transfer reviewed context</button><p id="nativeContextStatus" class="muted" role="status"></p></div></div></details></div><div id="status" role="status">Starting Economy Studio…</div>
-<div id="chatPane" data-pane="chat"><div id="welcome" class="welcome"><p class="muted">YOUR AI WORKSPACE</p><h2>Start where you left off.</h2><p>Connect an existing provider, recover your previous conversations, and continue working on your code. No Codex quota needed.</p><div class="welcome-grid"><button id="welcomeProviders"><strong>Connect a model</strong><span>Use an existing API key or connect a free provider.</span></button><button id="welcomeImport"><strong>Import previous chats</strong><span>Codex, Claude Code and supported exports.</span></button><button id="welcomeNew"><strong>New conversation</strong><span>Start with a clean workspace.</span></button><button id="welcomeProject"><strong>Work on a project</strong><span>Select files and review code changes.</span></button></div><p id="setupHint" class="muted">Checking configured providers…</p></div><div id="transcript" aria-live="polite" hidden></div><pre id="livePreview" hidden></pre><div id="composer" class="composer" hidden><textarea id="task" dir="auto" rows="2" aria-label="Message or coding task" placeholder="Ask a question or describe a coding task…" aria-keyshortcuts="Enter Control+Enter Meta+Enter Shift+Enter"></textarea><div id="chatError" role="alert" hidden></div><pre id="nativeResult" hidden></pre><div id="attachmentList"></div><div class="row composerActions"><select id="mode" aria-label="Routing mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select><button id="suggest">▱ Project files</button><button id="openTools">◇ Agent tools</button><button id="attach" type="button">＋ Attach</button><input id="attachmentInput" type="file" multiple accept=".txt,.md,.csv,.json,.py,.js,.ts,.html,.css,.xml,.log,.yaml,.yml,.sql,.sh,.png,.jpg,.jpeg" hidden><span class="spacer"></span><button id="retryMessage" hidden>Retry last</button><button id="sendNative" hidden title="Uses the original native Codex thread and its quota">Send via Codex</button><button class="primary" id="send">Send ↑</button></div><span id="messageLength" class="srOnly" aria-live="off"></span></div></div>
+<div id="chatPane" data-pane="chat"><div id="welcome" class="welcome"><p class="muted">YOUR AI WORKSPACE</p><h2>Start where you left off.</h2><p>Connect an existing provider, recover your previous conversations, and continue working on your code. No Codex quota needed.</p><div class="welcome-grid"><button id="welcomeProviders"><strong>Connect a model</strong><span>Use an existing API key or connect a free provider.</span></button><button id="welcomeImport"><strong>Import previous chats</strong><span>Codex, Claude Code and supported exports.</span></button><button id="welcomeNew"><strong>New conversation</strong><span>Start with a clean workspace.</span></button><button id="welcomeProject"><strong>Work on a project</strong><span>Select files and review code changes.</span></button></div><p id="setupHint" class="muted">Checking configured providers…</p></div><div id="transcript" aria-live="polite" hidden></div><pre id="livePreview" hidden></pre><div id="composer" class="composer" hidden><textarea id="task" dir="auto" rows="2" aria-label="Message or coding task" placeholder="Ask a question or describe a coding task…" aria-keyshortcuts="Enter Control+Enter Meta+Enter Shift+Enter"></textarea><div id="chatError" role="alert" hidden></div><div id="chatQueue" hidden aria-live="polite"><div id="queueHeading" class="muted"></div><div id="queueItems"></div><button id="resumeQueue" class="ghost" hidden>Resume queue</button></div><pre id="nativeResult" hidden></pre><div id="attachmentList"></div><div class="row composerActions"><select id="mode" aria-label="Routing mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select><button id="suggest">▱ Project files</button><button id="openTools">◇ Agent tools</button><button id="attach" type="button">＋ Attach</button><input id="attachmentInput" type="file" multiple accept=".txt,.md,.csv,.json,.py,.js,.ts,.html,.css,.xml,.log,.yaml,.yml,.sql,.sh,.png,.jpg,.jpeg" hidden><span class="spacer"></span><button id="retryMessage" hidden>Retry last</button><button id="sendNative" hidden title="Uses the original native Codex thread and its quota">Send via Codex</button><button class="primary" id="send">Send ↑</button></div><span id="messageLength" class="srOnly" aria-live="off"></span></div></div>
 <div class="page" data-pane="projects" hidden><div class="page-inner"><h2>Project & changes</h2><p class="page-intro">Link your existing workspace, select relevant files and approve changes before they are written.</p><div class="panel"><label for="projectTask">Coding task</label><textarea id="projectTask" maxlength="12000" placeholder="Describe the change you want to make"></textarea><button id="projectSuggest">Find relevant files</button></div><details open class="panel"><summary>Project workspace and memory</summary>
 <label>Existing project directory on this computer</label><input id="root" placeholder="/path/to/your/existing/project">
 <label>Persistent project notes / handoff (up to 6000 characters)</label><textarea id="notes" maxlength="6000"></textarea>
@@ -252,7 +252,7 @@ function renderChats(){
     const b=document.createElement("button");b.className="chatitem"+(c.id===selected?" active":"");b.title=c.title;
     const dot=document.createElement("span");dot.className="chatdot";dot.textContent="◌";
     const text=document.createElement("span");text.className="chattext";text.dir="auto";text.textContent=displayTitle(c);b.append(dot,text);
-    b.onclick=async()=>{if(busy)return;try{$("conversation").value=c.id;await load(c.id);navigate("chat");status("Ready.");}catch(e){status(e.message);}};list.append(b);
+    b.onclick=async()=>{if(busy||queueWorking||queueSubmitting)return;try{$("conversation").value=c.id;await load(c.id);navigate("chat");status("Ready.");}catch(e){status(e.message);}};list.append(b);
    }
   }
  }
@@ -279,15 +279,15 @@ $("task").addEventListener("keydown",e=>{
  }
  if(e.shiftKey||e.altKey)return;
  e.preventDefault();
- if(!e.repeat&&!busy&&!$("send").disabled)$("send").click();
+ if(!e.repeat&&!busy&&!queueSubmitting&&!$("send").disabled)$("send").click();
 });
 
-let attachments=[],pendingTask="";
+let attachments=[],pendingTask="",queueWorking=false,queueSubmitting=false,queuePollBusy=false,queueRevision=-1,queueChat="",queueLast="",queueTimer=null,attachmentReading=false;
 function updateLength(){const n=Array.from($("task").value).length;$("messageLength").textContent=n.toLocaleString()+" / 80,000 characters";$("task").title=$("messageLength").textContent+" · Enter to send · Ctrl / Cmd + Enter for a new line";$("task").classList.toggle("overLimit",n>80000);}
 $("task").addEventListener("input",updateLength);
 function renderAttachments(){const list=$("attachmentList");list.replaceChildren();attachments.forEach((f,i)=>{const chip=document.createElement("span");chip.className="attachmentChip";chip.textContent=f.name;const b=document.createElement("button");b.textContent="×";b.onclick=()=>{attachments.splice(i,1);renderAttachments();};chip.append(b);list.append(chip);});}
 $("attach").onclick=()=>$("attachmentInput").click();
-$("attachmentInput").onchange=async()=>{try{for(const file of $("attachmentInput").files){if(attachments.length>=5)throw Error("At most five attachments.");const image=["image/png","image/jpeg"].includes(file.type);if(image){if(file.size>1000000||attachments.some(f=>f.image))throw Error("At most one PNG/JPEG under 1 MB.");const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});attachments.push({name:file.name,image:data});}else{if(file.size>100000||!/\.(txt|md|csv|json|py|js|ts|html|css|xml|log|ya?ml|sql|sh)$/i.test(file.name))throw Error("Only UTF-8 text/code files under 100 KB or PNG/JPEG are supported.");const value=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());if(value.includes("\0"))throw Error("Binary files are not supported.");attachments.push({name:file.name,text:value});}}}catch(e){$("chatError").hidden=false;$("chatError").textContent=e.message;}finally{$("attachmentInput").value="";renderAttachments();}};
+$("attachmentInput").onchange=async()=>{attachmentReading=true;try{for(const file of $("attachmentInput").files){if(attachments.length>=5)throw Error("At most five attachments.");const image=["image/png","image/jpeg"].includes(file.type);if(image){if(file.size>1000000||attachments.some(f=>f.image))throw Error("At most one PNG/JPEG under 1 MB.");const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});attachments.push({name:file.name,image:data});}else{if(file.size>100000||!/\.(txt|md|csv|json|py|js|ts|html|css|xml|log|ya?ml|sql|sh)$/i.test(file.name))throw Error("Only UTF-8 text/code files under 100 KB or PNG/JPEG are supported.");const value=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());if(value.includes("\0"))throw Error("Binary files are not supported.");attachments.push({name:file.name,text:value});}}}catch(e){$("chatError").hidden=false;$("chatError").textContent=e.message;}finally{attachmentReading=false;$("attachmentInput").value="";renderAttachments();}};
 function status(text){$("status").textContent=text;$("status").title=text;$("chatStatus").textContent=text;$("status").classList.toggle("error",/failed|not installed|not found|no supported|error|unavailable|rejected/i.test(text));}
 function lines(id){return $(id).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
 async function api(action,data={}){
@@ -315,7 +315,7 @@ async function refresh(preferred=selected){
 function clearNativeContext(){const t=$("nativeContextText");t.value="";t.hidden=true;delete t.dataset.token;delete t.dataset.chat;$("transferNativeContext").hidden=true;$("nativeContextStatus").textContent="";}
 function clearChat(){
  clearNativeContext();$("nativeContextControls").hidden=true;
- ++loadGeneration;selected="";plan="";$("historyBar").hidden=true;$("welcome").hidden=false;$("transcript").hidden=true;$("composer").hidden=true;chatTitle="Welcome to Economy Studio";chatOrigin="";updateHeader();
+ ++loadGeneration;selected="";queueChat="";$("chatQueue").hidden=true;plan="";$("historyBar").hidden=true;$("welcome").hidden=false;$("transcript").hidden=true;$("composer").hidden=true;chatTitle="Welcome to Economy Studio";chatOrigin="";updateHeader();
  $("root").value="";$("notes").value="";$("transcript").replaceChildren();$("public").checked=false;
  $("diff").hidden=true;$("apply").hidden=true;$("nativeInfo").textContent="";$("handoff").hidden=true;$("copyHandoff").hidden=true;$("queueHandoff").hidden=true;$("savedPlans").replaceChildren();
 }
@@ -368,7 +368,7 @@ function showMessage(m,source,index){
  const content=element("div");content.className="bodytext";renderMarkdown(content,m.text);div.append(meta,content);
  const tools=document.createElement("div");tools.className="messageTools";
  const copy=element("button","Copy");copy.className="ghost";copy.onclick=()=>copyText(copy,m.text);tools.append(copy);
- if(m.role==="user"&&Number.isInteger(index)){const edit=document.createElement("button");edit.className="ghost";edit.textContent="Edit · branch";edit.onclick=async()=>{if(busy||!confirm("Create an edited branch? The original conversation remains unchanged."))return;try{const r=await api("fork-message",{id:current(),index});await refresh(r.id);await load(r.id);$("task").value=m.text;updateLength();navigate("chat");$("task").focus();status("Edited branch created. Review and send your revised message.");}catch(e){status(e.message);}};tools.append(edit);}
+ if(m.role==="user"&&Number.isInteger(index)){const edit=document.createElement("button");edit.className="ghost";edit.textContent="Edit · branch";edit.onclick=async()=>{if(busy||queueWorking||queueSubmitting||!confirm("Create an edited branch? The original conversation remains unchanged."))return;try{const r=await api("fork-message",{id:current(),index});await refresh(r.id);await load(r.id);$("task").value=m.text;updateLength();navigate("chat");$("task").focus();status("Edited branch created. Review and send your revised message.");}catch(e){status(e.message);}};tools.append(edit);}
  div.append(tools);$("transcript").append(div);
 }
 let historyBefore=null,historyTotal=0,historyShown=0,loadGeneration=0;
@@ -379,7 +379,7 @@ function coverage(c){
 }
 let syncPromise=null, lastSync=0, loadingChat=0, uiReady=false;
 function syncOnReturn(){
- if(!uiReady||loadingChat||syncPromise||busy||page!=="chat"||!selected||document.hidden||Date.now()-lastSync<1500)return;
+ if(!uiReady||loadingChat||syncPromise||busy||queueWorking||page!=="chat"||!selected||document.hidden||Date.now()-lastSync<1500)return;
  const id=selected,c=chats.find(x=>x.id===id);if(!c||!["Codex","Claude Code"].includes(c.source))return;
  lastSync=Date.now();const gen=loadGeneration;
  syncPromise=(async()=>{try{const r=await api("sync-native-local",{id});if(selected!==id||gen!==loadGeneration||page!=="chat")return;if(r.changed){await load(id,false);$("syncState").textContent=r.source;}else $("syncState").textContent=r.source;}catch(e){if(selected===id&&page==="chat")$("syncState").textContent="Automatic local sync unavailable; cached history kept.";}finally{syncPromise=null;}})();
@@ -396,11 +396,11 @@ selected=id;fillConversationSelect(id);$("welcome").hidden=true;$("transcript").
  $("root").value=c.root;$("notes").value=c.notes;
  $("sendNative").hidden=c.source!=="Codex";$("nativeContextControls").hidden=c.source!=="Codex";if(reset||$("nativeContextText").dataset.chat!==id){clearNativeContext();}if(reset){$("codexSupervisor").checked=false;$("projectWorkflowStatus").hidden=true;$("projectWorkflowStatus").textContent="";$("syncState").textContent="";$("chatInfo").open=false;$("nativeResult").hidden=true;$("memoryPreview").value="";$("nativeMCPView").hidden=true;$("nativeMCPView").textContent="";$("toolOutput").value="";$("toolTask").value="";toolNonce="";toolPlanChat="";$("queueHandoff").hidden=true;$("public").checked=false;attachments=[];renderAttachments();$("chatError").hidden=true;$("task").value="";$("projectTask").value="";$("files").value="";$("newFiles").value="";$("tests").value="";$("suggestions").replaceChildren();$("filePreview").hidden=true;$("filePreview").textContent="";$("nativeInfo").textContent="";$("handoff").hidden=true;$("copyHandoff").hidden=true;plan="";$("diff").hidden=true;$("apply").hidden=true;}
   $("historyBar").hidden=false;$("transcript").replaceChildren();for(const m of c.items)showMessage(m,m.origin,m.index);historyShown=c.items.length;coverage(c);
- pendingTask=c.pending||"";$("retryMessage").hidden=!pendingTask;$("refreshChatHistory").hidden=!["Codex","Claude Code"].includes(c.source);updateLength();
+ pendingTask=c.pending||"";$("retryMessage").hidden=!pendingTask||queueWorking;$("refreshChatHistory").hidden=!["Codex","Claude Code"].includes(c.source);updateLength();
  $("transcript").scrollTop=$("transcript").scrollHeight;
  const plans=await api("plans",{id});$("savedPlans").replaceChildren();for(const p of plans.plans){const opt=document.createElement("option");opt.value=p.id;opt.textContent=(p.applied?"Applied · ":"Pending · ")+p.files.join(", ");$("savedPlans").append(opt);}
  await persist({last_chat:id});
- if(reset&&c.source==="Codex"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(c.native_id)&&!busy){
+ if(reset&&!queueWorking&&c.source==="Codex"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(c.native_id)&&!busy){
   $("historyCoverage").textContent+=" · checking original…";
   try{const r=await api("refresh-native",{id,official:true});if(gen===loadGeneration&&selected===id){await load(id,false);$("historyCoverage").textContent+=" · "+r.source;}}catch(e){if(gen===loadGeneration&&selected===id)$("historyCoverage").textContent+=" · refresh unavailable (cached)";}
  }
@@ -412,12 +412,12 @@ function current(){if(!selected)throw Error("Create or select a conversation on 
 function route(){return {id:current(),mode:$("mode").value,public:$("public").checked,live_quota:$("autoQuota").checked,context_mode:$("contextMode").value};}
 function bind(id,fn){
  $(id).addEventListener("click",async()=>{
-  if(busy)return;busy=true;const buttons=Array.from(document.querySelectorAll("button"));buttons.forEach(b=>{if(b.id!=="nativeStop"&&b.id!=="projectStop"&&b.id!=="theme"&&!b.dataset.page)b.disabled=true;});
+  if(busy||queueWorking||queueSubmitting)return;busy=true;const buttons=Array.from(document.querySelectorAll("button"));buttons.forEach(b=>{if(b.id!=="nativeStop"&&b.id!=="projectStop"&&b.id!=="theme"&&!b.dataset.page)b.disabled=true;});
   try{if(syncPromise)await syncPromise;status("Working…");await fn();}catch(e){status(e.message||"Operation failed");}
   finally{busy=false;buttons.forEach(b=>b.disabled=false);$("nativeMore").disabled=!nativeCursor;if(["plan","profileAdd","profileUse","profileRemove","setup","connectKey","forgetKey","exchangeOR"].includes(id))await refreshUsage();}
  });
 }
-$("conversation").addEventListener("change",async()=>{if(busy){$("conversation").value=selected;return;}try{const wanted=$("conversation").value;navigate("chat");if(wanted===selected)return;if(syncPromise)await syncPromise;if(wanted)await load(wanted);else {clearChat();await persist({last_chat:""});}renderChats();if(page==="chat")status("Ready.");}catch(e){status(e.message);}});
+$("conversation").addEventListener("change",async()=>{if(busy||queueWorking||queueSubmitting){$("conversation").value=selected;return;}try{const wanted=$("conversation").value;navigate("chat");if(wanted===selected)return;if(syncPromise)await syncPromise;if(wanted)await load(wanted);else {clearChat();await persist({last_chat:""});}renderChats();if(page==="chat")status("Ready.");}catch(e){status(e.message);}});
 bind("new",async()=>{const title=prompt("Conversation title","New conversation");if(title===null){status("Cancelled.");return;}const r=await api("new",{title});await refresh(r.id);await load(r.id);navigate("chat");status("New conversation ready.");});
 bind("refresh",async()=>{await refresh();status("Conversation list refreshed.");});
 bind("remove",async()=>{const id=current();if(!confirm("Delete only this local Studio copy and its new messages? Original provider history is untouched.")){status("Cancelled.");return;}await api("delete",{id,confirm:true});await refresh("");status("Local copy deleted.");});
@@ -625,26 +625,92 @@ bind("setup",async()=>{const notice=$("providerSaveNotice");notice.textContent="
 async function quota(action,data={}){const r=await api(action,data);$("quotaView").textContent=JSON.stringify(r,null,2);await refreshUsage();status("Quota reading displayed.");}
 bind("quota",()=>quota("quota"));bind("liveQuota",()=>quota("quota-refresh"));bind("manualQuota",()=>quota("quota-manual",{weekly:$("weekly").value,five_hour:$("fiveHour").value,days:$("days").value}));
 bind("grant",async()=>{const calls=Number($("calls").value);if(!confirm("Authorize "+calls+" premium invocations for this Studio process? API costs and subscription quotas may apply.")){status("Cancelled.");return;}const r=await api("grant",{calls,confirm:true});setBudget(r.premium);status("Premium allowance updated.");});
+function requestId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
+function queueControls(state){
+ queueWorking=state.working;
+ $("chatQueue").hidden=!state.jobs.length&&!state.paused;
+ $("queueHeading").textContent=state.paused?"Queue paused · resolve the failed request":state.jobs.filter(j=>j.state==="waiting").length+" waiting · messages run in order";
+ const list=$("queueItems");list.replaceChildren();
+ for(const job of state.jobs){
+  const row=element("div");row.className="queueItem";
+  const label=element("span",job.state==="running"?"Sending":job.state==="failed"?"Failed":"Queued");label.className="muted";
+  const body=element("span",job.text+(job.images?" · image attached":""));body.className="queueText";body.dir="auto";
+  row.append(label,body);
+  if(job.state!=="running"){
+   const remove=element("button",job.state==="failed"?"Dismiss":"Cancel");remove.className="ghost";
+   remove.onclick=async()=>{try{await api("chat-cancel",{id:current(),request_id:job.id});await pollQueue();}catch(e){status(e.message);}};row.append(remove);
+  }
+  list.append(row);
+ }
+ $("resumeQueue").hidden=!state.paused||state.jobs.some(j=>j.state==="failed");
+ $("send").textContent=state.working||state.paused?"Queue ↑":"Send ↑";
+ $("retryMessage").hidden=!pendingTask||state.working;
+ $("livePreview").hidden=state.active_chat!==selected;
+}
+async function pollQueue(){
+ if(queuePollBusy||!selected||busy)return;
+ queuePollBusy=true;
+ const id=selected;
+ try{
+  const state=await api("chat-queue",{id});
+  if(selected!==id)return;
+  const changed=queueChat!==id||queueRevision!==state.revision;
+  const completed=state.last&&state.last.id!==queueLast;
+  if(queueChat!==id){queueLast="";queueRevision=-1;}
+  queueChat=id;queueRevision=state.revision;
+  queueControls(state);
+  if(changed){
+   // Reload only transcript data; never reset the next unsent draft or attachments.
+   const c=await api("get-page",{id});
+   if(selected!==id)return;
+   $("transcript").replaceChildren();
+   for(const m of c.items)showMessage(m,m.origin,m.index);
+   historyShown=c.items.length;coverage(c);pendingTask=c.pending||"";
+   $("retryMessage").hidden=!pendingTask||state.working;
+   $("transcript").scrollTop=$("transcript").scrollHeight;
+  }
+  if(completed&&selected===id){
+   queueLast=state.last.id;
+   if(state.last.state==="failed"){$("chatError").hidden=false;$("chatError").textContent=state.last.error;status("Request failed: "+state.last.error);}
+   else{status("Answered by "+state.last.model);}
+  }
+  if(state.active_chat===id){
+   const p=await api("progress");
+   if(selected===id&&queueWorking)$("livePreview").textContent=(p.model||p.state)+"\n"+p.text;
+  }else{$("livePreview").textContent="";}
+  if(!state.working&&changed){
+   const r=await api("list");setBudget(r.premium);await refreshUsage();
+  }
+ }catch(e){if(selected===id)status("Queue status unavailable: "+e.message);}
+ finally{queuePollBusy=false;}
+}
 async function sendMessage(retry=false){
- const id=current(), raw=$("task").value, files=retry?[]:attachments.slice();
- const images=files.filter(f=>f.image).map(f=>f.image);
+ if(busy||queueSubmitting||attachmentReading||loadingChat)return;
+ const id=current(),raw=$("task").value,files=retry?[]:attachments.slice(),images=files.filter(f=>f.image).map(f=>f.image);
  const task=retry?pendingTask:(raw.trim()||(!images.length?"":"Describe the attached image."))+files.filter(f=>!f.image).map(f=>"\n\n[Attached text file: "+f.name+"]\n"+f.text+"\n[End attachment]").join("");
  if(!task.trim()||Array.from(task).length>80000){$("chatError").hidden=false;$("chatError").textContent="Enter up to 80,000 characters including text attachments. Nothing was sent or cut.";return;}
- $("chatError").hidden=true;
- let active=true;const start=Date.now();$("livePreview").hidden=false;$("livePreview").textContent="Selecting an eligible provider…";
- const poll=async()=>{if(!active)return;try{const p=await api("progress");if(active){$("livePreview").textContent=(p.model||p.state)+" · "+Math.round((Date.now()-start)/1000)+"s\n"+p.text;}}catch(e){}if(active)setTimeout(poll,500);};
- poll();
- let success=false;
+ const payload={...route(),task,images,retry,stream:$("stream").checked,request_id:requestId()};
+ queueSubmitting=true;$("chatError").hidden=true;
+ // Clear synchronously; preserve the exact payload until local acknowledgement.
+ if(!retry){$("task").value="";attachments=[];renderAttachments();updateLength();$("task").focus();}
  try{
-  const r=await api("chat",{...route(),task,images,retry,stream:$("stream").checked});success=true;
-  $("task").value="";attachments=[];renderAttachments();updateLength();setBudget(r.premium);status("Answered by "+r.model);
- }catch(e){$("chatError").hidden=false;$("chatError").textContent=e.message;status("Request failed: "+e.message);}
- finally{
-  active=false;$("livePreview").hidden=true;$("livePreview").textContent="";
-  try{await load(id,false);const r=await api("list");setBudget(r.premium);await refreshUsage();}catch(e){$("chatError").hidden=false;$("chatError").textContent+="\nRefresh failed: "+e.message;}
-  if(!success&&pendingTask===task&&!images.length){$("task").value="";attachments=[];renderAttachments();updateLength();}
- }
+  let r;
+  // A repeated submission with the exact ID is safe within this local server.
+  try{r=await api("chat-enqueue",payload);}catch(e){if(!(e instanceof TypeError))throw e;r=await api("chat-enqueue",payload);}
+  if(!r.accepted)throw Error("Local queue did not acknowledge the message.");
+  queueWorking=true;status("Message accepted into the local queue.");
+  await pollQueue();
+ }catch(e){
+  if(selected===id&&!retry){
+   if(!$("task").value&&!attachments.length){$("task").value=raw;attachments=files;renderAttachments();updateLength();}
+   else{const tr=$("chatError");tr.textContent="Unconfirmed message: "+task+"\n"+e.message;tr.hidden=false;}
+  }
+  $("chatError").hidden=false;$("chatError").textContent+=($("chatError").textContent?"\n":"")+e.message;
+  status("Queue submission not confirmed: "+e.message);
+ }finally{queueSubmitting=false;}
 }
+$("resumeQueue").onclick=async()=>{try{await api("chat-resume",{id:current()});await pollQueue();}catch(e){status(e.message);}};
+setInterval(()=>{if(uiReady&&selected&&!busy)pollQueue();},500);
 async function sendNative(){
  const id=current(),task=$("task").value;
  if(!task.trim())throw Error("Enter a native task.");
@@ -667,8 +733,8 @@ $("nativeStop").onclick=async()=>{try{const r=await api("native-stop");status(r.
 bind("previewNativeContext",async()=>{const id=current();clearNativeContext();const r=await api("native-context-preview",{id});if(selected!==id)return;const t=$("nativeContextText");t.dataset.chat=id;t.dataset.token=r.token;t.value=r.text;t.hidden=!r.count;$("transferNativeContext").hidden=!r.count;$("nativeContextStatus").textContent=r.count?r.count+" Studio messages ready for review. No model request. The original transcript may not display this reference.":r.note;status("Local context preview ready.");});
 bind("transferNativeContext",async()=>{const t=$("nativeContextText"),id=current(),token=t.dataset.token;if(!token||t.dataset.chat!==id)throw Error("Preview this conversation again.");if(!confirm("Transfer exactly the reviewed Studio messages to the original Codex model history? Close other active Codex clients first. This can initialize existing native integrations, but does not request inference or guarantee visible transcript bubbles. Continue?")){status("Cancelled.");return;}try{const r=await api("native-context-transfer",{id,token,confirm:true});clearNativeContext();$("nativeContextStatus").textContent=r.note;status(r.note);}catch(e){clearNativeContext();$("nativeContextStatus").textContent=e.message;throw e;}});
 bind("sendNative",sendNative);
-bind("send",()=>sendMessage(false));
-bind("retryMessage",()=>sendMessage(true));
+$("send").onclick=()=>sendMessage(false);
+$("retryMessage").onclick=()=>sendMessage(true);
 bind("refreshChatHistory",async()=>{const id=current(),r=await api("refresh-native",{id,official:true});await load(id,false);$("historyCoverage").textContent+=" · "+r.source;status("Original refreshed: "+r.imported+" source messages · "+r.source+(r.partial?" · partial":""));});
 bind("latestMessages",async()=>{await load(current(),false);status("Latest locally retained messages.");});
 bind("olderMessages",async()=>{const id=current(),before=historyBefore;if(before===null)return;const c=await api("get-page",{id,before});if(current()!==id)return;const tr=$("transcript"),existing=Array.from(tr.children),height=tr.scrollHeight,scroll=tr.scrollTop;for(const m of c.items)showMessage(m,m.origin,m.index);for(const node of existing)tr.append(node);historyShown+=c.items.length;coverage(c);tr.scrollTop=scroll+tr.scrollHeight-height;status("Earlier messages loaded.");});
