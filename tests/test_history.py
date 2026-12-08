@@ -140,11 +140,15 @@ class HistoryTests(unittest.TestCase):
         with patch("smart.Router.run", autospec=True, side_effect=result):
             p = app.dispatch({"action":"plan","id":identifier,"task":"Set x","files":["app.py"],"mode":"free"})
         self.assertEqual((self.root / "app.py").read_text(), "x = 1\n")
+        reopened = desktop.Application()
+        self.assertEqual(reopened.dispatch({"action":"plans","id":identifier})["plans"][0]["id"],p["plan"])
+        self.assertIn("+x = 2", reopened.dispatch({"action":"plan-read","id":identifier,"plan":p["plan"]})["diff"])
         with self.assertRaises(ValueError):
             app.dispatch({"action":"apply","id":identifier,"plan":p["plan"]})
         app.dispatch({"action":"apply","id":identifier,"plan":p["plan"],"confirm":True})
         self.assertEqual((self.root / "app.py").read_text(), "x = 2\n")
         self.assertIn("applied changes", history.get_chat(identifier)["messages"][-1]["text"])
+        self.assertTrue(reopened.dispatch({"action":"plan-read","id":identifier,"plan":p["plan"]})["applied"])
 
     def test_local_server_requires_token_and_origin(self):
         server = desktop.make_server()
