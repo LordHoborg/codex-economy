@@ -12,6 +12,7 @@ import urllib.error
 
 import economy
 import smart
+import profiles
 
 LINKS = {
     "openrouter": ("https://openrouter.ai/keys", "https://openrouter.ai/collections/free-models"),
@@ -57,6 +58,11 @@ def load_saved_keys():
 def save_key(name, key, remember=False):
     if name not in KEY_NAMES or not valid_key(key):
         raise ValueError("Invalid official provider or API key.")
+    if profiles.update_key(name,key,remember):
+        return
+    previous=os.environ.get(KEY_NAMES[name])
+    if previous and previous!=key:
+        raise ValueError("Add another named connection instead of overwriting the existing default key.")
     if remember:
         backend = vault()
         if backend is None:
@@ -65,11 +71,22 @@ def save_key(name, key, remember=False):
             backend.set_password(SERVICE, name, key)
         except Exception:
             raise ValueError("OS credential vault rejected the key.") from None
+    if os.environ.get(KEY_NAMES[name])!=key and smart.config_path().exists():
+        raw=json.loads(smart.config_path().read_text(encoding="utf-8"))
+        if name in raw:
+            previous_spec=raw.pop(name)
+            if name=="openrouter" and previous_spec.get("access")=="discovery":
+                raw[name]={"access":"discovery"}
+            economy.atomic_write(smart.config_path(),json.dumps(raw,indent=2)+"\n")
     os.environ[KEY_NAMES[name]] = key
 
 def forget_key(name):
     if name not in KEY_NAMES:
         raise ValueError("Unknown provider.")
+    active=profiles.active_id(name)
+    if active!=profiles.DEFAULT:
+        profiles.remove(name,active)
+        return
     backend = vault()
     if backend:
         try:
@@ -85,7 +102,7 @@ def directory():
     for name, (link, docs) in LINKS.items():
         provider = configured.get(name)
         result.append({"name":name,"keys_url":link,"docs_url":docs,
-                       "credential_detected":bool(os.environ.get(KEY_NAMES.get(name,"__NO_KEY__"))),
+                       "credential_detected":bool(profiles.get_key(name,KEY_NAMES.get(name,""))),
                        "configured":provider is not None, "ready":bool(provider and provider.enabled()),
                        "access":provider.access if provider else "full"})
     return {"providers":result,"vault_available":vault() is not None}
@@ -96,7 +113,7 @@ def catalog():
         data = economy.request_json("/models")
         auth = "anonymous"
     except ValueError:
-        key = os.environ.get("OPENROUTER_API_KEY")
+        key = profiles.get_key("openrouter","OPENROUTER_API_KEY")
         if not key:
             raise ValueError("Catalog endpoint rejected anonymous access or is unavailable. No inference was attempted.") from None
         data = economy.request_json("/models", key=key)
@@ -120,14 +137,14 @@ def direct_catalog(name, account_id=""):
     if name not in ("groq","nvidia","cloudflare"):
         raise ValueError("Choose Groq, NVIDIA or Cloudflare.")
     url, env, billing = smart.PRESETS[name]
-    if not os.environ.get(env):
+    if not profiles.get_key(name,env):
         raise ValueError("Connect the provider key first.")
     if name == "cloudflare":
-        account_id = account_id or os.environ.get("CLOUDFLARE_ACCOUNT_ID","")
+        account_id = account_id or (os.environ.get("CLOUDFLARE_ACCOUNT_ID","") if profiles.active_id(name)==profiles.DEFAULT else "")
         if not isinstance(account_id,str) or not re.fullmatch(r"[a-fA-F0-9]{32}",account_id):
             raise ValueError("Enter the Cloudflare account ID.")
         url += "/" + account_id + "/ai/v1"
-    p = smart.Provider(name,url,env,billing)
+    p = smart.Provider(name,url,env,billing,profile=profiles.active_id(name))
     reply = smart.transport(p,"/models")
     models=[]
     for item in reply.get("result" if name=="cloudflare" else "data",[]):
@@ -183,3 +200,30 @@ class OpenRouterAuthorization:
             raise ValueError("OpenRouter authorization failed; start again. No credentials were logged.") from None
         save_key("openrouter",key,remember)
         return {"connected":True}
+
+
+def refresh_openrouter_balance():
+    """Official current-key metadata endpoint; no inference or additional credentials."""
+    import usage
+    identifier=profiles.active_id("openrouter")
+    key=profiles.get_key("openrouter","OPENROUTER_API_KEY",identifier)
+    if not key:
+        raise ValueError("Connect an OpenRouter key first.")
+    req=urllib.request.Request("https://openrouter.ai/api/v1/key",
+        headers={"Authorization":"Bearer "+key,"Accept":"application/json","User-Agent":"economy-studio/0.7"})
+    try:
+        with urllib.request.build_opener(economy.NoRedirect(),urllib.request.ProxyHandler({})).open(req,timeout=15) as response:
+            raw=response.read(262145)
+        if len(raw)>262144:
+            raise ValueError("Oversized metadata.")
+        reply=json.loads(raw)
+        data=reply.get("data",{}).get("free_model_daily_requests")
+    except (OSError,ValueError,TypeError,AttributeError):
+        raise ValueError("OpenRouter quota metadata is unavailable. No inference was attempted.") from None
+    if not isinstance(data,dict):
+        raise ValueError("This OpenRouter key did not report a free daily request balance.")
+    values={field:usage.count(data.get(field)) for field in ("limit","used","remaining")}
+    if any(v is None for v in values.values()):
+        raise ValueError("OpenRouter returned an unsupported daily quota schema.")
+    usage.save_balance("openrouter",identifier,values)
+    return {"profile":identifier,**values}

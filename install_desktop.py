@@ -5,10 +5,11 @@ import shutil
 import subprocess
 import sys
 import venv
+import app_icon
 
 FILES = ("economy.py","smart.py","workspace.py","studio.py","verification.py",
          "history.py","codex_reader.py","project_index.py","desktop.py","ui_page.py",
-         "streaming.py","connections.py","native_window.py","launch.py","install_desktop.py",
+         "streaming.py","connections.py","profiles.py","preferences.py","usage.py","app_icon.py","native_window.py","launch.py","install_desktop.py",
          "README.md","LICENSE")
 
 def install():
@@ -31,6 +32,7 @@ def install():
         dst = destination / name
         if src.resolve() != dst.resolve():
             shutil.copy2(src,dst)
+    app_icon.write_icon(destination/"EconomyStudio.ico")
     # Use environment values rather than interpolating paths into a PowerShell command.
     env = dict(os.environ, ECONOMY_INSTALL_PATH=str(destination))
     ps = r'''
@@ -46,6 +48,7 @@ foreach ($dir in @($start,$desktop)) {
     $link.Arguments = '"' + (Join-Path $root 'native_window.py') + '"'
     $link.WorkingDirectory = $root
     $link.Description = 'Economy Studio - local AI coding workspace'
+    $link.IconLocation = (Join-Path $root 'EconomyStudio.ico') + ',0'
     $link.Save()
   }
 }

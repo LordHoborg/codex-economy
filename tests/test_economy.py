@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import economy
+import smart
 
 class EconomyTests(unittest.TestCase):
     def test_policy_roundtrip(self):
@@ -92,10 +93,11 @@ class EconomyTests(unittest.TestCase):
 
     def test_free_router_payload(self):
         with patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}), patch.object(
-            economy, "request_json", return_value={"choices": [{"message": {"content": "answer"}}]}
+            smart, "transport", return_value={"choices": [{"message": {"content": "answer"}}]}
         ) as network:
             self.assertEqual(economy.ask("Public example", "openrouter/free", True), "answer")
-            endpoint, body, key = network.call_args.args
+            provider, endpoint, body = network.call_args.args
+            self.assertEqual(provider.name,"openrouter")
             self.assertEqual(endpoint, "/chat/completions")
             self.assertEqual(body["model"], "openrouter/free")
             self.assertEqual(body["provider"]["max_price"], {"prompt": 0, "completion": 0})

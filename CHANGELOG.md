@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 — Desktop identity and usage transparency
+
+- Custom multi-resolution Windows icon and shortcut assignment, best-effort native title-bar icon.
+- Persistent theme, context, routing mode, streaming, quota-refresh preference, last conversation and usage panel state.
+- Multiple named authorized API connections for official providers, separate configuration and optional OS vault storage, explicit active selection. Shared provider cooldowns prevent same-provider quota cycling.
+- Bottom usage panel with locally measured attempts, reported input/output counts, errors, Groq/Anthropic rate-limit snapshots, optional official OpenRouter free-request balance and Codex quota snapshot. Unknown balances remain unknown; no cross-provider quota sum.
+- Cloudflare daily-exhaustion reset handling and guarded legacy OpenRouter inference.
+
 ## 0.6.0 — History fidelity and desktop polish
 
 - Read Codex native session index titles; filter recognized injected context, skip context-only/internal agent sessions, recover compatible omitted turns without concatenating mirrors.

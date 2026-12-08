@@ -18,6 +18,8 @@ import urllib.parse
 import urllib.request
 
 import economy
+import profiles
+import usage
 
 PRESETS = {
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "catalog"),
@@ -51,11 +53,12 @@ class Provider:
     private: bool = False
     auto_discover: bool = False
     access: str = "full"
+    profile: str = "default"
 
     def enabled(self):
         if self.access == "discovery":
             return False
-        if self.key_env and not os.environ.get(self.key_env):
+        if self.key_env and not profiles.get_key(self.name,self.key_env,self.profile):
             return False
         if self.billing == "verified-free":
             try:
@@ -72,7 +75,7 @@ class Candidate:
 
     @property
     def id(self):
-        return self.provider.name + "/" + self.model
+        return self.provider.name + ("/"+self.provider.profile if self.provider.profile!="default" else "") + "/" + self.model
 
     @property
     def premium(self):
@@ -101,7 +104,7 @@ def parse_provider(name, spec):
     if access not in ("discovery", "fallback", "full") or (name != "openrouter" and access != "full"):
         raise ValueError("Invalid provider access policy.")
     if name == "cloudflare":
-        account = spec.get("account_id") or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+        account = spec.get("account_id") or (os.environ.get("CLOUDFLARE_ACCOUNT_ID", "") if profiles.active_id(name)==profiles.DEFAULT else "")
         if not isinstance(account, str) or not re.fullmatch(r"[a-fA-F0-9]{32}", account):
             raise ValueError("Cloudflare requires its 32-character account ID.")
         url += "/" + account + "/ai/v1"
@@ -121,7 +124,7 @@ def parse_provider(name, spec):
     if billing == "subscription":
         models = models or ["default"]
     return Provider(name, url.rstrip("/"), key, billing, tuple(models),
-                    str(spec.get("verified_until", "")), quality, spec.get("allow_private") is True, auto, access)
+                    str(spec.get("verified_until", "")), quality, spec.get("allow_private") is True, auto, access, profiles.active_id(name))
 
 def providers():
     # OpenRouter is opt-in via key, local via explicit configuration; no unsolicited probes.
@@ -131,6 +134,13 @@ def providers():
         if not isinstance(data, dict):
             raise ValueError("providers.json must be an object.")
         raw.update(data)
+    for n in PRESETS:
+        if profiles.active_id(n)!=profiles.DEFAULT:
+            spec=profiles.settings(n)
+            if spec is not None:
+                raw[n]=spec
+            else:
+                raw.pop(n,None)
     return [parse_provider(n, s) for n, s in raw.items() if isinstance(s, dict) and s.get("enabled", True) is not False]
 
 def configure(name, models, verified_until="", url="", key_env="", private=False, quality=0.5, auto_discover=False, access=None, account_id=""):
@@ -139,7 +149,7 @@ def configure(name, models, verified_until="", url="", key_env="", private=False
     if access is not None:
         spec["access"] = access
     if name == "cloudflare":
-        spec["account_id"] = account_id or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+        spec["account_id"] = account_id or (os.environ.get("CLOUDFLARE_ACCOUNT_ID", "") if profiles.active_id(name)==profiles.DEFAULT else "")
     if name in ("groq", "nvidia", "cloudflare"):
         until = dt.date.fromisoformat(verified_until)
         if not dt.date.today() <= until <= dt.date.today() + dt.timedelta(days=30):
@@ -148,8 +158,30 @@ def configure(name, models, verified_until="", url="", key_env="", private=False
     elif name not in PRESETS and name != "codex":
         spec.update(url=url, key_env=key_env)
     parse_provider(name, spec)
-    raw[name] = spec
-    economy.atomic_write(config_path(), json.dumps(raw, indent=2) + "\n")
+    if not profiles.configure(name,spec):
+        raw[name] = spec
+        economy.atomic_write(config_path(), json.dumps(raw, indent=2) + "\n")
+
+def rate_delay(error,provider):
+    try:
+        retry=error.headers.get("Retry-After","300") if error.headers else "300"
+        try:
+            delay=int(retry)
+        except ValueError:
+            delay=math.ceil((parsedate_to_datetime(retry)-dt.datetime.now(dt.timezone.utc)).total_seconds())
+        delay=max(60,delay)
+    except (TypeError,ValueError,OverflowError):
+        delay=300
+    if provider=="cloudflare":
+        try:
+            payload=json.loads(error.read(65536))
+            if any(isinstance(x,dict) and x.get("code")==3036 for x in payload.get("errors",[])):
+                now=dt.datetime.now(dt.timezone.utc)
+                midnight=(now+dt.timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0)
+                delay=max(delay,math.ceil((midnight-now).total_seconds()))
+        except (ValueError,TypeError,AttributeError,OSError):
+            pass
+    return delay
 
 def transport(provider, endpoint, body=None):
     if provider.access == "discovery" and endpoint != "/models":
@@ -158,7 +190,7 @@ def transport(provider, endpoint, body=None):
         raise ValueError("Unsupported endpoint.")
     headers = {"Accept": "application/json", "User-Agent": "codex-economy/0.2"}
     if provider.key_env:
-        key = os.environ.get(provider.key_env)
+        key = profiles.get_key(provider.name,provider.key_env,provider.profile)
         if not key:
             raise Unavailable("Missing API key", 300, True)
         headers["Authorization"] = "Bearer " + key
@@ -174,34 +206,35 @@ def transport(provider, endpoint, body=None):
     if provider.name == "cloudflare" and endpoint == "/models":
         target = provider.url.removesuffix("/v1") + "/models/search?task=Text%20Generation&per_page=100&hide_experimental=true"
     req = urllib.request.Request(target, data=data, headers=headers)
+    call=usage.begin(provider.name,provider.profile,body.get("model","unknown")) if body is not None and endpoint!="/models" else None
+    reported=None
+    observed_headers=None
+    state="error"
     try:
         # No redirects or environment proxy forwarding of credentials.
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
         with opener.open(req, timeout=40) as res:
+            observed_headers=res.headers
             raw = res.read(economy.MAX_RESPONSE + 1)
         if len(raw) > economy.MAX_RESPONSE:
             raise Unavailable("Response too large")
         result = json.loads(raw)
+        reported=result
         if not isinstance(result, dict) or result.get("error") or result.get("success") is False:
             raise Unavailable("Invalid provider response")
+        state="ok"
         return result
     except urllib.error.HTTPError as error:
+        observed_headers=error.headers
         code = error.code
         if code == 429:
-            try:
-                retry = error.headers.get("Retry-After", "300")
-                try:
-                    delay = int(retry)
-                except ValueError:
-                    delay = math.ceil((parsedate_to_datetime(retry) - dt.datetime.now(dt.timezone.utc)).total_seconds())
-                delay = max(60, delay)
-            except (TypeError, ValueError, OverflowError):
-                delay = 300
-            raise Unavailable("Rate limit", delay, True) from None
+            raise Unavailable("Rate limit", rate_delay(error,provider.name), True) from None
         raise Unavailable("HTTP " + str(code), 3600 if code in (401, 402, 403) else 120,
                           code in (401, 402, 403)) from None
     except (urllib.error.URLError, TimeoutError, ValueError, OSError):
         raise Unavailable("Network or response error", 120, True) from None
+    finally:
+        usage.finish(call,provider.name,state,reported,observed_headers)
 
 def discover(provider):
     if not provider.enabled():
@@ -336,7 +369,14 @@ def complete(candidate, prompt, output_tokens):
     if p.access == "discovery":
         raise Unavailable("Discovery-only provider cannot perform inference")
     if p.billing == "subscription":
-        return codex_complete(candidate, prompt)
+        call=usage.begin(p.name,p.profile,candidate.model)
+        state="error"
+        try:
+            answer=codex_complete(candidate,prompt)
+            state="ok"
+            return answer
+        finally:
+            usage.finish(call,p.name,state)
     if p.name == "anthropic":
         data = transport(p, "/messages", {"model": candidate.model, "max_tokens": output_tokens,
                          "messages": [{"role": "user", "content": prompt}], "stream": False})

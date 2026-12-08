@@ -28,3 +28,7 @@
 - Native CLI resume is an explicit interactive operation. Studio does not inject arbitrary turns into the original provider database.
 
 Report vulnerabilities privately through GitHub if enabled. Never publish live secrets or confidential source in issues.
+
+## Connection profiles and persistent UI state
+
+Named API connection profiles store labels, opaque IDs and non-secret settings separately from credentials. Remembered keys use supported OS vault entries; otherwise they live only in process memory. Selecting a different profile does not inherit free-only verification or private-data approval, and same-provider quota cooldowns remain shared. No automatic account rotation or credential harvesting. Only the selected profile participates in inference for that provider. UI preferences are allowlisted and stored independently of the webview; premium call grants and public-data consent are not persisted. Usage.sqlite3 contains request metadata, counts and allowlisted numerical rate-limit observations, not prompts, completions or raw headers. The local counts are not a provider billing statement.

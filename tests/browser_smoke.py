@@ -10,6 +10,7 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright, expect
 import desktop
 import history
+import usage
 
 class BrowserSmoke(unittest.TestCase):
     def test_import_continue_edit_reopen(self):
@@ -27,6 +28,8 @@ class BrowserSmoke(unittest.TestCase):
             ]), encoding="utf-8")
             def fake_run(router, prompt, validate=None, task_hint=None, **kwargs):
                 router.last_model = "fixture/test-model"
+                call=usage.begin("fixture","default","test-model")
+                usage.finish(call,"fixture","ok",{"usage":{"prompt_tokens":12,"completion_tokens":6}})
                 if validate:
                     return validate(json.dumps({"edits":[{"path":"calculator.py","content":"answer = 2\n"}]}))
                 self.assertIn("Previous implementation", prompt)
@@ -52,12 +55,23 @@ class BrowserSmoke(unittest.TestCase):
                         expect(page.locator("#status")).to_contain_text("Ready. Import")
                         expect(page.locator("#welcome")).to_be_visible()
                         expect(page.locator("#composer")).to_be_hidden()
+                        page.locator("#theme").click()
+                        expect(page.locator("html")).to_have_attribute("data-theme","light")
                         page.locator("#welcomeProviders").click()
                         expect(page.locator(".provider-card")).to_have_count(6)
                         page.locator('[data-provider="groq"] button').click()
                         expect(page.locator("#editorTitle")).to_have_text("Connect Groq")
                         expect(page.locator("#cfSettings")).to_be_hidden()
                         expect(page.locator("#freeSettings")).to_be_visible()
+                        page.locator("#connectionBox summary").click()
+                        page.locator("#profileLabel").fill("Test work")
+                        page.locator("#profileKey").fill("fixture-browser-key")
+                        page.locator("#profileAdd").click()
+                        expect(page.locator("#profileSelect")).to_contain_text("Test work")
+                        page.locator("#freeAccount").check()
+                        page.locator("#auto").check()
+                        page.locator("#setup").click()
+                        expect(page.locator("#status")).to_contain_text("Provider settings saved")
                         page.locator('[data-page="imports"]').click()
                         page.locator("#account").fill("Personal")
                         page.locator("#scanPath").fill(str(logs))
@@ -72,11 +86,16 @@ class BrowserSmoke(unittest.TestCase):
                         expect(page.locator("#transcript")).to_contain_text("Previous implementation")
                         page.locator("#task").fill("Continue the calculator")
                         page.locator('[data-page="settings"]').click()
+                        page.locator("#contextMode").select_option("extended")
                         page.locator("#contextPreview").click()
                         expect(page.locator("#contextStats")).to_contain_text("history messages selected")
                         page.locator('[data-page="chat"]').click()
                         page.locator("#send").click()
                         expect(page.locator("#transcript")).to_contain_text("Continuation using existing context")
+                        page.locator("#usageToggle").click()
+                        expect(page.locator("#usageRows")).to_contain_text("test-model")
+                        expect(page.locator("#usageSummary")).to_contain_text("18 reported tokens")
+                        page.locator("#usageClose").click()
                         page.locator("#task").fill("Fix calculator answer")
                         page.locator("#suggest").click()
                         expect(page.locator("#suggestions")).to_contain_text("calculator.py")
@@ -91,6 +110,9 @@ class BrowserSmoke(unittest.TestCase):
                         self.assertEqual((project/"calculator.py").read_text(), "answer = 2\n")
                         page.reload()
                         expect(page.locator("#status")).to_contain_text("Ready. Import")
+                        expect(page.locator("html")).to_have_attribute("data-theme","light")
+                        expect(page.locator("#conversation")).to_have_value(chat_id)
+                        expect(page.locator("#contextMode")).to_have_value("extended")
                         page.locator("#conversation").select_option(chat_id)
                         expect(page.locator("#transcript")).to_contain_text("Continuation using existing context")
                         page.locator('[data-page="projects"]').click()

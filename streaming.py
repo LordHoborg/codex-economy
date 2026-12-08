@@ -7,10 +7,12 @@ import urllib.request
 
 import economy
 import smart
+import profiles
+import usage
 
 MAX_STREAM = 2_000_000
 
-def consume(response, anthropic, emit):
+def consume(response, anthropic, emit, reported=None):
     chunks, total, finished, start = [], 0, False, time.monotonic()
     while time.monotonic() - start < 100:
         raw = response.readline(262145)
@@ -31,6 +33,16 @@ def consume(response, anthropic, emit):
             raise smart.Unavailable("Invalid streaming response") from None
         if not isinstance(obj, dict) or obj.get("error") or obj.get("type") == "error":
             raise smart.Unavailable("Provider returned stream error")
+        if reported is not None:
+            payload=obj.get("usage")
+            if anthropic and obj.get("type")=="message_start":
+                payload=obj.get("message",{}).get("usage")
+            if not isinstance(payload,dict) and isinstance(obj.get("x_groq"),dict):
+                payload=obj["x_groq"].get("usage")
+            if isinstance(payload,dict):
+                for field in ("prompt_tokens","completion_tokens","input_tokens","output_tokens"):
+                    if usage.count(payload.get(field)) is not None:
+                        reported[field]=payload[field]
         text = ""
         if anthropic:
             kind = obj.get("type")
@@ -71,7 +83,7 @@ def stream_complete(candidate, prompt, output_tokens, emit):
     anthropic = p.name == "anthropic"
     headers = {"Accept":"text/event-stream","Content-Type":"application/json","User-Agent":"codex-economy/0.3"}
     if p.key_env:
-        key = os.environ.get(p.key_env)
+        key = profiles.get_key(p.name,p.key_env,p.profile)
         if not key:
             raise smart.Unavailable("Missing API key", 300, True)
         if anthropic:
@@ -87,20 +99,26 @@ def stream_complete(candidate, prompt, output_tokens, emit):
         body["provider"] = {"max_price":{"prompt":0,"completion":0},"data_collection":"deny"}
     endpoint = "/messages" if anthropic else "/chat/completions"
     req = urllib.request.Request(p.url + endpoint, data=json.dumps(body).encode(), headers=headers)
+    call=usage.begin(p.name,p.profile,candidate.model)
+    observed_headers=None
+    reported={}
+    state="error"
     try:
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
         with opener.open(req, timeout=30) as response:
+            observed_headers=response.headers
             if "text/event-stream" not in response.headers.get("Content-Type",""):
                 raise smart.Unavailable("Provider does not return SSE")
-            return consume(response, anthropic, emit)
+            answer=consume(response, anthropic, emit, reported)
+            state="ok"
+            return answer
     except urllib.error.HTTPError as error:
+        observed_headers=error.headers
         if error.code == 429:
-            try:
-                delay = int(error.headers.get("Retry-After","300"))
-            except (TypeError, ValueError):
-                delay = 300
-            raise smart.Unavailable("Rate limit", max(60,delay),True) from None
+            raise smart.Unavailable("Rate limit", smart.rate_delay(error,p.name),True) from None
         raise smart.Unavailable("HTTP "+str(error.code),3600 if error.code in (401,402,403) else 120,
                                 error.code in (401,402,403)) from None
     except (OSError, ValueError, TimeoutError, urllib.error.URLError):
         raise smart.Unavailable("Streaming network or response error",120,True) from None
+    finally:
+        usage.finish(call,p.name,state,{"usage":reported},observed_headers)
