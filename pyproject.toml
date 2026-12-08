@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codex-economy"
-version = "0.6.0"
+version = "0.7.0"
 description = "Local-first quota guard and free-model helper for coding agents"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,4 +24,4 @@ codex-economy = "economy:main"
 economy-studio = "studio:main"
 
 [tool.setuptools]
-py-modules = ["economy", "smart", "workspace", "studio", "verification", "history", "codex_reader", "project_index", "desktop", "ui_page", "streaming", "connections", "native_window"]
+py-modules = ["economy", "smart", "workspace", "studio", "verification", "history", "codex_reader", "project_index", "desktop", "ui_page", "streaming", "connections", "native_window", "profiles", "preferences", "usage", "app_icon"]
