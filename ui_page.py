@@ -38,7 +38,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--base);border:1p
 <div class="sideheading">Conversations</div><input id="chatSearch" placeholder="Search conversations" aria-label="Search conversations"><select id="conversation" aria-label="Choose source / account / conversation"></select><div id="chatList"></div><div class="row"><button id="refresh">Refresh</button><button id="remove">Delete local</button></div><p class="muted">Local workspace · Free-first</p></aside>
 <section><div class="workspace-head"><div><h2 id="title">Welcome to Economy Studio</h2><p id="origin" class="muted"></p></div><span class="spacer"></span><span id="routeLabel" class="muted">Free only</span></div><div id="status" role="status">Ready. Import or create a conversation.</div>
 <div id="chatPane" data-pane="chat"><div id="welcome" class="welcome"><p class="muted">YOUR AI WORKSPACE</p><h2>Start where you left off.</h2><p>Connect an existing provider, recover your previous conversations, and continue working on your code. No Codex quota needed.</p><div class="welcome-grid"><button id="welcomeProviders"><strong>Connect a model</strong><span>Use an existing API key or connect a free provider.</span></button><button id="welcomeImport"><strong>Import previous chats</strong><span>Codex, Claude Code and supported exports.</span></button><button id="welcomeNew"><strong>New conversation</strong><span>Start with a clean workspace.</span></button><button id="welcomeProject"><strong>Work on a project</strong><span>Select files and review code changes.</span></button></div><p id="setupHint" class="muted">Checking configured providers…</p></div><div id="transcript" aria-live="polite" hidden></div><pre id="livePreview" hidden></pre><div id="composer" class="composer" hidden><textarea id="task" maxlength="12000" rows="3" aria-label="Message or coding task" placeholder="Ask a question or describe a coding task…"></textarea><div class="row"><select id="mode" aria-label="Routing mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select><button id="suggest">Project files</button><span class="spacer"></span><button class="primary" id="send">Send ↑</button></div><p class="muted">Ctrl / Cmd + Enter to send · Private by default. Change provider trust in Settings / Providers.</p></div></div>
-<div class="page" data-pane="projects" hidden><div class="page-inner"><h2>Project & changes</h2><p class="page-intro">Link your existing workspace, select relevant files and approve changes before they are written.</p><details open class="panel"><summary>Project workspace and memory</summary>
+<div class="page" data-pane="projects" hidden><div class="page-inner"><h2>Project & changes</h2><p class="page-intro">Link your existing workspace, select relevant files and approve changes before they are written.</p><div class="panel"><label for="projectTask">Coding task</label><textarea id="projectTask" maxlength="12000" placeholder="Describe the change you want to make"></textarea><button id="projectSuggest">Find relevant files</button></div><details open class="panel"><summary>Project workspace and memory</summary>
 <label>Existing project directory on this computer</label><input id="root" placeholder="/path/to/your/existing/project">
 <label>Persistent project notes / handoff (up to 6000 characters)</label><textarea id="notes" maxlength="6000"></textarea>
 <div class="row"><button id="saveWorkspace">Save workspace</button><button id="native">Open original in native CLI</button><button id="refreshNative">Sync from original</button></div>
@@ -92,7 +92,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--base);border:1p
 const $=id=>document.getElementById(id);
 const token=location.hash.slice(1);
 let selected="", plan="", busy=false, nativeCursor=null, nativeQuery=null, chats=[], page="chat";
-function navigate(name){page=name;document.querySelectorAll("[data-pane]").forEach(el=>el.hidden=el.dataset.pane!==name);document.querySelectorAll("[data-page]").forEach(el=>{if(el.dataset.page===name)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});$("sidebar").classList.remove("mobile-open");}
+function navigate(name){if(name==="projects"&&page==="chat")$("projectTask").value=$("task").value;if(name==="chat"&&page==="projects"&&$("projectTask").value)$("task").value=$("projectTask").value;page=name;document.querySelectorAll("[data-pane]").forEach(el=>el.hidden=el.dataset.pane!==name);document.querySelectorAll("[data-page]").forEach(el=>{if(el.dataset.page===name)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});$("sidebar").classList.remove("mobile-open");}
 function renderChats(){const list=$("chatList");list.replaceChildren();const q=$("chatSearch").value.toLowerCase();const groups=new Map();for(const c of chats){if(![c.title,c.source,c.account].join(" ").toLowerCase().includes(q))continue;const key=c.source+" / "+c.account;if(!groups.has(key)){const heading=document.createElement("div");heading.className="chatgroup";heading.textContent=key;list.append(heading);groups.set(key,true);}const b=document.createElement("button");b.className="chatitem"+(c.id===selected?" active":"");b.textContent=c.title;b.title=c.title;b.onclick=async()=>{if(busy)return;try{$("conversation").value=c.id;await load(c.id);navigate("chat");status("Ready.");}catch(e){status(e.message);}};list.append(b);}}
 function showDiff(diff){const el=$("diff");el.replaceChildren();for(const line of diff.split("\n")){const span=document.createElement("span");span.className=line.startsWith("+++")||line.startsWith("---")?"":line.startsWith("+")?"diff-add":line.startsWith("-")?"diff-del":line.startsWith("@@")?"diff-hunk":"";span.textContent=line||" ";el.append(span);}}
 document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>navigate(b.dataset.page));
@@ -103,13 +103,13 @@ $("welcomeProviders").onclick=()=>navigate("providers");$("welcomeImport").oncli
 $("mode").onchange=()=>$("routeLabel").textContent=$("mode").selectedOptions[0].textContent;
 $("task").addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();$("send").click();}});
 
-function status(text){$("status").textContent=text;}
+function status(text){$("status").textContent=text;$("status").classList.toggle("error",/failed|not installed|not found|no supported|error/i.test(text));}
 function lines(id){return $(id).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
 async function api(action,data={}){
  const response=await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json","X-Economy-Token":token},body:JSON.stringify({action,...data}),cache:"no-store"});
  const value=await response.json();if(!response.ok)throw Error(value.error||"Request failed");return value;
 }
-function setBudget(n){$("budget").textContent="Premium invocations remaining: "+n;}
+function setBudget(n){$("budget").textContent="Premium calls: "+n;}
 async function refresh(preferred=selected){
  const result=await api("list");setBudget(result.premium);chats=result.chats;
  const select=$("conversation");select.replaceChildren();
@@ -131,18 +131,18 @@ function clearChat(){
 function showMessage(m,source){
  const div=document.createElement("div");div.className="message "+(m.role==="user"?"user":"assistant");
  const meta=document.createElement("div");meta.className="meta";meta.textContent=(m.role==="user"?"You":"Assistant")+" · "+source+(m.model?" · "+m.model:"");
- const content=document.createElement("div");content.className="bodytext";const parts=m.text.split(/```(?:[^\n]*\n)?([\s\S]*?)```/g);parts.forEach((part,i)=>{const block=document.createElement(i%2?"pre":"div");block.textContent=part;content.append(block);});div.append(meta,content);$("transcript").append(div);
+ const content=document.createElement("div");content.className="bodytext";const parts=String(m.text||"").split(/```(?:[^\n]*\n)?([\s\S]*?)```/g);parts.forEach((part,i)=>{const block=document.createElement(i%2?"pre":"div");block.textContent=part;content.append(block);});div.append(meta,content);$("transcript").append(div);
 }
 async function load(id,reset=true){
  const c=await api("get",{id});selected=id;$("welcome").hidden=true;$("transcript").hidden=false;$("composer").hidden=false;renderChats();
  $("title").textContent=c.title;$("origin").textContent=c.source+" / "+c.account+(c.partial?" · Partial import":"")+" · New messages stay in Studio";
  $("root").value=c.root;$("notes").value=c.notes;
- if(reset){$("public").checked=false;$("task").value="";$("files").value="";$("newFiles").value="";$("tests").value="";$("suggestions").replaceChildren();$("nativeInfo").textContent="";$("handoff").hidden=true;$("copyHandoff").hidden=true;plan="";$("diff").hidden=true;$("apply").hidden=true;}
+ if(reset){$("queueHandoff").hidden=true;$("public").checked=false;$("task").value="";$("projectTask").value="";$("files").value="";$("newFiles").value="";$("tests").value="";$("suggestions").replaceChildren();$("nativeInfo").textContent="";$("handoff").hidden=true;$("copyHandoff").hidden=true;plan="";$("diff").hidden=true;$("apply").hidden=true;}
  $("transcript").replaceChildren();for(const m of c.imported)showMessage(m,"Imported "+c.source);for(const m of c.messages)showMessage(m,"Studio");
  $("transcript").scrollTop=$("transcript").scrollHeight;
  const plans=await api("plans",{id});$("savedPlans").replaceChildren();for(const p of plans.plans){const opt=document.createElement("option");opt.value=p.id;opt.textContent=(p.applied?"Applied · ":"Pending · ")+p.files.join(", ");$("savedPlans").append(opt);}
 }
-function current(){if(!selected)throw Error("Choose a conversation first.");return selected;}
+function current(){if(!selected)throw Error("Create or select a conversation on the left first.");return selected;}
 function route(){return {id:current(),mode:$("mode").value,public:$("public").checked,live_quota:$("autoQuota").checked,context_mode:$("contextMode").value};}
 function bind(id,fn){
  $(id).addEventListener("click",async()=>{
@@ -155,7 +155,7 @@ $("conversation").addEventListener("change",async()=>{if(busy){$("conversation")
 bind("new",async()=>{const title=prompt("Conversation title","New conversation");if(title===null){status("Cancelled.");return;}const r=await api("new",{title});await refresh(r.id);await load(r.id);navigate("chat");status("New conversation ready.");});
 bind("refresh",async()=>{await refresh();status("Conversation list refreshed.");});
 bind("remove",async()=>{const id=current();if(!confirm("Delete only this local Studio copy and its new messages? Original provider history is untouched.")){status("Cancelled.");return;}await api("delete",{id,confirm:true});await refresh("");status("Local copy deleted.");});
-async function scan(source){const r=await api("scan",{source,account:$("account").value,directory:$("scanPath").value});await refresh();status("Imported/refreshed "+r.imported+" sessions; skipped "+r.skipped+". Latest "+r.limit+" files maximum per source.");}
+async function scan(source){const r=await api("scan",{source,account:$("account").value,directory:$("scanPath").value});await refresh();status(r.imported?"Imported/refreshed "+r.imported+" sessions; skipped "+r.skipped+". Select a conversation on the left.":"No supported local sessions found. Check the original app on this computer or enter its sessions directory. No CLI is required for file import.");}
 bind("scanCodex",()=>scan("Codex"));bind("scanClaude",()=>scan("Claude Code"));
 async function nativePage(more){
  if(!more){nativeCursor=null;nativeQuery={search:$("nativeSearch").value.trim(),archived:$("archived").checked};$("nativeList").replaceChildren();}
@@ -208,9 +208,10 @@ bind("send",async()=>{const id=current();const task=$("task").value;
  poll();
  try{const r=await api("chat",{...route(),task,stream:$("stream").checked});$("task").value="";setBudget(r.premium);status("Answered by "+r.model);}
  finally{active=false;$("livePreview").hidden=true;$("livePreview").textContent="";await load(id,false);const r=await api("list");setBudget(r.premium);}});
-bind("suggest",async()=>{const r=await api("suggest",{id:current(),task:$("task").value});$("suggestions").replaceChildren();for(const f of r.files){const label=document.createElement("label");const box=document.createElement("input");box.type="checkbox";box.addEventListener("change",()=>{const chosen=new Set(lines("files"));if(box.checked)chosen.add(f.path);else chosen.delete(f.path);$("files").value=Array.from(chosen).join("\n");});label.append(box,document.createTextNode(f.path+" ("+f.bytes+" B)"));$("suggestions").append(label);}$("editPanel").open=true;navigate("projects");status("Suggested "+r.files.length+" files locally. Confirm which files may be read.");});
+$("projectSuggest").onclick=()=>{$("task").value=$("projectTask").value;$("suggest").click();};
+bind("suggest",async()=>{const r=await api("suggest",{id:current(),task:page==="projects"?$("projectTask").value:$("task").value});$("suggestions").replaceChildren();for(const f of r.files){const label=document.createElement("label");const box=document.createElement("input");box.type="checkbox";box.addEventListener("change",()=>{const chosen=new Set(lines("files"));if(box.checked)chosen.add(f.path);else chosen.delete(f.path);$("files").value=Array.from(chosen).join("\n");});label.append(box,document.createTextNode(f.path+" ("+f.bytes+" B)"));$("suggestions").append(label);}$("editPanel").open=true;navigate("projects");status("Suggested "+r.files.length+" files locally. Confirm which files may be read.");});
 bind("plan",async()=>{const id=current();plan="";$("apply").hidden=true;$("diff").hidden=true;
- const r=await api("plan",{...route(),task:$("task").value,files:lines("files"),new:lines("newFiles"),tests:lines("tests")});plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const info=await api("list");setBudget(info.premium);status(r.tested?"Isolated tests passed. Review diff.":"Plan saved. Review diff before applying.");});
+ const r=await api("plan",{...route(),task:$("projectTask").value,files:lines("files"),new:lines("newFiles"),tests:lines("tests")});plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const info=await api("list");setBudget(info.premium);status(r.tested?"Isolated tests passed. Review diff.":"Plan saved. Review diff before applying.");});
 bind("reopenPlan",async()=>{const id=current();if(!$("savedPlans").value)throw Error("No saved plan selected.");const r=await api("plan-read",{id,plan:$("savedPlans").value});plan=$("savedPlans").value;$("diff").textContent=r.diff;$("diff").hidden=false;$("apply").hidden=r.applied;status(r.applied?"Plan already applied.":"Review this saved plan before applying.");});
 bind("apply",async()=>{if(!plan||!confirm("Apply these reviewed changes to the existing workspace?")){status("Cancelled.");return;}const id=current();const r=await api("apply",{id,plan,confirm:true});plan="";$("apply").hidden=true;await load(id,false);status("Applied: "+r.files.join(", ")+". Review git diff and run trusted tests.");});
 (async()=>{if(!token){status("Open the private session URL printed by the launcher.");return;}try{await refresh();await providers();status("Ready. Import or create a conversation.");}catch(e){status(e.message);}})();
