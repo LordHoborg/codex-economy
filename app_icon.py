@@ -1,5 +1,4 @@
 """Small original Economy Studio icon; deterministic stdlib PNG/ICO generator."""
-import math
 import struct
 import zlib
 from pathlib import Path
@@ -45,9 +44,10 @@ def ico():
 def write_icon(path):
     path=Path(path)
     path.parent.mkdir(parents=True,exist_ok=True)
-    data=ico()
-    if not path.exists() or path.read_bytes()!=data:
-        path.write_bytes(data)
+    if path.is_symlink():
+        raise ValueError("Refusing symlinked app icon.")
+    if not path.exists() or path.stat().st_size<100:
+        path.write_bytes(ico())
     return path
 
 def windows_app_id():
@@ -71,6 +71,8 @@ def windows_window_icon(path):
     handles=[]
     user.LoadImageW.argtypes=[w.HINSTANCE,w.LPCWSTR,w.UINT,ctypes.c_int,ctypes.c_int,w.UINT]
     user.LoadImageW.restype=w.HANDLE
+    user.GetWindowThreadProcessId.argtypes=[w.HWND,ctypes.POINTER(w.DWORD)]
+    user.GetWindowTextW.argtypes=[w.HWND,w.LPWSTR,ctypes.c_int]
     user.SendMessageW.argtypes=[w.HWND,w.UINT,w.WPARAM,w.LPARAM]
     user.SendMessageW.restype=w.LPARAM
     callback_type=ctypes.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
