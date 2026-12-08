@@ -11,6 +11,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tomllib
 
 import history
@@ -32,13 +33,27 @@ def names(value):
 def codex_executable():
     # A user may set an absolute path to the official binary when the desktop
     # installation has not put it on PATH. Do not search arbitrary workspaces.
-    override=os.environ.get("ECONOMY_CODEX_EXECUTABLE","")
+    override=os.environ.get("ECONOMY_CODEX_EXECUTABLE") or os.environ.get("CODEX_CLI_PATH","")
     if override:
         p=Path(override).expanduser()
         if p.is_absolute() and p.is_file() and p.name.lower() in ("codex","codex.exe"):
             return str(p)
         return None
-    return shutil.which("codex")
+    exe=shutil.which("codex")
+    if exe:
+        return exe
+    if sys.platform=="win32" and os.environ.get("LOCALAPPDATA"):
+        local=Path(os.environ["LOCALAPPDATA"])
+        candidates=[local/"Programs"/"OpenAI"/"Codex"/"bin"/"codex.exe",local/"OpenAI"/"Codex"/"bin"/"codex.exe"]
+        cache=local/"OpenAI"/"Codex"/"bin"
+        try:
+            candidates.extend(sorted((p/"codex.exe" for p in cache.iterdir() if p.is_dir() and not p.name.startswith(".") and not p.is_symlink()),key=lambda p:p.stat().st_mtime if p.is_file() else 0,reverse=True)[:30])
+        except OSError:
+            pass
+        for path in candidates:
+            if path.is_file() and not path.is_symlink():
+                return str(path)
+    return None
 
 def config_summary(path):
     raw=read_text(path)
