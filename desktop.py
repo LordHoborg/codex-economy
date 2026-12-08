@@ -51,6 +51,8 @@ class Application:
         self.project_running = False
         self.agent_stop=threading.Event()
         self.agent_running=False
+        self.agent_approval_lock=threading.Lock()
+        self.agent_approval=None
         self.tool_proposals = {}
         self.progress = {"state":"idle","model":"","text":""}
         self.chat_queue=ChatQueue(self)
@@ -189,6 +191,37 @@ class Application:
                 if job.get("timer"):job["timer"].cancel()
             self.workflow_auto.clear()
 
+    def _approve_agent_command(self,chat_id,scope,argv):
+        pending={"nonce":secrets.token_urlsafe(18),"chat":chat_id,"target":scope["target"] or "local computer",
+                 "root":scope["root"],"argv":list(argv),"decision":None,"event":threading.Event()}
+        with self.agent_approval_lock:self.agent_approval=pending
+        self.event("context","Waiting for explicit command approval")
+        try:
+            deadline=time.monotonic()+120
+            while not self.agent_stop.is_set() and time.monotonic()<deadline:
+                if pending["event"].wait(.25):
+                    return pending["decision"] is True and not self.agent_stop.is_set()
+            return False
+        finally:
+            with self.agent_approval_lock:
+                if self.agent_approval is pending:self.agent_approval=None
+
+    def agent_approval_status(self,chat):
+        with self.agent_approval_lock:
+            p=self.agent_approval
+            return {"pending":{k:p[k] for k in ("nonce","target","root","argv")} if p and p["chat"]==chat and p["decision"] is None else None}
+
+    def decide_agent_command(self,data):
+        if type(data.get("approve")) is not bool:
+            raise ValueError("Choose approve or deny.")
+        with self.agent_approval_lock:
+            p=self.agent_approval
+            if not p or p["chat"]!=data.get("id") or p["nonce"]!=data.get("nonce") or p["decision"] is not None:
+                raise ValueError("Command approval expired or belongs to another conversation.")
+            p["decision"]=data["approve"]
+            p["event"].set()
+            return {"accepted":True}
+
     def dispatch(self, data):
         action = data.get("action")
         chat_id = data.get("id", "")
@@ -210,7 +243,8 @@ class Application:
             with self.progress_lock:
                 self.progress={"state":"Starting approved execution agent","model":"","text":""}
             try:
-                result=agent_runtime.run(c,objective,scope,router,self.event,self.agent_stop.is_set)
+                result=agent_runtime.run(c,objective,scope,router,self.event,self.agent_stop.is_set,
+                                         approve=lambda argv:self._approve_agent_command(chat_id,scope,argv))
                 history.add_message(chat_id,"assistant",history.clip(result["answer"]),result["model"])
                 result["premium"]=self.premium_left
                 return result
@@ -737,6 +771,12 @@ class Handler(BaseHTTPRequestHandler):
                 running=self.server.app.native_running
                 if running:self.server.app.native_stop.set()
                 self.json_reply(200,{"requested":running})
+                return
+            if data.get("action") == "agent-approval-status":
+                self.json_reply(200,self.server.app.agent_approval_status(data.get("id")))
+                return
+            if data.get("action") == "agent-approval-decide":
+                self.json_reply(200,self.server.app.decide_agent_command(data))
                 return
             if data.get("action") == "agent-stop":
                 running=self.server.app.agent_running

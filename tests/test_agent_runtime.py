@@ -59,6 +59,35 @@ class AgentRuntimeTests(unittest.TestCase):
                     {"op":"command","index":99},{"op":"shell","command":"echo bad"}]:
             with self.assertRaises(ValueError):agent_runtime.parse_action(json.dumps(obj),self.scope,{}, {})
         self.assertFalse(agent_runtime.transport(self.scope,{"op":"read","path":"../other.py"})["ok"])
+    def test_proposed_command_needs_exact_approval(self):
+        scope={**self.scope,"ask_commands":True}
+        actions=iter([{"op":"request_command","argv":["git","status"]},
+                      {"op":"request_command","argv":["git","diff"]},
+                      {"op":"final","status":"done","text":"Checked approved command."}])
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate(json.dumps(next(actions)))
+        executed=[]
+        def execute(s,a):
+            executed.append((s["commands"],a))
+            return {"ok":True,"exit_code":0}
+        r=agent_runtime.run(self.chat,"Check project",scope,Model(),execute=execute,
+                            approve=lambda argv:argv==["git","diff"])
+        self.assertEqual(executed,[([["git","diff"]],{"op":"command","index":0})])
+        self.assertEqual(r["status"],"done")
+    @unittest.skipUnless(os.environ.get("ECONOMY_TEST_SSH_ALIAS"),"real SSH fixture not enabled")
+    def test_real_ssh_read_write_command(self):
+        alias=os.environ["ECONOMY_TEST_SSH_ALIAS"]
+        remote={**self.scope,"kind":"ssh","target":alias,
+                "commands":[["python3","-c","from pathlib import Path; assert Path('main.py').read_text() == 'answer=2\\n'"]]}
+        remote=agent_runtime.validate_scope(remote,self.chat)
+        read=agent_runtime.transport(remote,{"op":"read","path":"main.py"})
+        self.assertTrue(read["ok"],read)
+        written=agent_runtime.transport(remote,{"op":"write","path":"main.py","expected":read["sha256"],"text":"answer=2\n"})
+        self.assertTrue(written.get("verified"),written)
+        result=agent_runtime.transport(remote,{"op":"command","index":0})
+        self.assertTrue(result["ok"],result)
+        self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
     def test_ssh_fixed_command_and_uncertain_stop(self):
         remote={**self.scope,"kind":"ssh","target":"fixture","root":"/opt/project"}
         with patch.object(agent_runtime.integrations,"ssh_aliases",return_value=["fixture"]),patch.object(agent_runtime.integrations,"ssh_history",return_value=[]):

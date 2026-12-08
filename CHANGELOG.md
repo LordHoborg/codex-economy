@@ -3,6 +3,7 @@
 ## 0.19.0 — Scoped local / VPS execution agent
 
 - Add an explicit free/local execution loop with typed directory listing, file read, atomic hash-checked file write and exact user-approved command execution.
+- Add optional model-proposed command requests with exact one-click approval, denial and expiry; support ordinary project directory creation.
 - Reuse existing OpenSSH authentication with strict known-host checks and fixed remote Python invocation; no credentials copied to providers.
 - Require connection-specific private trust, explicit target/project/write/command approval, bounded steps and durable execution receipts. Stop on uncertain results; do not blindly retry.
 - Show actual execution evidence separately from model summaries. Keep normal chat and staged project workflows unchanged.

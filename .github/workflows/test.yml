@@ -65,3 +65,34 @@ jobs:
           if ($link.IconLocation -notlike '*EconomyStudio.ico*') { throw 'Shortcut icon missing' }
           if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Economy Studio.lnk'))) { throw 'Start menu shortcut missing' }
           & (Join-Path $root 'venv\Scripts\python.exe') -c "import webview, keyring; print('Desktop dependencies installed')"
+  ssh-agent-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Real isolated loopback SSH execution test
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! test -x /usr/sbin/sshd; then
+            sudo apt-get update -qq
+            sudo apt-get install -y openssh-server
+          fi
+          d="$(mktemp -d)"
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          ssh-keygen -q -t ed25519 -N '' -f "$d/host"
+          ssh-keygen -q -t ed25519 -N '' -f "$d/client"
+          cp "$d/client.pub" "$d/authorized_keys"
+          printf '[127.0.0.1]:22222 %s\n' "$(cat "$d/host.pub")" > "$d/known_hosts"
+          printf '\nHost economy-fixture\n  HostName 127.0.0.1\n  Port 22222\n  User %s\n  IdentityFile %s/client\n  IdentitiesOnly yes\n  UserKnownHostsFile %s/known_hosts\n' "$USER" "$d" "$d" >> "$HOME/.ssh/config"
+          chmod 600 "$HOME/.ssh/config"
+          printf 'Port 22222\nListenAddress 127.0.0.1\nHostKey %s/host\nAuthorizedKeysFile %s/authorized_keys\nPidFile %s/sshd.pid\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM yes\nPermitRootLogin no\nAllowUsers %s\n' "$d" "$d" "$d" "$USER" > "$d/sshd_config"
+          sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -t -f "$d/sshd_config"
+          sudo /usr/sbin/sshd -f "$d/sshd_config" -E "$d/sshd.log"
+          trap 'sudo kill "$(cat "$d/sshd.pid")" 2>/dev/null || true; rm -rf "$d"' EXIT
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes economy-fixture 'python3 --version'
+          ECONOMY_TEST_SSH_ALIAS=economy-fixture python -m unittest discover -s tests -p test_agent_runtime.py -v
