@@ -345,6 +345,21 @@ class Router:
         self.health = load_health()
         self.catalog_cache = {}
         self.last_model = ""
+        self.live_quota = False
+        self.last_quota_refresh = 0.0
+
+    def discover_one(self, provider):
+        if provider.billing == "subscription" and self.live_quota and time.monotonic() - self.last_quota_refresh > 60:
+            status = economy.quota_status()
+            if "weekly_remaining" not in status:
+                self.last_quota_refresh = time.monotonic()
+                try:
+                    from codex_reader import refresh_quota
+                    refresh_quota()
+                except (ValueError, OSError):
+                    # No stale or unknown quota is treated as permission to spend.
+                    pass
+        return discover(provider)
 
     def candidates(self):
         result = []
@@ -363,7 +378,7 @@ class Router:
                 pending.append(p)
         # Discover independent catalogs concurrently, without consuming generation quota.
         with ThreadPoolExecutor(max_workers=4) as executor:
-            jobs = [(p, executor.submit(discover, p)) for p in pending]
+            jobs = [(p, executor.submit(self.discover_one, p)) for p in pending]
             for p, job in jobs:
                 try:
                     models = job.result()
