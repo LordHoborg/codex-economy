@@ -11,6 +11,8 @@ import economy
 import smart
 import workspace
 import verification
+import history
+import codex_reader
 
 def options(p):
     p.add_argument("--mode", choices=["free", "smart", "quality"], default="free")
@@ -31,8 +33,24 @@ def safe_print(text):
     print("".join(c for c in text if c in "\n\t" or ord(c) >= 32 and ord(c) != 127))
 
 def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv:
+        import desktop
+        return desktop.launch()
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
+    ui = sub.add_parser("ui", help="Open the private local browser interface")
+    ui.add_argument("--no-browser", action="store_true")
+    native = sub.add_parser("native", help="Resume a saved original session in its official CLI (uses native quota)")
+    native.add_argument("id")
+    sub.add_parser("sessions", help="List locally saved conversations")
+    imp = sub.add_parser("import-history", help="Read local session logs; never modify original history")
+    imp.add_argument("source", choices=["Codex", "Claude Code"])
+    imp.add_argument("--account", default="Local")
+    imp.add_argument("--directory")
+    imp.add_argument("--limit", type=int, default=60)
+    sub.add_parser("quota-live", help="Read official Codex app-server quota (optional)")
     setup = sub.add_parser("setup", help="Configure optional providers without entering keys")
     setup.add_argument("provider")
     setup.add_argument("--model", action="append", default=[])
@@ -69,7 +87,18 @@ def main(argv=None):
     apply.add_argument("--yes", action="store_true", help="Explicitly approve applying reviewed plan")
     args = p.parse_args(argv)
     try:
-        if args.command == "setup":
+        if args.command == "ui":
+            import desktop
+            return desktop.launch(not args.no_browser)
+        elif args.command == "native":
+            return history.native_resume(args.id)
+        elif args.command == "sessions":
+            print(json.dumps(history.list_chats(), ensure_ascii=False, indent=2))
+        elif args.command == "import-history":
+            print(json.dumps(history.scan_native(args.source, args.account, args.limit, args.directory)))
+        elif args.command == "quota-live":
+            print(json.dumps(codex_reader.refresh_quota(), indent=2))
+        elif args.command == "setup":
             if args.provider in ("groq", "nvidia") and not args.confirm_free_account:
                 raise ValueError("Confirm free-only account, eligible models and current terms first.")
             smart.configure(args.provider, args.model, args.verified_until, args.url,
