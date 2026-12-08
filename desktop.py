@@ -227,6 +227,8 @@ class Application:
         if action == "codex-import":
             return {"id": history.store_import(codex_reader.read_thread(data["native_id"]),
                                                 data.get("account", "Local"))}
+        if action == "sync-native-local":
+            return history.sync_local_native(chat_id)
         if action == "refresh-native":
             c = history.refresh_linked(chat_id,prefer_official=data.get("official",True) is True)
             return {"imported": len(c["imported"]), "studio_turns": len(c["messages"]),"source":c.get("refresh_source","Local"),"partial":bool(c["partial"])}
