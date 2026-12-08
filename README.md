@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.11.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.12.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -39,6 +39,16 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.12 — history visibility and provider recovery
+
+The conversation sidebar separates original chats from Studio edited snapshots. Edited branches are hidden by default except the selected branch; use **Show edited branches** to inspect them. New branches no longer accumulate repeated "(edited)" suffixes. Branch labels have a short unique ID. No existing conversation is deleted or merged by title.
+
+The chat displays the latest 60 locally retained messages, with **Load earlier messages** and an explicit coverage count. Local imported retention has increased to 4,000 messages / 4 million characters, independent of inference context limits. Existing truncated snapshots must be refreshed from their original source to recover additional text. Opening a linked Codex UUID attempts a read of the official native history (no inference request), falling back to compatible local files. The official reader uses bounded newest-first item pagination when supported; older CLI versions fall back to thread/read. Partial, unavailable or cached history is reported; exact native/cloud parity is not guaranteed. Studio turns and edited snapshots remain independent.
+
+Cloudflare discovery excludes the documented paid-only models, and automatic discovery is restricted to a small documented free-plan candidate set that is intersected with the live catalog. Explicitly verified model IDs remain supported except known paid-only models. This is a conservative static policy, not a guarantee of current account entitlement. References: https://developers.cloudflare.com/workers-ai/platform/pricing/ and https://developers.cloudflare.com/changelog/post/2026-07-28-models-require-workers-paid/. Model-level Cloudflare 403 responses no longer lock the whole provider. Explicit connection testing clears classified non-quota failures, not known 429 quota blocks or unknown legacy account locks. Cooldown diagnostics show remaining seconds and a recorded reason. If you have an older unknown account-wide cooldown, wait for its displayed expiry.
+
+Known Groq free-plan models have an estimated request-size budget (8,000 TPM as documented at https://console.groq.com/docs/rate-limits). The router reduces optional history and output budget before routing, or skips the provider if the current task is too large. HTTP 413 does not imply an account outage; repeated oversized requests to models with the same provider are avoided. Estimates are not authoritative token counts. Real account quotas, token permissions, network reachability and availability still require testing with the user's own credentials.
 
 ## Version 0.11 — native runtime and integration discovery
 
