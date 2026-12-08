@@ -7,8 +7,9 @@ name = "codex-economy"
 version = "0.1.0"
 description = "Local-first quota guard and free-model helper for coding agents"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = []
+license = {file = "LICENSE"}
 
 [project.scripts]
 codex-economy = "economy:main"
