@@ -227,3 +227,61 @@ def refresh_openrouter_balance():
         raise ValueError("OpenRouter returned an unsupported daily quota schema.")
     usage.save_balance("openrouter",identifier,values)
     return {"profile":identifier,**values}
+
+
+def refresh_cloudflare_balance():
+    """Best-effort account-level GraphQL analytics; never generate a response.
+
+    The token needs Account Analytics: Read. Analytics can lag and are not an
+    authoritative live billing meter. Do not treat missing or denied data as zero.
+    """
+    import datetime as dt
+    import math
+    import usage
+    provider=next((p for p in smart.providers() if p.name=="cloudflare"),None)
+    if provider is None:
+        raise ValueError("Configure your Cloudflare account and token first.")
+    key=profiles.get_key(provider.name,provider.key_env,provider.profile)
+    if not key:
+        raise ValueError("Connect the active Cloudflare token first.")
+    match=re.fullmatch(r"https://api\.cloudflare\.com/client/v4/accounts/([a-fA-F0-9]{32})/ai/v1",provider.url)
+    if not match:
+        raise ValueError("Invalid configured Cloudflare account ID.")
+    now=dt.datetime.now(dt.timezone.utc)
+    day=now.date().isoformat()
+    query="""query DailyWorkersAI($account: string!, $day: Date!) {
+      viewer { accounts(filter: {accountTag: $account}) {
+        aiInferenceAdaptiveGroups(limit: 1, filter: {date_geq: $day, date_leq: $day}) {
+          count
+          sum { totalNeurons totalInputTokens totalOutputTokens }
+        }
+      } }
+    }"""
+    req=urllib.request.Request("https://api.cloudflare.com/client/v4/graphql",
+      data=json.dumps({"query":query,"variables":{"account":match.group(1),"day":day}}).encode(),
+      headers={"Authorization":"Bearer "+key,"Accept":"application/json","Content-Type":"application/json","User-Agent":"economy-studio/0.8"})
+    try:
+        with urllib.request.build_opener(economy.NoRedirect(),urllib.request.ProxyHandler({})).open(req,timeout=20) as response:
+            raw=response.read(262145)
+        if len(raw)>262144:
+            raise ValueError("Oversized analytics response.")
+        payload=json.loads(raw)
+        if payload.get("errors"):
+            raise ValueError("Analytics error.")
+        accounts=payload["data"]["viewer"]["accounts"]
+        if len(accounts)!=1:
+            raise ValueError("Account not visible.")
+        rows=accounts[0]["aiInferenceAdaptiveGroups"]
+        if not isinstance(rows,list) or len(rows)!=1:
+            raise ValueError("No account analytics observation.")
+        totals=rows[0]["sum"]
+        used=totals["totalNeurons"]
+        if type(used) not in (int,float) or not math.isfinite(used) or not 0<=used<=1e12:
+            raise ValueError("Invalid neuron count.")
+    except (OSError,ValueError,TypeError,AttributeError,KeyError,IndexError):
+        raise ValueError("Cloudflare analytics unavailable. Check Account Analytics: Read on this account; no inference attempted. Empty analytics are not proof of zero usage.") from None
+    values={"limit":10000,"used":round(used,3),"remaining":round(max(0,10000-used),3),
+            "unit":"neurons","day":day,"reset_at":(now+dt.timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0).isoformat(),
+            "scope":"account analytics (may lag)"}
+    usage.save_balance("cloudflare",provider.profile,values)
+    return {"profile":provider.profile,**values}
