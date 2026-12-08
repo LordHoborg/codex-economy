@@ -32,7 +32,7 @@ class PythonGate:
             raise ValueError("Acceptance tests cannot be edited by the model.")
         # Copy only the approved source and test snapshots, never the repository or home directory.
         with tempfile.TemporaryDirectory(prefix="economy-test-") as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             root.chmod(0o755)
             for name, record in {**originals, **self.tests}.items():
                 path = workspace.safe_path(root, name)
@@ -50,7 +50,7 @@ class PythonGate:
                        "--entrypoint", "python", self.image, "-m", "unittest",
                        *[n[:-3].replace("/", ".") for n in self.tests]]
             try:
-                # Bound output on disk and do not send test output to remote models.
+                # Keep test output local; only inspect its last 16 KB.
                 # Docker's log driver is disabled; the attached process emits only to local temp files.
                 command[2:2] = ["--log-driver", "none"]
                 with tempfile.TemporaryFile() as output:
