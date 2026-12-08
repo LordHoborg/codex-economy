@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.5.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account conversations, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.6.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -39,6 +39,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Upgrade from 0.5 — repair history
+
+After closing Studio and reinstalling from the latest ZIP, open **Import history → Repair imported history**. This refreshes previously imported Codex snapshots using the linked local rollout and native `session_index.jsonl` titles, filters recognized injected context blocks, and preserves Studio conversation IDs, messages, notes and plans. Missing originals are reported as cached-only; empty invalid cached sessions are hidden, not deleted. Run Codex files again to import additional local sessions. A recognized text transcript is still a bounded snapshot; attachments, hidden reasoning, some newer schemas and cloud-only sessions may be absent.
 
 ## First use
 
