@@ -1,5 +1,6 @@
 """Bounded streaming for supported official HTTP chat APIs."""
 import json
+import http.client
 import os
 import time
 import urllib.error
@@ -15,7 +16,7 @@ MAX_STREAM = 2_000_000
 def consume(response, anthropic, emit, reported=None, allow_partial=False):
     chunks, total, finished, start = [], 0, False, time.monotonic()
     limited=False
-    while time.monotonic() - start < 100:
+    while time.monotonic() - start < 180:
         raw = response.readline(262145)
         if not raw:
             break
@@ -83,8 +84,6 @@ def stream_complete(candidate, prompt, output_tokens, emit):
     p = candidate.provider
     if p.access == "discovery":
         raise smart.Unavailable("Discovery-only provider cannot perform inference")
-    if p.name == "cloudflare":
-        return smart.complete(candidate, prompt, output_tokens,allow_partial=True)
     if p.billing == "subscription":
         return smart.complete(candidate, prompt, output_tokens)
     anthropic = p.name == "anthropic"
@@ -112,7 +111,7 @@ def stream_complete(candidate, prompt, output_tokens, emit):
     state="error"
     try:
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
-        with opener.open(req, timeout=30) as response:
+        with opener.open(req, timeout=120 if p.name=="cloudflare" else 45) as response:
             observed_headers=response.headers
             if "text/event-stream" not in response.headers.get("Content-Type",""):
                 raw=response.read(economy.MAX_RESPONSE+1)
@@ -142,7 +141,7 @@ def stream_complete(candidate, prompt, output_tokens, emit):
     except urllib.error.HTTPError as error:
         observed_headers=error.headers
         raise smart.http_failure(error,p,endpoint) from None
-    except (OSError, ValueError, TimeoutError, urllib.error.URLError):
-        raise smart.Unavailable("Streaming network or response error",120,True) from None
+    except (OSError, ValueError, TimeoutError, urllib.error.URLError, http.client.HTTPException) as exc:
+        raise smart.transport_failure(exc,"streaming response") from None
     finally:
         usage.finish(call,p.name,state,{"usage":reported},observed_headers)
