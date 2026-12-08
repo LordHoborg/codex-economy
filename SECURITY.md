@@ -1,12 +1,26 @@
 # Security and privacy
 
-- This project does not request Google credentials, browser cookies, session tokens or your OpenAI password. It does not read Codex authentication files.
-- Keep provider API keys local. The optional OpenRouter adapter reads OPENROUTER_API_KEY from the environment, never saves it, and does not print it.
-- Only public or synthetic text explicitly approved for external processing may be sent to OpenRouter. The tool does not read repository files by itself. A basic secret-pattern check is defense in depth, NOT data loss prevention.
-- OpenRouter routes to third-party providers. A data_collection deny request is not a guarantee of zero retention or confidentiality. Read the current terms and provider policies.
-- Model outputs are untrusted text; the free adapter has no tools and does not execute suggestions. Review diffs and tests yourself.
-- The adapter only selects advertised free models or the documented free router and requests zero prompt/completion pricing. Use a separate zero-credit account/key with a zero spending limit where available. Provider rules can change; verify them before use. No paid fallback is implemented.
-- The Codex wrapper uses the installed official CLI and removes common API-key environment variables from its child environment. It does not inspect or override existing provider/billing configuration. Confirm the CLI uses your intended subscription before launching.
-- The quota guard uses manual observations; it cannot detect every quota change or stop an active session. It is not a security sandbox or a provider-enforced spending limit.
-- RTK is a separate dependency. Review its upstream instructions and hook changes before enabling it.
-- Report security issues through GitHub private vulnerability reporting if enabled. Do not include live credentials or sensitive project content in public issues.
+## Credentials and spending
+
+- Provider credentials are read from named environment variables, not stored in configuration or displayed. No Google account, browser cookies, unofficial subscription proxies or credential extraction.
+- Free mode excludes premium adapters. Smart/quality mode requires explicit premium invocations, reserved before the call. A call budget is not a dollar cap. Set provider spending limits separately.
+- OpenRouter free discovery requires explicit :free model IDs and zero listed prices; requests include a price ceiling. Direct free-tier APIs lack a universal billing-proof catalog. Confirm free-only access, allowed model IDs and an expiration date. Stop using them if conditions change.
+- The Codex bridge uses the official CLI and removes common secret environment variables. Existing local Codex configuration and authentication still apply; verify billing mode. The quota guard uses manual observations.
+- Do not use provider access in violation of terms, including prototype-only models in unauthorized commercial workloads.
+- API adapters use fixed official endpoints or a user-specified HTTPS endpoint. Redirects and environment HTTP proxies are disabled in Studio's HTTP client. Only configure endpoints you trust. Legacy economy.py commands have their own narrower behavior.
+
+## Data
+
+- Remote providers are public-only by default. --public authorizes all selected input for external processing; --allow-private explicitly trusts a specific provider. Local inference needs a genuinely local service, not a forwarding proxy.
+- Never send passwords, account data, private keys or proprietary material to providers not authorized for that data. Secret-pattern detection is incomplete.
+- Local plans contain original and proposed text; keep the state directory outside repositories, restrict local access and delete unneeded plans.
+- Health statistics store model IDs, outcomes, latency and cooldown, not prompts or completion content.
+
+## Code execution and review
+
+- Model-generated content is untrusted. Edit plans may only target explicitly selected small text files. Paths, symlinks, likely secrets, syntax and stale hashes are checked.
+- Review all changes before applying. Work in a Git branch. Do not run in a directory controlled by an adversarial concurrent process; path checks are not a complete race-proof sandbox.
+- Optional Python acceptance tests run only on selected snapshots and unchanged trusted tests in a restricted container: no network, read-only host mount, reduced privileges and resource limits. A malicious program may still exploit runtime vulnerabilities or fool tests; passing is not proof of correctness or security. Use an isolated machine for untrusted workloads. Never mount the Docker socket or secrets into the test container.
+- No arbitrary model-controlled shell commands or automatic dependency installation. Do not deploy generated code without review.
+
+Report vulnerabilities privately through GitHub if enabled. Never publish live secrets or confidential source in issues.
