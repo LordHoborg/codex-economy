@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import sqlite3
+from contextlib import closing
 import threading
 import unittest
 from unittest.mock import patch
@@ -132,13 +133,13 @@ class HistoryTests(unittest.TestCase):
                   {"type":"event_msg","payload":{"type":"user_message","message":"Real question "+str(i)}}]
             (active/("rollout-"+str(i)+".jsonl")).write_text("\n".join(json.dumps(r) for r in rows),encoding="utf-8")
         state=home/"state_5.sqlite"
-        with sqlite3.connect(state) as db:
+        with closing(sqlite3.connect(state)) as db, db:
             db.execute("CREATE TABLE threads(id TEXT,rollout_path TEXT,title TEXT,cwd TEXT,source TEXT,updated_at INTEGER)")
             db.executemany("INSERT INTO threads VALUES(?,?,?,?,?,?)",[
                 ("thread-"+str(i),str(active/("rollout-"+str(i)+".jsonl")),"Title "+str(i),str(self.root),"vscode",1700000000+i) for i in range(2)]+[
                 ("thread-projected","","Projected chat",str(self.root),"vscode",1700000003),
                 ("thread-missing","","Missing chat",str(self.root),"vscode",1700000004)])
-        with sqlite3.connect(home/"thread_history_1.sqlite") as db:
+        with closing(sqlite3.connect(home/"thread_history_1.sqlite")) as db, db:
             db.execute("CREATE TABLE thread_items(thread_id TEXT,rollout_ordinal INTEGER,item_type TEXT,item_json TEXT)")
             db.executemany("INSERT INTO thread_items VALUES(?,?,?,?)",[
                 ("thread-projected",1,"userMessage",json.dumps({"type":"userMessage","content":[{"type":"text","text":"Projected question"}]})),
