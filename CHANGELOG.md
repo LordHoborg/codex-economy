@@ -2,6 +2,8 @@
 
 ## 0.16.0 — Reviewed native context transfer
 
+- Chat keyboard shortcuts: Enter sends, Ctrl/Cmd+Enter inserts a newline, Shift+Enter retains standard multiline editing. Ignore IME composition and repeated send keydown; test multiline input and Enter submission.
+
 - Add explicit, incremental Studio-only context preview and transfer to an idle linked Codex thread using the documented history-only App Server RPC. Label provenance; do not generate or impersonate a native response.
 - Store a local intent/acknowledgement receipt, reject stale reviews and possible secrets, and block duplicate/uncertain retries across restarts. No automatic inference, native database edits, or premium fallback.
 - Report official history marker visibility separately from RPC acknowledgement. Live desktop parity remains unverified.

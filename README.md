@@ -44,6 +44,8 @@ This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never sh
 
 ## Version 0.16 — reviewed native context transfer
 
+In the chat composer, Enter sends using the normal routing button. Ctrl+Enter (Cmd+Enter on macOS) or Shift+Enter inserts a new line. An Enter used to confirm IME composition is not treated as a send action.
+
 For a linked local Codex conversation, open the chat details menu (⋯), choose **Review Studio context for Codex**, inspect the exact batch and explicitly choose **Transfer reviewed context**. Close other active native clients before transferring. The installed official App Server must confirm the original idle thread, ChatGPT account, OpenAI provider and read-only shell policy. The operation calls the documented `thread/inject_items` RPC without starting a model turn or spending a Studio premium invocation. It transfers only new Studio messages as a labelled, user-approved reference, not a forged native answer. The local receipt prevents automatic duplicate retries, even after restart. A lost acknowledgement blocks further transfers to that thread; inspect the original rather than retrying. Possible secrets are rejected; review all text yourself. The result distinguishes accepted model history from a reference marker visible through the official reader. Native desktop bubble parity and actual local CLI compatibility remain unverified. For visible native user turns, use the separate explicit Send via Codex or reviewed handoff, which can consume quota.
 
 ## Version 0.15 — clean chat and local native sync
