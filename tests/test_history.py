@@ -1,0 +1,176 @@
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+import urllib.request
+import urllib.error
+
+import economy
+import history
+import codex_reader
+import project_index
+import desktop
+
+class HistoryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name).resolve()
+        self.env = patch.dict(os.environ, {"CODEX_ECONOMY_HOME": str(self.root / "state")})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.addCleanup(self.temp.cleanup)
+
+    def jsonl(self, name, rows):
+        path = self.root / name
+        path.write_text("\n".join(json.dumps(x) for x in rows), encoding="utf-8")
+        return path
+
+    def codex(self, answer="old answer"):
+        return self.jsonl("rollout.jsonl", [
+            {"type": "session_meta", "payload": {"id": "test-codex-id", "cwd": str(self.root)}},
+            {"type": "event_msg", "payload": {"type": "user_message", "message": "Fix this"}},
+            {"type": "event_msg", "payload": {"type": "agent_message", "message": answer}},
+            {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": answer}]}},
+            {"type": "response_item", "payload": {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "hidden instructions"}]}}
+        ])
+
+    def test_codex_refresh_preserves_studio_turns(self):
+        path = self.codex()
+        before = path.read_bytes()
+        identifier = history.store_import(history.parse_codex(path), "Account A")
+        history.add_message(identifier, "user", "Continue this")
+        history.add_message(identifier, "assistant", "New answer", "groq/test")
+        history.update_chat(identifier, str(self.root), "Keep this decision.")
+        self.assertEqual(len(history.get_chat(identifier)["imported"]), 2)
+        self.assertEqual(path.read_bytes(), before)
+        newpath = self.codex("refreshed source")
+        self.assertEqual(history.store_import(history.parse_codex(newpath), "Account A"), identifier)
+        c = history.get_chat(identifier)
+        self.assertEqual(c["imported"][-1]["text"], "refreshed source")
+        self.assertEqual(c["messages"][-1]["text"], "New answer")
+        self.assertEqual(c["notes"], "Keep this decision.")
+        self.assertIn("refreshed source", history.context(identifier, "Next step"))
+        self.assertEqual(history.native_command(identifier), (["codex", "resume", "test-codex-id"], str(self.root)))
+
+    def test_account_separation(self):
+        record = history.parse_codex(self.codex())
+        self.assertNotEqual(history.store_import(record, "A"), history.store_import(record, "B"))
+        self.assertEqual(len(history.list_chats()), 2)
+
+    def test_claude_code_visible_messages_only(self):
+        path = self.jsonl("claude.jsonl", [
+            {"type": "user", "sessionId": "session-one", "cwd": str(self.root), "message": {"content": "Hello"}},
+            {"type": "assistant", "sessionId": "session-one", "message": {"content": [{"type": "thinking", "thinking": "private"}, {"type": "text", "text": "Hi"}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "content": "ignore"}]}},
+            {"type": "assistant", "isSidechain": True, "message": {"content": "ignore"}}
+        ])
+        record = history.parse_claude_code(path)
+        self.assertEqual([m["text"] for m in record["messages"]], ["Hello", "Hi"])
+        identifier = history.store_import(record)
+        self.assertEqual(history.native_command(identifier)[0], ["claude", "--resume", "session-one"])
+
+    def test_claude_json_and_chatgpt_branch(self):
+        path = self.root / "export.json"
+        path.write_text(json.dumps([{"uuid":"claude-one", "name":"My project", "chat_messages":[{"sender":"human","text":"Hello"},{"sender":"assistant","text":"Reply"}]}]), encoding="utf-8")
+        self.assertEqual(history.import_export(path, "Claude", "A")["imported"], 1)
+        path.write_text(json.dumps([{"id":"chat-one","current_node":"b","mapping":{
+            "a":{"parent":None,"message":{"author":{"role":"user"},"content":{"parts":["Hello"]}}},
+            "b":{"parent":"a","message":{"author":{"role":"assistant"},"content":{"parts":["Reply"]}}},
+            "c":{"parent":"a","message":{"author":{"role":"assistant"},"content":{"parts":["Other branch"]}}}
+        }}]), encoding="utf-8")
+        self.assertEqual(history.import_export(path, "ChatGPT", "B")["imported"], 1)
+        c = next(c for c in history.list_chats() if c["source"] == "ChatGPT")
+        self.assertEqual([m["text"] for m in history.get_chat(c["id"])["imported"]], ["Hello", "Reply"])
+
+    def test_context_limit_and_local_deletion(self):
+        identifier = history.create_chat("Test")
+        for _ in range(5):
+            history.add_message(identifier, "user", "a" * 10000)
+        self.assertLessEqual(len(history.context(identifier, "Next", max_chars=5000)), 5000)
+        history.delete_chat(identifier)
+        self.assertEqual(history.list_chats(), [])
+
+    def test_local_scan(self):
+        path = self.codex()
+        original = path.read_bytes()
+        result = history.scan_native("Codex", "A", directory=self.root)
+        self.assertEqual(result["imported"], 1)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_project_suggestions(self):
+        (self.root / "calculator.py").write_text("def calculate(): return 1\n", encoding="utf-8")
+        (self.root / "other.py").write_text("x = 0\n", encoding="utf-8")
+        (self.root / ".env").write_text("secret", encoding="utf-8")
+        files = project_index.suggest(self.root, "Fix calculator")
+        self.assertEqual(files[0]["path"], "calculator.py")
+        self.assertNotIn(".env", [f["path"] for f in files])
+
+    def test_live_quota_parser(self):
+        sample = {"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":300,"resetsAt":1200},
+                                "secondary":{"usedPercent":40,"windowDurationMins":10080,"resetsAt":1000+86400*3}}}
+        self.assertEqual(codex_reader.quota_from_reply(sample, now=1000), (60, 80, 3))
+        with self.assertRaises(ValueError):
+            codex_reader.quota_from_reply({"rateLimits":{}}, now=1000)
+
+    def test_app_premium_allowance_is_not_reset_per_request(self):
+        app = desktop.Application()
+        app.dispatch({"action":"grant","calls":2,"confirm":True})
+        def spend(router):
+            router.premium_left -= 1
+            return router.premium_left
+        self.assertEqual(app.routed({"mode":"smart"}, spend), 1)
+        self.assertEqual(app.routed({"mode":"smart"}, spend), 0)
+        with self.assertRaises(ValueError):
+            app.dispatch({"action":"grant","calls":3,"confirm":False})
+
+    def test_app_history_continuation_and_plan_apply(self):
+        app = desktop.Application()
+        root = str(self.root)
+        identifier = history.create_chat("Work", root)
+        (self.root / "app.py").write_text("x = 1\n", encoding="utf-8")
+        with patch("smart.Router.run", return_value="Continue with x") as run:
+            history.add_message(identifier,"assistant","Old project context")
+            app.dispatch({"action":"chat","id":identifier,"task":"Continue","mode":"free"})
+            self.assertIn("Old project context", run.call_args.args[0])
+        def result(router, prompt, validate=None, task_hint=None, **kwargs):
+            return validate('{"edits":[{"path":"app.py","content":"x = 2\\n"}]}')
+        with patch("smart.Router.run", autospec=True, side_effect=result):
+            p = app.dispatch({"action":"plan","id":identifier,"task":"Set x","files":["app.py"],"mode":"free"})
+        self.assertEqual((self.root / "app.py").read_text(), "x = 1\n")
+        with self.assertRaises(ValueError):
+            app.dispatch({"action":"apply","id":identifier,"plan":p["plan"]})
+        app.dispatch({"action":"apply","id":identifier,"plan":p["plan"],"confirm":True})
+        self.assertEqual((self.root / "app.py").read_text(), "x = 2\n")
+        self.assertIn("applied changes", history.get_chat(identifier)["messages"][-1]["text"])
+
+    def test_local_server_requires_token_and_origin(self):
+        server = desktop.make_server()
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            url = "http://" + server.host
+            def call(token, origin):
+                req = urllib.request.Request(url + "/api", data=b'{"action":"list"}',
+                    headers={"Content-Type":"application/json","Origin":origin,"X-Economy-Token":token})
+                return urllib.request.urlopen(req, timeout=5)
+            for token, origin in [("bad",url),(server.token,"https://other.invalid")]:
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    call(token, origin)
+                self.assertEqual(error.exception.code, 403)
+            with call(server.token,url) as response:
+                self.assertEqual(json.load(response)["premium"],0)
+            with urllib.request.urlopen(url,timeout=5) as response:
+                html = response.read().decode()
+                self.assertIn('id="conversation"', html)
+                self.assertIn("optgroup", html)
+                self.assertNotIn(server.token, html)
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join(timeout=5)
+
+if __name__ == "__main__":
+    unittest.main()
