@@ -61,7 +61,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border);b
 <div class="row"><button id="saveWorkspace">Save workspace</button><button id="native">Open original in native CLI</button></div>
 <p id="nativeInfo" class="muted"></p><textarea id="handoff" hidden readonly aria-label="Local handoff to original session" rows="5"></textarea><button id="copyHandoff" hidden>Copy handoff</button></details>
 <div id="transcript" aria-live="polite"></div><pre id="livePreview" hidden></pre><label><input id="stream" type="checkbox" checked> Stream live preview for compatible APIs (uncheck if a provider does not support streaming)</label>
-<div class="row"><div><label>Routing mode</label><select id="mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select></div>
+<div class="row"><div><label><input id="autoQuota" type="checkbox"> Refresh stale Codex quota via official CLI when premium routing is enabled</label><label>Routing mode</label><select id="mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select></div>
 <div><label><input id="public" type="checkbox"> I approve sending the selected history, task, notes and files as public/synthetic data</label></div></div>
 <label for="task">Message or coding task</label><textarea id="task" maxlength="12000" rows="4" placeholder="Continue the previous work..."></textarea>
 <div class="row"><button class="primary" id="send">Send message</button><button id="suggest">Suggest project files</button></div>
@@ -118,7 +118,7 @@ async function load(id,reset=true){
  const plans=await api("plans",{id});$("savedPlans").replaceChildren();for(const p of plans.plans){const opt=document.createElement("option");opt.value=p.id;opt.textContent=(p.applied?"Applied · ":"Pending · ")+p.files.join(", ");$("savedPlans").append(opt);}
 }
 function current(){if(!selected)throw Error("Choose a conversation first.");return selected;}
-function route(){return {id:current(),mode:$("mode").value,public:$("public").checked};}
+function route(){return {id:current(),mode:$("mode").value,public:$("public").checked,live_quota:$("autoQuota").checked};}
 function bind(id,fn){
  $(id).addEventListener("click",async()=>{
   if(busy)return;busy=true;const buttons=Array.from(document.querySelectorAll("button"));buttons.forEach(b=>b.disabled=true);
