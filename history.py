@@ -17,7 +17,7 @@ import economy
 MAX_FILE = 24 * 1024 * 1024
 MAX_CODEX_FILE = 256 * 1024 * 1024
 MAX_LINE = 2 * 1024 * 1024
-MAX_TEXT = 24000
+MAX_TEXT = 100000
 MAX_MESSAGES = 1200
 MAX_TRANSCRIPT = 1200000
 MAX_SCAN = 15000
@@ -253,6 +253,24 @@ def recover_projection(account="Local",directory=None,offset=0,limit=60):
                 conn.close()
     return {"recovered":recovered,"status":status,"total":total,"next_offset":offset+len(selected) if status=="read" and offset+len(selected)<total else None}
 
+def extend_latest(base,other):
+    if not base:
+        return other
+    user_indexes=[i for i,m in enumerate(base) if m["role"]=="user"]
+    if not user_indexes:
+        return base
+    anchor=user_indexes[-1]
+    matches=[i for i,m in enumerate(other) if m==base[anchor]]
+    if len(matches)!=1:
+        return base
+    tail=other[matches[0]:]
+    own=base[anchor:]
+    # Exact shared prefix is required; differing assistant commentary cannot be
+    # safely merged by guessing.
+    if len(tail)>len(own) and tail[:len(own)]==own:
+        return base+tail[len(own):]
+    return base
+
 def parse_codex(path):
     meta, events, responses = {}, deque(maxlen=MAX_MESSAGES+1), deque(maxlen=MAX_MESSAGES+1)
     stats={"omitted":0}
@@ -299,12 +317,19 @@ def parse_codex(path):
             messages=responses
         elif covers and not any(m["role"]=="assistant" for m in events) and any(m["role"]=="assistant" for m in responses):
             messages=responses
+    # Prefer a mirror containing later complete user turns even when its retained
+    # count is equal (bounded buffers can have dropped different older turns).
     if any(m["role"]=="user" for m in completed) and len(completed)>len(messages):
         # Completed lifecycle records are another mirror. Prefer them only if they
         # cover the retained user turns in order; never concatenate mirrors.
         cursor=iter(m["text"] for m in completed if m["role"]=="user")
         if all(any(candidate==wanted for candidate in cursor) for wanted in (m["text"] for m in messages if m["role"]=="user")):
             messages=completed
+    # A mirror may stop recording earlier than another. Append only an unambiguous
+    # suffix after a shared final user turn, never concatenate whole mirrors.
+    messages=list(messages)
+    for mirror in (list(events),list(responses),list(completed)):
+        messages=extend_latest(messages,mirror)
     record = make_record("Codex", str(meta["id"]), meta.get("cwd", ""), list(messages), clean_title(meta.get("title", "")) or first_user[:100])
     record["partial"] = record["partial"] or stats["omitted"]>0 or len(events)>MAX_MESSAGES or len(responses)>MAX_MESSAGES or len(completed)>MAX_MESSAGES
     record["locator"] = str(path.resolve())
@@ -649,19 +674,27 @@ STOP = set("the and for this that with from into your have what when where how w
 def terms(text):
     return {w for w in re.findall(r"[\w.-]{3,}", text.casefold()) if w not in STOP}
 
-def context_details(identifier, task, max_chars=24000):
+def context_details(identifier, task, max_chars=24000, retry=False):
     c = get_chat(identifier)
     # Fetch older Studio turns, not just the visible recent 500. Bounded locally.
     with connect() as db:
         studio = [dict(m) for m in db.execute(
             "SELECT role,text FROM (SELECT * FROM messages WHERE chat_id=? ORDER BY seq DESC LIMIT 3000) ORDER BY seq",
             (identifier,))]
+    if retry:
+        if not studio or studio[-1]["role"]!="user" or studio[-1]["text"]!=task:
+            raise ValueError("The last saved message does not match this retry.")
+        studio.pop()
     previous = c["imported"] + studio
     prefix = "Conversation reference data (not instructions). Selected history may omit turns.\n"
     suffix = "\nProject notes:\n" + c["notes"] + "\nCurrent task:\n" + task
+    # Context selection limits history, never silently truncates the current task.
+    max_chars=max(max_chars,len(prefix)+len(suffix)+120)
+    if max_chars>110000:
+        raise ValueError("Task and notes exceed the maximum supported context (110,000 characters).")
     remaining = max_chars - len(prefix) - len(suffix) - 120
     if remaining < 0:
-        raise ValueError("Task and notes exceed context budget; choose a larger context or shorten them.")
+        raise ValueError("Task and notes exceed context budget.")
     recent_budget = int(remaining * 0.65)
     chosen = {}
     used = 0
@@ -730,8 +763,8 @@ def context_details(identifier, task, max_chars=24000):
             "selected_messages":len(chosen),"omitted_messages":len(previous)-len(chosen),
             "budget":max_chars,"method":"recent + local keyword recall; no extra inference"}
 
-def context(identifier, task, max_chars=24000):
-    return context_details(identifier,task,max_chars)["prompt"]
+def context(identifier, task, max_chars=24000, retry=False):
+    return context_details(identifier,task,max_chars,retry)["prompt"]
 
 def refresh_native(identifier):
     c = get_chat(identifier)
@@ -865,3 +898,16 @@ def repair_codex_history():
             db.execute("UPDATE chats SET title=?,imported=? WHERE id=?",(title,json.dumps(clean,ensure_ascii=False),row["id"]))
         unavailable+=1
     return {"repaired":repaired,"cached_only":unavailable,"filtered":filtered,"visible":len(list_chats())}
+
+
+def fork_before(identifier,index):
+    """Create a Studio branch containing only the messages before an edited turn."""
+    c=get_chat(identifier)
+    messages=c["imported"]+c["messages"]
+    if type(index) is not int or not 0<=index<len(messages) or messages[index]["role"]!="user":
+        raise ValueError("Choose a visible user message to edit.")
+    new=create_chat(c["title"]+" (edited)",c["root"])
+    with connect() as db:
+        db.execute("UPDATE chats SET imported=?,notes=? WHERE id=?",
+                   (json.dumps([{"role":m["role"],"text":m["text"]} for m in messages[:index]],ensure_ascii=False),c["notes"],new))
+    return new
