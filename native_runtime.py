@@ -26,7 +26,10 @@ class Runtime(codex_reader.Reader):
 
     def handle(self,obj):
         if "id" in obj and "method" in obj:
-            self.send({"id":obj["id"],"error":{"code":-32601,"message":"Approval not granted by this preview client"}})
+            if obj.get("method") in ("item/commandExecution/requestApproval","item/fileChange/requestApproval"):
+                self.send({"id":obj["id"],"result":{"decision":"decline"}})
+            else:
+                self.send({"id":obj["id"],"error":{"code":-32601,"message":"Approval not granted by this preview client"}})
             self.event("delta","\n[Native approval request denied. Use the official app for operations needing approval.]\n")
             return
         method=obj.get("method")
@@ -54,6 +57,9 @@ class Runtime(codex_reader.Reader):
             turn=p.get("turn",{})
             if turn.get("id")==self.turn_id:
                 self.completed=turn
+                for item in turn.get("items",[]):
+                    if isinstance(item,dict) and item.get("type")=="agentMessage" and isinstance(item.get("text"),str) and len(self.answers)<100:
+                        self.answers[str(item.get("id","answer"))]=item["text"][:100000]
 
     def take(self,deadline):
         while time.monotonic()<deadline:
@@ -71,7 +77,7 @@ class Runtime(codex_reader.Reader):
         raise ValueError("Native operation timed out; inspect original Codex session before retrying.")
 
     def call(self,method,params=None):
-        allowed=("initialize","thread/resume","thread/memory/read","turn/start","turn/interrupt")
+        allowed=("initialize","thread/resume","thread/memory/read","mcpServerStatus/list","account/read","turn/start","turn/interrupt")
         if method not in allowed:
             raise ValueError("Unsupported native runtime method.")
         self.seq+=1
@@ -111,7 +117,7 @@ class Runtime(codex_reader.Reader):
         if thread.get("canAcceptDirectInput") is False:
             raise ValueError("Native thread does not accept direct input.")
         effective=result.get("sandbox",{})
-        if not isinstance(effective,dict) or effective.get("type")!="readOnly" or effective.get("networkAccess") is True:
+        if not isinstance(effective,dict) or effective.get("type")!="readOnly" or effective.get("networkAccess") is not False:
             raise ValueError("Could not verify the native read-only shell policy. No turn started.")
         return result
 
@@ -156,7 +162,12 @@ def continue_chat(chat,task,event,stop):
     if not economy.quota_status()["allowed"]:
         raise ValueError("Codex quota guard blocked this operation. Refresh quota and preserve the reserve.")
     with Runtime(event,stop) as runtime:
-        runtime.resume(identifier,root)
+        account=runtime.call("account/read",{"refreshToken":False}).get("account")
+        if not isinstance(account,dict) or account.get("type")!="chatgpt":
+            raise ValueError("Native ChatGPT login not confirmed. No inference started.")
+        resumed=runtime.resume(identifier,root)
+        if resumed.get("modelProvider")!="openai":
+            raise ValueError("Native OpenAI model provider not confirmed. No inference started.")
         return runtime.run_turn(task)
 
 def read_memory(chat):
@@ -170,3 +181,37 @@ def read_memory(chat):
         if len(summary)>100000:
             raise ValueError("Native summary exceeds local preview limit.")
         return {"text":summary,"note":"Native local preview only. Review before sharing with another provider."}
+
+
+def mcp_status(chat):
+    identifier,root=validated_chat(chat)
+    with Runtime() as runtime:
+        runtime.resume(identifier,root)
+        data=[]
+        cursor=None
+        seen=set()
+        for _ in range(5):
+            params={"threadId":identifier,"detail":"toolsAndAuthOnly","limit":20}
+            if cursor:
+                params["cursor"]=cursor
+            page=runtime.call("mcpServerStatus/list",params)
+            rows=page.get("data")
+            if not isinstance(rows,list):
+                raise ValueError("Native MCP status not supported by this installation.")
+            for row in rows:
+                if not isinstance(row,dict):
+                    continue
+                name=row.get("name")
+                if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@:-]{0,199}",name):
+                    continue
+                auth=row.get("authStatus")
+                status=row.get("runtimeStatus")
+                tools=row.get("tools")
+                data.append({"name":name,"auth":auth if auth in ("unknown","unsupported","notLoggedIn","bearerToken","oAuth") else "unknown",
+                             "status":status if isinstance(status,str) and status in ("starting","ready","failed","cancelled","connected","disconnected") else "unknown",
+                             "tool_count":len(tools) if isinstance(tools,dict) else 0})
+            cursor=page.get("nextCursor")
+            if not isinstance(cursor,str) or not cursor or cursor in seen:
+                break
+            seen.add(cursor)
+    return {"servers":data,"note":"Native MCP metadata only; existing authorization may not be portable to independent models."}
