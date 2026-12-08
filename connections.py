@@ -68,6 +68,11 @@ def save_key(name, key, remember=False):
             backend.set_password(SERVICE, name, key)
         except Exception:
             raise ValueError("OS credential vault rejected the key.") from None
+    if os.environ.get(KEY_NAMES[name])!=key and smart.config_path().exists():
+        raw=json.loads(smart.config_path().read_text(encoding="utf-8"))
+        if name in raw:
+            raw.pop(name)
+            economy.atomic_write(smart.config_path(),json.dumps(raw,indent=2)+"\n")
     os.environ[KEY_NAMES[name]] = key
 
 def forget_key(name):
@@ -130,7 +135,7 @@ def direct_catalog(name, account_id=""):
     if not profiles.get_key(name,env):
         raise ValueError("Connect the provider key first.")
     if name == "cloudflare":
-        account_id = account_id or os.environ.get("CLOUDFLARE_ACCOUNT_ID","")
+        account_id = account_id or (os.environ.get("CLOUDFLARE_ACCOUNT_ID","") if profiles.active_id(name)==profiles.DEFAULT else "")
         if not isinstance(account_id,str) or not re.fullmatch(r"[a-fA-F0-9]{32}",account_id):
             raise ValueError("Enter the Cloudflare account ID.")
         url += "/" + account_id + "/ai/v1"
