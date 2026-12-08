@@ -173,7 +173,8 @@ function showDiff(diff){const el=$("diff");el.replaceChildren();for(const line o
 document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>navigate(b.dataset.page));
 $("chatSearch").oninput=renderChats;$("mobileMenu").onclick=()=>$("sidebar").classList.toggle("mobile-open");
 let profileRows=[], vaultReady=false, providerDirectory=new Map();
-async function persist(values){try{await api("save-preferences",{values});}catch(e){status("Preferences not saved: "+e.message);}}
+let preferenceQueue=Promise.resolve();
+function persist(values){preferenceQueue=preferenceQueue.then(()=>api("save-preferences",{values})).catch(e=>{status("Preferences not saved: "+e.message);});return preferenceQueue;}
 $("theme").onclick=async()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";document.documentElement.dataset.theme=t;await persist({theme:t});};
 function showUsage(open){$("usageDrawer").hidden=!open;$("usageToggle").setAttribute("aria-expanded",String(open));}
 function applyPreferences(p){document.documentElement.dataset.theme=p.theme;$("mode").value=p.mode;$("routeLabel").textContent=$("mode").selectedOptions[0].textContent;$("contextMode").value=p.context;$("stream").checked=p.stream;$("autoQuota").checked=p.auto_quota;showUsage(p.usage_open);}
