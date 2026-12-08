@@ -59,5 +59,9 @@ jobs:
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'EconomyStudio'
           if (!(Test-Path (Join-Path $root 'native_window.py'))) { throw 'Launcher missing' }
+          if (!(Test-Path (Join-Path $root 'EconomyStudio.ico'))) { throw 'Custom ICO missing' }
+          $ws = New-Object -ComObject WScript.Shell
+          $link = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Economy Studio.lnk'))
+          if ($link.IconLocation -notlike '*EconomyStudio.ico*') { throw 'Shortcut icon missing' }
           if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Economy Studio.lnk'))) { throw 'Start menu shortcut missing' }
           & (Join-Path $root 'venv\Scripts\python.exe') -c "import webview, keyring; print('Desktop dependencies installed')"
