@@ -29,6 +29,8 @@ Resumable workflows retain task, staged source, approved path list and source/te
 
 ## Agent action reliability (0.22)
 
+In 0.22.3 a premature write may become a read of the same validated project-relative path; the proposed replacement is discarded, and a later write still requires an observed hash. Relative terminal working directories are resolved to the approved root before one-use approval; absolute paths outside the project still require Full access and exact command approval. Compact prompts never grant new permissions.
+
 Native tools are local proposals only. The same strict action validator and permission gates apply to native and text actions. A single fenced JSON object is accepted; no substring extraction or duplicate keys. Repair prompts carry fixed local validation errors, not raw rejected output. Native compatibility fallback is bounded and does not retry quota or authorization failures. Receipts store rejection metadata, not rejected source text.
 
 ## Full access (0.21)

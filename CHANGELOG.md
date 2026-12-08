@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.3 — Agent context and automatic read recovery
+
+- Supply verified project root and normalize in-scope literal paths and terminal working directories before validation/approval.
+- Convert a premature write to a bounded read; never apply the rejected replacement or silently replace a stale hash.
+- Add compact agent context preserving the exact current task and operation metadata; choose it for smaller free-tier request budgets and explicitly mark omitted content.
+- Deduplicate routing diagnostics and preserve more of the stop reason; retain permissions, trust and free-only guards.
+
 ## 0.22.2 — Stop current response
 
 - Add a composer Stop control for ordinary queued chat and linked execution agents.

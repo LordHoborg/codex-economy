@@ -177,6 +177,50 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertNotIn("answer=999",json.dumps(receipt))
         self.assertEqual(router.premium_left,0)
 
+    def test_missing_read_recovers_without_executing_proposed_write(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        actions=iter([{"op":"write","path":str(self.root/"main.py"),"expected":"missing","text":"answer=999\n"},
+                      {"op":"write","path":"./main.py","expected":agent_runtime.hashlib.sha256((self.root/"main.py").read_bytes()).hexdigest(),"text":"answer=2\n"},
+                      {"op":"final","status":"done","text":"Updated."}])
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                self_prompt=next(actions)
+                return validate(json.dumps(self_prompt))
+        result=agent_runtime.run(self.chat,"Change answer to 2",scope,Model())
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual([x["op"] for x in result["steps"]],["read","write"])
+        self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["recoveries"][0]["kind"],"read_before_write")
+        self.assertNotIn("answer=999",json.dumps(receipt))
+
+    def test_terminal_project_relative_cwd_and_absolute_path_scope(self):
+        scope={**self.scope,"full":True}
+        obj={"op":"terminal","cwd":".","argv":["git","status"]}
+        result=agent_runtime.parse_action(json.dumps(obj),scope,{}, {})
+        self.assertEqual(result["cwd"],str(self.root))
+        remote={**scope,"kind":"ssh","root":"/opt/my-project"}
+        result=agent_runtime.parse_action(json.dumps({**obj,"cwd":"src"}),remote,{}, {})
+        self.assertEqual(result["cwd"],"/opt/my-project/src")
+        for path in ("../outside.py","/other-project/main.py"):
+            with self.assertRaises(agent_runtime.smart.ActionValidationError):
+                agent_runtime.parse_action(json.dumps({"op":"read","path":path}),remote,{}, {})
+        with self.assertRaises(agent_runtime.smart.ActionValidationError):
+            agent_runtime.parse_action(json.dumps({**obj,"cwd":"../outside"}),remote,{}, {})
+
+    def test_compact_context_retains_objective_and_marks_omitted_source(self):
+        scope=self.scope
+        task="Current objective: change only the requested file."
+        menu={"project_root":str(self.root),"write_enabled":True}
+        latest={"action":{"op":"read","path":"main.py"},"result":{"ok":True,"text":"x"*11999,"sha256":"abc"}}
+        prompt=agent_runtime.compact_context(task,scope,menu,[],[latest],"history "*2000)
+        self.assertIn(task,prompt)
+        self.assertIn("source_omitted",prompt)
+        self.assertNotIn("x"*100,prompt)
+        self.assertLess(agent_runtime.smart.estimate_tokens(prompt),7000)
+        self.assertIn(str(self.root).replace("\\","\\\\"),prompt)
+
     def test_scope_and_approval(self):
         with self.assertRaises(ValueError):
             desktop.Application().dispatch({"action":"agent-run","id":self.chat["id"],"scope":self.scope,"task":"Edit"})

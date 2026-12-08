@@ -690,7 +690,8 @@ class Router:
             # Leave space for system framing and a usable response; preserve the task.
             rejected=[c for c in choices if c.provider.name=="groq" and c.model in GROQ_FREE_TPM and min(full_size,fallback_size)+512+256>GROQ_FREE_TPM[c.model]]
             if rejected:
-                failures.append("Groq: current prompt exceeds estimated free-tier request budget; use a larger eligible provider or shorten the task")
+                note="Groq: even the available reduced context exceeds its estimated free-tier request budget" if agent_tools else "Groq: current prompt exceeds estimated free-tier request budget; use a larger eligible provider or shorten the task"
+                if note not in failures:failures.append(note)
                 choices=[c for c in choices if c not in rejected]
             if not choices:
                 break
@@ -840,10 +841,10 @@ class Router:
             self.last_model = c.id
             return value
         check_stop()
-        notes=failures+getattr(self,"discovery_notes",[])
+        notes=list(dict.fromkeys(failures+getattr(self,"discovery_notes",[])))
         if images and not any(c.vision for c in candidates):notes.insert(0,"No approved image-capable model available.")
         if candidates and not tried:notes.insert(0,"Models blocked by context size, cooldown or routing policy; try compact context.")
-        raise ValueError("No eligible model completed the task. "+("; ".join(notes)[:1200] if notes else "Connect and configure a model first."))
+        raise ValueError("No eligible model completed the task. "+("; ".join(notes)[:1600] if notes else "Connect and configure a model first."))
 
 def probe_models(limit=3):
     """Bounded, opt-in synthetic checks. No premium call or private context."""

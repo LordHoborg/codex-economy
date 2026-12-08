@@ -62,6 +62,21 @@ class SmartTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"403"):router.run("List files",validate=validate)
             fallback.assert_not_called()
 
+    def test_agent_groq_uses_compact_prompt_when_full_is_too_large(self):
+        import agent_runtime
+        c=smart.Candidate(smart.Provider("groq","https://example.test","","catalog",private=True),"openai/gpt-oss-20b")
+        scope={"kind":"local","write":False,"commands":[]}
+        router=smart.Router("free",0,False,attempts=1)
+        router.agent_tools=agent_runtime.agent_tools(scope,{},0)
+        with patch.object(router,"candidates",return_value=[c]),patch.object(smart,"complete_agent",return_value='{"op":"list","path":"."}') as send:
+            result=router.run("Original objective\n"+"history "*3000,validate=lambda s:agent_runtime.parse_action(s,scope,{},{}),
+                              fallback_prompt="Original objective\nCompact history.")
+        self.assertEqual(result["op"],"list")
+        self.assertIn("Original objective",send.call_args.args[1])
+        self.assertIn("Compact history",send.call_args.args[1])
+        self.assertNotIn("history "*100,send.call_args.args[1])
+        self.assertEqual(router.premium_left,0)
+
     def test_free_only_never_uses_premium(self):
         r = smart.Router("free", 0, True)
         with patch.object(r, "candidates", return_value=[candidate("paid", "paid")]), patch.object(smart, "complete") as call:

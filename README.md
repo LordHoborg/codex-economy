@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.22.2 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.22.3 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.22.3 — recover missing reads and reduce agent context
+
+The agent now receives the exact approved project root and a compact alternative prompt that preserves the complete current objective, tool permissions and operation metadata. Bulky historical results are explicitly omitted or shortened; full source is never presented as complete if cut. Groq can use the reduced context when it fits its conservative free-tier request budget. A write proposed before reading is converted to a safe read, discarding the proposed replacement; the next decision must produce a new edit using the observed hash. Literal absolute paths within the approved root normalize to relative paths. Terminal cwd "." or a relative project subdirectory resolves against the approved root before exact approval. Traversal and outside-project file operations remain blocked. Stale hashes are still rejected. Recovery is bounded; external rate limits, unsupported files and invalid model output can still stop work.
 
 ## Version 0.22.2 — Stop current response
 
