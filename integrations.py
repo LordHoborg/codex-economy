@@ -213,9 +213,12 @@ def ssh_history(chat):
     if chat.get("source")!="Codex":
         return []
     locator=chat.get("locator","")
-    if not locator or locator=="official:codex":
-        return []
     home=history.codex_home()
+    if not locator or locator=="official:codex":
+        catalog,_,_=history.native_catalog(home)
+        locator=catalog.get(chat.get("native_id"),{}).get("path","")
+    if not locator:
+        return []
     path=history.catalog_path(locator,home,[home/"sessions",home/"archived_sessions"])
     if path is None:
         return []
