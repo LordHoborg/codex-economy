@@ -4,44 +4,55 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.4.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It adds a browser-based local UI, source/account conversation dropdown, read-only native history imports, persistent chat and project memory, and reviewed changes to existing project files.
+Version **0.5.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account conversations, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
-You need Python 3.11+ (from https://www.python.org/downloads/). The portable UI has no mandatory third-party Python packages, Git, Docker, Node.js or server deployment.
+### Windows — install the desktop application (recommended)
 
-### Option A — portable ZIP (simplest)
+1. [Download the current preview ZIP](https://github.com/LordHoborg/codex-economy/archive/refs/heads/main.zip) and extract it.
+2. Close any running Economy Studio instance and double-click **Install Studio.cmd**.
+3. The installer creates an isolated Python environment under %LOCALAPPDATA%/EconomyStudio, installs pywebview and keyring from PyPI, and adds Start menu and desktop shortcuts. Open **Economy Studio** from the Start menu.
 
-1. [Download the current preview ZIP](https://github.com/LordHoborg/codex-economy/archive/refs/heads/main.zip).
-2. Extract it to a normal folder outside your private project.
-3. On Windows, double-click **Start Studio.cmd**. On macOS/Linux, open a terminal in the extracted folder and run:
+Python 3.11+ is required (3.12 recommended). The installer requires internet access for the initial desktop dependencies. No administrator access, Codex quota, Docker or Node.js is required. Windows uses the modern Microsoft Edge WebView2 runtime, which must be installed. If missing, obtain it from https://developer.microsoft.com/microsoft-edge/webview2/. The app runs in its own OS window; it uses an embedded web renderer, not a separate browser tab.
+
+To update, close Studio and run Install Studio.cmd from a new ZIP. Your local history and provider configuration are kept separately. To uninstall, close Studio, remove the Economy Studio shortcuts and the %LOCALAPPDATA%/EconomyStudio application folder. This intentionally preserves ~/.codex-economy data and OS vault credentials; remove those separately only if desired.
+
+### macOS/Linux — desktop window (optional)
+
+From the extracted folder, use an isolated virtual environment and install the desktop extra:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install '.[desktop]'
+.venv/bin/economy-studio desktop
+```
+
+Linux also needs a supported pywebview GTK/WebKit or Qt system backend; see https://pywebview.flowrl.com/guide/installation.html. A signed macOS installer and native Linux package are not provided in this preview.
+
+### Portable fallback — no extra Python packages
+
+On Windows, **Start Studio.cmd** opens the same redesigned interface in your browser. On macOS/Linux:
 
 ```sh
 python3 launch.py
 ```
 
-On Windows you can also run py -3 launch.py. A browser opens on a private 127.0.0.1 URL. Keep the launcher terminal open. Ctrl+C stops the local service. If the browser does not open, use the exact private URL printed by the launcher. Do not share that URL or expose the loopback server publicly.
-
-### Option B — install a reusable command
-
-If you already use pipx and Git:
-
-```sh
-pipx install git+https://github.com/LordHoborg/codex-economy.git
-economy-studio
-```
-
-The same command opens the interface; economy-studio --help lists CLI features. This preview is not published to PyPI.
+This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
 
 ## First use
 
-1. Open **Providers and keys**. Existing environment keys are detected. Choose an official provider, follow its setup link and connect its independent API key once (or use the official OpenRouter browser authorization and single-use code). Optional OS-vault persistence is available with keyring and a supported OS backend. No password, Google account session, purchased credits or OpenRouter key is required for independent direct inference. Confirm free-only account access and enable automatic model discovery where supported. See [provider setup](docs/providers.md).
-2. In **Import existing conversations**, choose Codex files or Claude Code files. For Claude/ChatGPT web conversations, import an extracted official JSON export. Select an account label and the desired conversation in the grouped dropdown.
-3. Confirm the existing project directory and add any persistent project notes under **Project workspace and memory**.
+1. On the welcome screen choose **Connect a model** (or open Providers in the sidebar). Existing environment keys are detected. Choose an official provider, follow its setup link and connect its independent API key once (or use the official OpenRouter browser authorization and single-use code). Optional OS-vault persistence is available with keyring and a supported OS backend. No password, Google account session, purchased credits or OpenRouter key is required for independent direct inference. Confirm free-only account access and enable automatic model discovery where supported. See [provider setup](docs/providers.md).
+2. Choose **Import previous chats**, then Codex files or Claude Code files. Local file imports do not need the official CLI. The official list/resume/quota features do need the installed CLI on PATH. For Claude/ChatGPT web conversations, import an extracted official JSON export. Select an account label and the desired conversation in the grouped dropdown.
+3. Confirm the existing project directory and add any persistent project notes in **Project & changes**.
 4. Choose Free only (default) or Smart. Private chats remain private by default; only explicitly trusted providers or a genuine local model may receive them. Mark a conversation public only when its history, notes, task and selected files can safely be shared.
-5. Send a message or choose **Suggest project files** and generate a reviewed edit plan. Approve the diff to apply changes to the existing project.
+5. Select a chat and send a message from the bottom composer. For coding, choose **Project files** or **Project & changes**, describe the task, select suggested files, preview their local contents, then generate and approve the colored diff.
 
 You do not need to create a new project if you already have one. Importing history and opening the UI do not consume Codex model quota. Inference still requires at least one configured eligible provider or a real local model. Free access is subject to that provider's limits.
+
+## Mobile access
+
+The interface adapts to narrow displays, but remote mobile access is intentionally not enabled. The server stays on loopback; a phone cannot connect directly. A future remote companion would require authenticated encrypted transport and scoped file permissions. Do not expose the port or share the private session URL.
 
 ## Context memory
 
@@ -118,7 +129,7 @@ python -m unittest discover -s tests -v
 python launch.py --help
 ```
 
-CI runs on Linux, Windows and macOS with Python 3.11 and 3.12, plus a Linux Docker acceptance job and a real Chromium browser smoke test with mocked inference. Provider requests are mocked in tests; real API compatibility, savings, account terms and native CLI behavior require local verification. See [measurement](docs/measurement.md).
+CI runs on Linux, Windows and macOS with Python 3.11 and 3.12, plus a Linux Docker acceptance job, a real Chromium browser smoke test with mocked inference, and a Windows per-user installation check. The embedded native window still needs real desktop validation. Provider requests are mocked in tests; real API compatibility, savings, account terms and native CLI behavior require local verification. See [measurement](docs/measurement.md).
 
 ## Important limitations
 
