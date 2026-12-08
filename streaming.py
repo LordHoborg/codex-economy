@@ -141,10 +141,7 @@ def stream_complete(candidate, prompt, output_tokens, emit):
             return answer
     except urllib.error.HTTPError as error:
         observed_headers=error.headers
-        if error.code == 429:
-            raise smart.Unavailable("Rate limit", smart.rate_delay(error,p.name),True) from None
-        raise smart.Unavailable("HTTP "+str(error.code),3600 if error.code in (401,402,403) else 120,
-                                error.code in (401,402,403)) from None
+        raise smart.http_failure(error,p,endpoint) from None
     except (OSError, ValueError, TimeoutError, urllib.error.URLError):
         raise smart.Unavailable("Streaming network or response error",120,True) from None
     finally:
