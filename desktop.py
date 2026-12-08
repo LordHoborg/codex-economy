@@ -36,6 +36,8 @@ class Application:
                 self.progress = {"state":"routing","model":value,"text":""}
             elif kind == "switch":
                 self.progress = {"state":"switching","model":"","text":""}
+            elif kind == "context":
+                self.progress["state"] = value
             elif kind == "delta":
                 self.progress["state"] = "streaming"
                 self.progress["text"] = (self.progress["text"] + value)[-24000:]
@@ -100,7 +102,7 @@ class Application:
             return result
         if action == "native":
             args, root = history.native_command(chat_id)
-            return {"command": "economy-studio native " + chat_id, "root": root,
+            return {"command": "economy-studio native " + chat_id, "portable_command": "python launch.py native " + chat_id, "root": root,
                     "handoff": history.context(chat_id, "Continue this work in the original session. Inspect the current workspace first.", max_chars=6500)}
         if action == "quota":
             return economy.quota_status()
@@ -149,12 +151,13 @@ class Application:
             if mode not in history.CONTEXT_MODES:
                 raise ValueError("Unknown context mode.")
             prompt = history.context(chat_id, task, history.CONTEXT_MODES[mode])
+            fallback = history.context(chat_id,task,history.CONTEXT_MODES["balanced"]) if mode=="extended" else None
             history.add_message(chat_id, "user", task)
             def run(router):
                 with self.progress_lock:
                     self.progress = {"state":"discovering","model":"","text":""}
                 try:
-                    answer = router.run(prompt, task_hint=task, on_event=self.event, stream=data.get("stream") is True)
+                    answer = router.run(prompt, task_hint=task, on_event=self.event, stream=data.get("stream") is True, fallback_prompt=fallback)
                 finally:
                     with self.progress_lock:
                         self.progress = {"state":"idle","model":"","text":""}
