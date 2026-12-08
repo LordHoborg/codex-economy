@@ -80,6 +80,17 @@ def save_key(name, key, remember=False):
             economy.atomic_write(smart.config_path(),json.dumps(raw,indent=2)+"\n")
     os.environ[KEY_NAMES[name]] = key
 
+def remember_active_key(name):
+    if name not in KEY_NAMES:
+        raise ValueError("Choose a supported API provider.")
+    identifier=profiles.active_id(name)
+    key=profiles.get_key(name,KEY_NAMES[name],identifier)
+    if not valid_key(key):
+        raise ValueError("No current key to save. Re-enter the key once.")
+    if not vault():
+        raise ValueError("Supported OS credential vault unavailable.")
+    save_key(name,key,True)
+
 def forget_key(name):
     if name not in KEY_NAMES:
         raise ValueError("Unknown provider.")
@@ -96,6 +107,19 @@ def forget_key(name):
             raise ValueError("Could not remove saved OS credential.") from None
     os.environ.pop(KEY_NAMES[name], None)
 
+def credential_saved(name):
+    if name not in KEY_NAMES:
+        return False
+    backend=vault()
+    if not backend:
+        return False
+    identifier=profiles.active_id(name)
+    try:
+        stored=backend.get_password(SERVICE,name if identifier==profiles.DEFAULT else "profile:"+identifier)
+        return valid_key(stored) and stored==profiles.get_key(name,KEY_NAMES[name],identifier)
+    except Exception:
+        return False
+
 def directory():
     result = []
     configured = {p.name:p for p in smart.providers()}
@@ -103,6 +127,7 @@ def directory():
         provider = configured.get(name)
         result.append({"name":name,"keys_url":link,"docs_url":docs,
                        "credential_detected":bool(profiles.get_key(name,KEY_NAMES.get(name,""))),
+                       "credential_saved":credential_saved(name),
                        "configured":provider is not None, "ready":bool(provider and provider.enabled()),
                        "access":provider.access if provider else "full"})
     return {"providers":result,"vault_available":vault() is not None}
