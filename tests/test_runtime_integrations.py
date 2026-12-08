@@ -128,6 +128,73 @@ class RuntimeTests(unittest.TestCase):
             runtime.call.assert_called_once_with("thread/memory/read",{"threadId":self.native_id})
             runtime.run_turn.assert_not_called()
 
+    def _linked_context(self):
+        record=history.make_record("Codex",self.native_id,str(self.workspace),
+                                   [{"role":"user","text":"Original native message"}],"Linked")
+        identifier=history.store_import(record,"Personal")
+        history.add_message(identifier,"user","Studio question")
+        history.add_message(identifier,"assistant","External reply","groq/model")
+        return identifier
+
+    def test_context_preview_transfer_and_incremental_receipt(self):
+        identifier=self._linked_context()
+        app=desktop.Application()
+        preview=app.dispatch({"action":"native-context-preview","id":identifier})
+        self.assertEqual(preview["count"],2)
+        self.assertIn("groq/model",preview["text"])
+        self.assertNotIn("Original native message",preview["text"])
+        with self.assertRaises(ValueError):
+            app.dispatch({"action":"native-context-transfer","id":identifier,"token":preview["token"]})
+        with patch.object(native_runtime,"Runtime") as cls, patch.object(native_runtime.codex_reader,"read_thread",return_value={"messages":[]}):
+            runtime=cls.return_value.__enter__.return_value
+            runtime.call.side_effect=[{"account":{"type":"chatgpt"}},{}]
+            runtime.resume.return_value={"modelProvider":"openai"}
+            result=app.dispatch({"action":"native-context-transfer","id":identifier,"token":preview["token"],"confirm":True})
+            self.assertTrue(result["accepted"])
+            self.assertFalse(result["visible_in_official_read"])
+            self.assertEqual(app.premium_left,0)
+            method,params=runtime.call.call_args.args
+            self.assertEqual(method,"thread/inject_items")
+            self.assertEqual(params["threadId"],self.native_id)
+            self.assertEqual(params["items"],[{"type":"message","role":"user","content":[{"type":"input_text","text":preview["text"]}]}])
+            runtime.run_turn.assert_not_called()
+        self.assertEqual(history.native_context_preview(identifier)["count"],0)
+        history.add_message(identifier,"user","Next question")
+        newer=history.native_context_preview(identifier)
+        self.assertEqual(newer["count"],1)
+        self.assertNotIn("External reply",newer["text"])
+        self.assertEqual(len(history.get_chat(identifier)["messages"]),3)
+
+    def test_context_uncertain_blocks_retry_and_stale_review(self):
+        identifier=self._linked_context()
+        preview=history.native_context_preview(identifier)
+        history.add_message(identifier,"user","Newer question")
+        with self.assertRaises(ValueError):
+            history.reserve_native_context(identifier,preview["token"])
+        preview=history.native_context_preview(identifier)
+        with patch.object(native_runtime,"Runtime") as cls:
+            runtime=cls.return_value.__enter__.return_value
+            runtime.call.side_effect=[{"account":{"type":"chatgpt"}},ValueError("Lost RPC reply")]
+            runtime.resume.return_value={"modelProvider":"openai"}
+            with self.assertRaisesRegex(ValueError,"outcome uncertain"):
+                native_runtime.transfer_context(history.get_chat(identifier),preview["token"])
+        with self.assertRaisesRegex(ValueError,"uncertain outcome"):
+            history.native_context_preview(identifier)
+
+    def test_context_secret_and_wrong_provider_fail_closed(self):
+        identifier=self._linked_context()
+        preview=history.native_context_preview(identifier)
+        with patch.object(native_runtime,"Runtime") as cls:
+            runtime=cls.return_value.__enter__.return_value
+            runtime.call.return_value={"account":{"type":"chatgpt"}}
+            runtime.resume.return_value={"modelProvider":"other"}
+            with self.assertRaisesRegex(ValueError,"provider not confirmed"):
+                native_runtime.transfer_context(history.get_chat(identifier),preview["token"])
+            runtime.call.assert_called_once_with("account/read",{"refreshToken":False})
+        history.add_message(identifier,"user","password=abcdefghijk123456")
+        with self.assertRaisesRegex(ValueError,"Possible secret"):
+            history.native_context_preview(identifier)
+
     def test_native_cannot_spend_without_quota(self):
         chat={"source":"Codex","native_id":self.native_id,"root":str(self.workspace)}
         with patch.object(native_runtime.economy,"quota_status",return_value={"allowed":False}),patch.object(native_runtime,"Runtime") as cls:

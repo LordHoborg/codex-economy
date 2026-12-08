@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0 — Reviewed native context transfer
+
+- Add explicit, incremental Studio-only context preview and transfer to an idle linked Codex thread using the documented history-only App Server RPC. Label provenance; do not generate or impersonate a native response.
+- Store a local intent/acknowledgement receipt, reject stale reviews and possible secrets, and block duplicate/uncertain retries across restarts. No automatic inference, native database edits, or premium fallback.
+- Report official history marker visibility separately from RPC acknowledgement. Live desktop parity remains unverified.
+- Avoid late conversation-selection navigation overriding a user's subsequent project-page choice; retain offline regression coverage.
+
 ## 0.15.0 — Clean chat and local native sync (consolidated main)
 
 - Consolidate the prior development branch histories; keep the clean-sync implementation and the safer temporary conversation permission rather than the alternate persistent global public-data approval.

@@ -53,6 +53,14 @@ Studio checks the selected linked local transcript on startup/selection and when
 
 The reverse direction is not automatic: external-model Studio replies are not guaranteed to appear in the original Codex/Claude UI. Official native resume, reviewed handoff and explicit Send via Codex remain available under their own permissions and quota. App Server model-context injection does not by itself establish visible transcript parity. Never edit original rollout files or native databases to imitate a native turn.
 
+## Reviewed Studio context transfer (0.16)
+
+From the chat details menu of a linked Codex conversation, preview the exact next batch of unsent Studio messages and approve it explicitly. Close other active native clients before the operation. Only Studio messages are included, in order, with model and role labels; imported history and project notes are not copied again. Batches contain up to 100 complete messages within a bounded text budget. Preview the next batch if more remain.
+
+Studio checks the original idle thread, existing ChatGPT account, OpenAI provider and read-only shell policy, then calls the official `thread/inject_items` history-only RPC. The reference is labelled user-approved historical data, not a native model answer. It does not start inference or grant tool access. A local receipt records intent before submission and advances the cursor only after acknowledgement. If acknowledgement is lost or the method is rejected, the outcome is treated as uncertain and further transfer is blocked; inspect the original and use a separately reviewed manual handoff only if needed. No automatic resend, native file edit or database rewrite. Possible secrets are blocked, but the detector is incomplete.
+
+After acknowledgement, a separate official history read attempts to locate the reference marker. Missing visibility does not mean injection failed. Model history persistence is documented by the App Server; visible desktop transcript parity is not guaranteed. The current native client version and real round trip must be verified locally. See [official App Server documentation](https://developers.openai.com/codex/app-server#inject-items-into-a-thread).
+
 ## What happens to new work?
 
 Studio saves new turns, workspace paths, project notes and edit plans on your own machine. Changing models does not create a new chat. Reimporting the same source/account/session updates only its imported snapshot and retains Studio turns, notes and the chosen workspace. The imported block and Studio block remain visibly distinct; refreshing the native snapshot does not merge or chronologically interleave independent edits to both systems.

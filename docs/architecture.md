@@ -1,4 +1,4 @@
-# Architecture — 0.15.0 preview
+# Architecture — 0.16.0 preview
 
 ## Components
 
@@ -33,7 +33,7 @@
 
 ## History boundaries
 
-The Studio database is application-owned. Native Codex and Claude Code transcripts are read-only source snapshots. Reimport refreshes the source portion without modifying Studio turns. Native resume delegates to the original installed CLI; a user may copy a bounded Studio-only handoff into that conversation. Linked native snapshots can refresh on demand and when the selected conversation regains focus. Compatible appended history is reconciled without inference or writes to native history; divergent snapshots are reported. External-model Studio messages remain local unless the user uses a supported reviewed native handoff. A separately approved Codex queue operation can send the reviewed handoff through the official CLI, subject to quota guard and premium allowance; queue acceptance does not guarantee completion. Web account exports and arbitrary model APIs do not imply access to native chat history or the right to write into it.
+The Studio database is application-owned. Native Codex and Claude Code transcripts are read-only source snapshots. Reimport refreshes the source portion without modifying Studio turns. Native resume delegates to the original installed CLI; a user may copy a bounded Studio-only handoff into that conversation. Linked native snapshots can refresh on demand and when the selected conversation regains focus. Compatible appended history is reconciled without inference or writes to native history; divergent snapshots are reported. External-model Studio messages remain local unless the user uses a supported reviewed native handoff. The explicit context-transfer RPC in 0.16 appends a provenance-labelled user-approved reference to model history; a Studio-owned durable receipt tracks the exact batch and blocks retry on uncertain outcomes. No native turn starts and no native database is edited directly. Official history readback and native desktop display are distinct. A separately approved Codex queue operation can send the reviewed handoff through the official CLI, subject to quota guard and premium allowance; queue acceptance does not guarantee completion. Web account exports and arbitrary model APIs do not imply access to native chat history or the right to write into it.
 
 ## Security and operations
 

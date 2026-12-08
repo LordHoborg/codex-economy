@@ -129,6 +129,12 @@ class Application:
             if data.get("confirm") is not True:
                 raise ValueError("Confirm loading the original trusted Codex thread.")
             return native_runtime.read_memory(history.get_chat(chat_id))
+        if action == "native-context-preview":
+            return history.native_context_preview(chat_id)
+        if action == "native-context-transfer":
+            if data.get("confirm") is not True:
+                raise ValueError("Review and explicitly approve the exact Studio context batch.")
+            return native_runtime.transfer_context(history.get_chat(chat_id),data.get("token"))
         if action == "native-turn":
             if data.get("confirm") is not True or self.premium_left<=0:
                 raise ValueError("Authorize a premium invocation in Settings and confirm the native operation.")

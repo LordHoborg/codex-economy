@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.15.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.16.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -42,13 +42,17 @@ python3 launch.py
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
 
+## Version 0.16 — reviewed native context transfer
+
+For a linked local Codex conversation, open the chat details menu (⋯), choose **Review Studio context for Codex**, inspect the exact batch and explicitly choose **Transfer reviewed context**. Close other active native clients before transferring. The installed official App Server must confirm the original idle thread, ChatGPT account, OpenAI provider and read-only shell policy. The operation calls the documented `thread/inject_items` RPC without starting a model turn or spending a Studio premium invocation. It transfers only new Studio messages as a labelled, user-approved reference, not a forged native answer. The local receipt prevents automatic duplicate retries, even after restart. A lost acknowledgement blocks further transfers to that thread; inspect the original rather than retrying. Possible secrets are rejected; review all text yourself. The result distinguishes accepted model history from a reference marker visible through the official reader. Native desktop bubble parity and actual local CLI compatibility remain unverified. For visible native user turns, use the separate explicit Send via Codex or reviewed handoff, which can consume quota.
+
 ## Version 0.15 — clean chat and local native sync
 
 The chat header is a single title row with a routing indicator and an on-demand conversation details menu (⋯). History coverage, refresh and paging controls, source information and diagnostic status live in that menu. The composer no longer contains repeated policy text or a public-data checkbox. Set the persistent, connection-specific **Trust this provider with private project data** option in Providers if you trust that provider to receive project context. Untrusted cloud providers remain blocked for private data. The optional temporary public/synthetic conversation permission is still available in Settings & quota. Neither existing trust decisions nor credential storage are changed automatically.
 
 When Studio regains focus or starts with a linked chat selected, it checks that chat's existing local native transcript for new visible messages. This is a read-only operation with no model request. It reconciles exact matching history, retains Studio messages, and refuses divergent snapshots rather than guessing. The details menu reports the sync result. Official refresh remains available; existing native history retention and format limits apply. Opening a linked Codex UUID still attempts the official reader. Other linked chats are refreshed as they are opened or selected and revisited; this is not a continuous all-account/cloud sync service.
 
-Studio-generated responses are still stored in Studio and are NOT automatically written to the original Codex/Claude conversation. Codex App Server exposes thread/inject_items for model-visible history, which does not promise a visible desktop transcript or portable execution state. We deliberately do not rewrite native rollout files or databases. The existing reviewed native handoff remains available and can consume native quota. True two-way visible history requires a compatible, verified official write path, provenance and duplicate/conflict handling.
+Studio-generated responses remain stored in Studio. In 0.16, the explicit reviewed context transfer above can append a labelled reference to Codex model history; it does not automatically write native Codex/Claude conversation bubbles. Codex App Server exposes thread/inject_items for model-visible history, which does not promise a visible desktop transcript or portable execution state. We deliberately do not rewrite native rollout files or databases. The existing reviewed native handoff remains available and can consume native quota. True two-way visible history requires a compatible, verified official write path, provenance and duplicate/conflict handling.
 
 For earlier milestones see [historical preview notes](docs/release-notes.md) and [changelog](CHANGELOG.md).
 

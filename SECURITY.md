@@ -25,7 +25,7 @@
 - Work in a trusted directory and Git branch. Path checks are not a complete race-proof sandbox; concurrent adversarial file changes are unsupported.
 - Optional Python acceptance tests run only on selected snapshots and unchanged trusted tests in a restricted container with no network, reduced privileges, read-only host mount and resource limits. A malicious program may exploit runtime vulnerabilities or fool tests; passing is not proof of security.
 - No arbitrary model-controlled shell commands, automatic dependency installation or deployment.
-- Native CLI resume is an explicit interactive operation. Studio does not inject arbitrary turns into the original provider database.
+- Native CLI resume is an explicit interactive operation. Studio does not inject arbitrary turns into the original provider database. In 0.16, a separately reviewed action can submit only the next bounded batch of Studio messages as a labelled reference via the official thread/inject_items RPC, after verifying the original idle thread, account, provider and read-only shell policy. It requests no model turn. A pending receipt blocks retry if the outcome is uncertain; a secret-pattern match blocks submission. The detector is incomplete, so inspect the exact preview before approval. Close other active native clients first. Native desktop display is not guaranteed.
 
 Report vulnerabilities privately through GitHub if enabled. Never publish live secrets or confidential source in issues.
 

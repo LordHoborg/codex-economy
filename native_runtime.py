@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 import codex_reader
 import economy
+import history
 
 class Runtime(codex_reader.Reader):
     experimental=True
@@ -77,7 +78,7 @@ class Runtime(codex_reader.Reader):
         raise ValueError("Native operation timed out; inspect original Codex session before retrying.")
 
     def call(self,method,params=None):
-        allowed=("initialize","thread/resume","thread/memory/read","mcpServerStatus/list","account/read","turn/start","turn/interrupt")
+        allowed=("initialize","thread/resume","thread/memory/read","mcpServerStatus/list","account/read","turn/start","turn/interrupt","thread/inject_items")
         if method not in allowed:
             raise ValueError("Unsupported native runtime method.")
         self.seq+=1
@@ -169,6 +170,42 @@ def continue_chat(chat,task,event,stop):
         if resumed.get("modelProvider")!="openai":
             raise ValueError("Native OpenAI model provider not confirmed. No inference started.")
         return runtime.run_turn(task)
+
+def transfer_context(chat, token):
+    """Explicit, provenance-labelled reference injection; no model turn."""
+    identifier,root=validated_chat(chat)
+    preview=history.native_context_preview(chat["id"])
+    if not preview["count"] or not isinstance(token,str) or token!=preview["token"]:
+        raise ValueError("Preview the current Studio messages before transferring.")
+    with Runtime() as runtime:
+        account=runtime.call("account/read",{"refreshToken":False}).get("account")
+        if not isinstance(account,dict) or account.get("type")!="chatgpt":
+            raise ValueError("Native ChatGPT login not confirmed. No context transferred.")
+        resumed=runtime.resume(identifier,root)
+        if resumed.get("modelProvider")!="openai":
+            raise ValueError("Native OpenAI model provider not confirmed. No context transferred.")
+        batch=history.reserve_native_context(chat["id"],token)
+        # Use a user-approved reference, never impersonate a native model answer.
+        # The documented history-only RPC does not create a user turn.
+        try:
+            runtime.call("thread/inject_items",{"threadId":identifier,"items":[
+                {"type":"message","role":"user","content":[{"type":"input_text","text":batch["text"]}]}]})
+        except (ValueError,OSError) as exc:
+            raise ValueError("Context transfer outcome uncertain or unsupported. Inspect the native session; retry is blocked.") from exc
+        history.finish_native_context(chat["id"],batch)
+    # A separate official read can detect visibility in the history projection.
+    # An absent marker is not a failed injection and must never trigger a retry.
+    visible=False
+    try:
+        record=codex_reader.read_thread(identifier)
+        marker="Economy Studio external reference ["+token+"]"
+        visible=any(marker in m.get("text","") for m in record.get("messages",[]))
+    except (ValueError,OSError):
+        pass
+    return {"accepted":True,"visible_in_official_read":visible,"count":batch["count"],"more":batch["more"],
+            "note":("Context accepted by Codex. Reference marker found in the official history read."
+                    if visible else "Context accepted by Codex for model history. Visible transcript not verified.")+
+                   (" More Studio messages remain; preview the next batch." if batch["more"] else "")}
 
 def read_memory(chat):
     identifier,root=validated_chat(chat)
