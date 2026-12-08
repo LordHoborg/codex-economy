@@ -1,4 +1,4 @@
-# Architecture — 0.3.0 preview
+# Architecture — 0.4.0 preview
 
 ## Components
 
@@ -9,6 +9,7 @@
 - codex_reader.py: optional read-only official app-server list/read and rate-limit RPC client.
 - project_index.py: bounded local file suggestions without upload.
 - smart.py: provider registry, catalog discovery, health-aware ranking, cooldown, privacy filters, free-first or premium routing.
+- connections.py: official provider directory, metadata-only catalog, direct model IDs, optional OS credential vault and OpenRouter headless PKCE authorization.
 - streaming.py: bounded SSE support for compatible HTTP providers.
 - workspace.py: explicit file selection, structured edit plans, diff, stale-file guards and saved-plan reopening.
 - verification.py: optional restricted Docker-based Python acceptance tests.
@@ -20,7 +21,7 @@
 2. Determine task difficulty using inspectable rules; discover eligible providers, using a short in-process cache.
 3. Filter credentials, current account attestation, privacy permission, mode, budget, context capacity and cooldown.
 4. Rank models using smoothed reliability and validation pass ratios, latency, configurable quality priors and optional synthetic probes.
-5. Smart tries free first, escalating sooner for hard tasks after failed attempts. Quality prioritizes authorized premium. Free never invokes premium.
+5. Smart tries direct free/local first. OpenRouter defaults to fallback after direct routes are unavailable or bounded attempts fail; discovery-only is excluded from all inference. Smart may escalate for validation failure or unavailable free sources; Quality prioritizes authorized premium. Free never invokes premium.
 6. Reserve premium invocations before calling. Optionally refresh stale Codex quota via official read-only RPC; unknown readings block Codex routing.
 7. For compatible chat APIs, stream local preview. Reset preview when switching models. Save only accepted complete responses. For edit plans, validate syntax and optionally unchanged tests before accepting.
 8. Keep model identity on saved messages. Review and apply only explicitly selected file changes. Store plan and conversation locally so the work survives restart.
