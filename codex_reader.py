@@ -177,4 +177,6 @@ def read_thread(identifier):
                 history.append_text(messages, "user", history.text_content(item.get("content")))
             elif item.get("type") == "agentMessage":
                 history.append_text(messages, "assistant", item.get("text"))
-    return history.make_record("Codex", identifier, thread.get("cwd", ""), messages, thread.get("name", ""))
+    record = history.make_record("Codex", identifier, thread.get("cwd", ""), messages, thread.get("name", ""))
+    record["locator"] = "official:codex"
+    return record
