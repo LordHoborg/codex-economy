@@ -228,6 +228,8 @@ class BrowserSmoke(unittest.TestCase):
                         page.goto("http://"+server.host+"/#"+server.token)
                         expect(page.locator("#status")).to_contain_text("Ready. Import")
                         page.locator("#conversation").select_option(identifier)
+                        expect(page.locator("#title")).to_have_text("Existing workspace")
+                        expect(page.locator("#status")).to_have_text("Ready.")
                         page.locator('[data-page="integrations"]').click()
                         expect(page.locator("#integrationTools")).to_contain_text("Global MCP: github")
                         self.assertNotIn("never-show-secret",page.locator("#integrationTools").inner_text())
