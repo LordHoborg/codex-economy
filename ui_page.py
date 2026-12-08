@@ -124,7 +124,7 @@ main{height:calc(100dvh - 92px)}
 <div id="freeSettings"><label><input type="checkbox" id="freeAccount"> I verified this direct provider account cannot incur charges</label>
 <label id="autoLabel"><input type="checkbox" id="auto"> Discover chat models automatically on a verified free-only account</label></div>
 <label><input type="checkbox" id="private"> Allow this provider to process private project data</label>
-<div class="form-footer"><span class="muted">Local settings · No account passwords</span><button class="primary" id="setup">Save & connect</button></div>
+<div class="form-footer"><span class="muted">Local settings · No account passwords</span><button id="testProvider">Test free connection</button><button class="primary" id="setup">Save & connect</button></div>
 </div></div><details class="panel"><summary>Catalog & connection diagnostics</summary><p class="muted">Catalog lookup is optional and does not generate responses. A listing is not proof of free access on another provider.</p><button id="publicCatalog">Discover free model listings</button><pre id="catalogView" hidden></pre><pre id="providers">No provider check yet.</pre></details>
 </div></div>
 <div class="page" data-pane="settings" hidden><div class="page-inner"><h2>Settings & quota</h2><p class="page-intro">Free mode is the default. Review privacy, context and premium allowance here.</p><div class="panel"><h3>Conversation settings</h3><label><input id="stream" type="checkbox" checked> Stream live preview for compatible APIs (uncheck if a provider does not support streaming)</label>
@@ -413,6 +413,7 @@ bind("authorizeOR",async()=>{const r=await api("openrouter-authorize");$("authLi
 bind("exchangeOR",async()=>{try{await api("openrouter-exchange",{code:$("authCode").value.trim(),remember:$("rememberKey").checked});await providers();status("OpenRouter connected with official authorization. Existing inference policy preserved.");}finally{$("authCode").value="";$("authLink").hidden=true;}});
 bind("directCatalog",async()=>{const r=await api("direct-catalog",{name:$("provider").value.trim(),account_id:$("cfAccount").value.trim()});$("availableModels").replaceChildren();for(const m of r.models){const o=document.createElement("option");o.value=m;o.textContent=m;$("availableModels").append(o);}status("Listed "+r.models.length+" direct model IDs. Confirm account eligibility before approving any model.");});
 bind("addModel",async()=>{const m=$("availableModels").value;if(!m)throw Error("Fetch the provider catalog first.");const ids=new Set($("models").value.split(",").map(x=>x.trim()).filter(Boolean));ids.add(m);$("models").value=Array.from(ids).join(", ");status("Model selected. Save to approve its use.");});
+bind("testProvider",async()=>{if(!confirm("Send one short synthetic test to the selected free provider? This uses one inference request, no private chat or files.")){status("Cancelled.");return;}const r=await api("test-provider",{name:$("provider").value});status("Connection test passed: "+r.model+" · "+r.answer);await refreshUsage();});
 bind("setup",async()=>{try{await api("setup",{name:$("provider").value==="custom"?$("customName").value.trim():$("provider").value.trim(),key:$("key").value,models:$("models").value,url:$("url").value.trim(),key_env:$("keyEnv").value.trim(),confirm_free:$("freeAccount").checked,auto:!$("autoLabel").hidden&&$("auto").checked,private:$("private").checked,remember:$("rememberKey").checked,access:$("access").value,account_id:$("cfAccount").value.trim()});await providers();status("Provider settings saved. Direct free accounts require confirmation; no paid fallback in Free mode.");}finally{$("key").value="";}});
 async function quota(action,data={}){const r=await api(action,data);$("quotaView").textContent=JSON.stringify(r,null,2);await refreshUsage();status("Quota reading displayed.");}
 bind("quota",()=>quota("quota"));bind("liveQuota",()=>quota("quota-refresh"));bind("manualQuota",()=>quota("quota-manual",{weekly:$("weekly").value,five_hour:$("fiveHour").value,days:$("days").value}));
@@ -420,7 +421,7 @@ bind("grant",async()=>{const calls=Number($("calls").value);if(!confirm("Authori
 async function sendMessage(retry=false){
  const id=current(), raw=$("task").value, files=retry?[]:attachments.slice();
  const images=files.filter(f=>f.image).map(f=>f.image);
- const task=retry?pendingTask:raw+files.filter(f=>!f.image).map(f=>"\n\n[Attached text file: "+f.name+"]\n"+f.text+"\n[End attachment]").join("");
+ const task=retry?pendingTask:(raw.trim()||(!images.length?"":"Describe the attached image."))+files.filter(f=>!f.image).map(f=>"\n\n[Attached text file: "+f.name+"]\n"+f.text+"\n[End attachment]").join("");
  if(!task.trim()||Array.from(task).length>80000){$("chatError").hidden=false;$("chatError").textContent="Enter up to 80,000 characters including text attachments. Nothing was sent or cut.";return;}
  $("chatError").hidden=true;
  let active=true;const start=Date.now();$("livePreview").hidden=false;$("livePreview").textContent="Selecting an eligible provider…";
