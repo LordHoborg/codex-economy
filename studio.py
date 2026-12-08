@@ -42,6 +42,7 @@ def main(argv=None):
         return desktop.launch()
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
+    sub.add_parser("desktop", help="Open the installed native desktop window")
     ui = sub.add_parser("ui", help="Open the private local browser interface")
     ui.add_argument("--no-browser", action="store_true")
     native = sub.add_parser("native", help="Resume a saved original session in its official CLI (uses native quota)")
@@ -93,7 +94,10 @@ def main(argv=None):
     apply.add_argument("--yes", action="store_true", help="Explicitly approve applying reviewed plan")
     args = p.parse_args(argv)
     try:
-        if args.command == "ui":
+        if args.command == "desktop":
+            import native_window
+            return native_window.main()
+        elif args.command == "ui":
             import desktop
             return desktop.launch(not args.no_browser)
         elif args.command == "native":
