@@ -12,6 +12,7 @@ import urllib.error
 
 import economy
 import smart
+import profiles
 
 LINKS = {
     "openrouter": ("https://openrouter.ai/keys", "https://openrouter.ai/collections/free-models"),
@@ -57,6 +58,8 @@ def load_saved_keys():
 def save_key(name, key, remember=False):
     if name not in KEY_NAMES or not valid_key(key):
         raise ValueError("Invalid official provider or API key.")
+    if profiles.update_key(name,key,remember):
+        return
     if remember:
         backend = vault()
         if backend is None:
@@ -70,6 +73,10 @@ def save_key(name, key, remember=False):
 def forget_key(name):
     if name not in KEY_NAMES:
         raise ValueError("Unknown provider.")
+    active=profiles.active_id(name)
+    if active!=profiles.DEFAULT:
+        profiles.remove(name,active)
+        return
     backend = vault()
     if backend:
         try:
@@ -85,7 +92,7 @@ def directory():
     for name, (link, docs) in LINKS.items():
         provider = configured.get(name)
         result.append({"name":name,"keys_url":link,"docs_url":docs,
-                       "credential_detected":bool(os.environ.get(KEY_NAMES.get(name,"__NO_KEY__"))),
+                       "credential_detected":bool(profiles.get_key(name,KEY_NAMES.get(name,""))),
                        "configured":provider is not None, "ready":bool(provider and provider.enabled()),
                        "access":provider.access if provider else "full"})
     return {"providers":result,"vault_available":vault() is not None}
@@ -96,7 +103,7 @@ def catalog():
         data = economy.request_json("/models")
         auth = "anonymous"
     except ValueError:
-        key = os.environ.get("OPENROUTER_API_KEY")
+        key = profiles.get_key("openrouter","OPENROUTER_API_KEY")
         if not key:
             raise ValueError("Catalog endpoint rejected anonymous access or is unavailable. No inference was attempted.") from None
         data = economy.request_json("/models", key=key)
@@ -120,14 +127,14 @@ def direct_catalog(name, account_id=""):
     if name not in ("groq","nvidia","cloudflare"):
         raise ValueError("Choose Groq, NVIDIA or Cloudflare.")
     url, env, billing = smart.PRESETS[name]
-    if not os.environ.get(env):
+    if not profiles.get_key(name,env):
         raise ValueError("Connect the provider key first.")
     if name == "cloudflare":
         account_id = account_id or os.environ.get("CLOUDFLARE_ACCOUNT_ID","")
         if not isinstance(account_id,str) or not re.fullmatch(r"[a-fA-F0-9]{32}",account_id):
             raise ValueError("Enter the Cloudflare account ID.")
         url += "/" + account_id + "/ai/v1"
-    p = smart.Provider(name,url,env,billing)
+    p = smart.Provider(name,url,env,billing,profile=profiles.active_id(name))
     reply = smart.transport(p,"/models")
     models=[]
     for item in reply.get("result" if name=="cloudflare" else "data",[]):
