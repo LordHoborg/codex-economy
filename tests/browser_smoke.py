@@ -144,3 +144,61 @@ class BrowserSmoke(unittest.TestCase):
                     server.shutdown()
                     server.server_close()
                     worker.join(timeout=5)
+
+    def test_chat_real_router_with_mock_upstream(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{"CODEX_ECONOMY_HOME":tmp,"GROQ_API_KEY":"fixture-groq","NVIDIA_API_KEY":"fixture-nvidia"}):
+            smart.configure("groq",["model-g"],str(dt.date.today()))
+            smart.configure("nvidia",["model-n"],str(dt.date.today()))
+            identifier=history.create_chat("Long prompt test")
+            task="پرامپت بلند فارسی "*1000+" آخرین عبارت"
+            calls=[]
+            def fixture(provider,endpoint,body=None):
+                if endpoint=="/models":
+                    return {"data":[{"id":"model-g" if provider.name=="groq" else "model-n","context_window":131072}]}
+                calls.append(provider.name)
+                self.assertIn(task,body["messages"][-1]["content"])
+                self.assertIn("attachment fixture",body["messages"][-1]["content"])
+                if provider.name=="groq":
+                    raise smart.Unavailable("Rate limit",300,True)
+                return {"choices":[{"message":{"content":"Browser response from fallback"},"finish_reason":"stop"}]}
+            with patch.object(smart,"transport",side_effect=fixture),patch.object(smart,"score",side_effect=lambda c,*a:10 if c.provider.name=="groq" else 0):
+                server=desktop.make_server()
+                worker=threading.Thread(target=server.serve_forever,daemon=True)
+                worker.start()
+                try:
+                    with sync_playwright() as pw:
+                        browser=pw.chromium.launch(headless=True)
+                        page=browser.new_page(permissions=["clipboard-read","clipboard-write"])
+                        errors=[]
+                        page.on("pageerror",lambda e:errors.append(str(e)))
+                        page.on("dialog",lambda d:d.accept())
+                        page.goto("http://"+server.host+"/#"+server.token)
+                        expect(page.locator("#status")).to_contain_text("Ready. Import")
+                        page.locator("#conversation").select_option(identifier)
+                        page.locator('[data-page="settings"]').click()
+                        page.locator("#stream").uncheck()
+                        page.locator('[data-page="chat"]').click()
+                        page.locator("#task").fill(task)
+                        self.assertEqual(page.locator("#task").input_value(),task)
+                        page.locator("#attachmentInput").set_input_files({"name":"note.txt","mimeType":"text/plain","buffer":b"attachment fixture"})
+                        expect(page.locator("#attachmentList")).to_contain_text("note.txt")
+                        page.locator("#send").click()
+                        expect(page.locator("#chatError")).to_contain_text("permission required")
+                        self.assertEqual(calls,[])
+                        page.locator("#chatPublic").check()
+                        page.locator("#retryMessage").click()
+                        expect(page.locator("#transcript")).to_contain_text("Browser response from fallback")
+                        self.assertEqual(calls,["groq","nvidia"])
+                        self.assertEqual(len(history.get_chat(identifier)["messages"]),2)
+                        page.locator(".message.assistant").get_by_role("button",name="Copy",exact=True).click()
+                        self.assertEqual(page.evaluate("navigator.clipboard.readText()"),"Browser response from fallback")
+                        page.locator(".message.user").get_by_role("button",name="Edit · branch").click()
+                        expect(page.locator("#status")).to_contain_text("Edited branch created")
+                        self.assertIn(task,page.locator("#task").input_value())
+                        self.assertEqual(len(history.get_chat(identifier)["messages"]),2)
+                        self.assertFalse(errors,errors)
+                        browser.close()
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    worker.join(timeout=5)
