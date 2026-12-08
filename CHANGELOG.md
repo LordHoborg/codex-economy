@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 — Long chat and verified settings
+
+- Enable Cloudflare SSE and prefer streaming for long chat; extend socket and routing budgets, distinguish safe transport failure categories, and avoid provider-wide blocking for model timeouts.
+- Consider explicitly approved documented Cloudflare model IDs even when missing from the first catalog page; retain paid-only exclusions.
+- Verify persisted provider settings and display confirmation, saved IDs and free verification expiry beside Save & connect.
+- Test long Persian prompt preservation, SSE timeout/fallback and readback after a fresh application instance. Live provider connectivity remains unverified.
+
 ## 0.12.0 — History visibility and provider recovery
 
 - Separate edited snapshots from original conversations, hide branches by default, shorten dropdown labels, and stop repeated edited suffixes without deleting user data.
