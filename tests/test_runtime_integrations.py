@@ -195,6 +195,23 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Possible secret"):
             history.native_context_preview(identifier)
 
+    def test_project_workflow_requires_confirmation_and_separate_codex_budget(self):
+        (self.workspace/"main.py").write_text("answer=1\n",encoding="utf-8")
+        app=desktop.Application()
+        data={"action":"project-workflow","id":self.identifier,"task":"Update answer","files":["main.py"],"mode":"free","codex_supervisor":True}
+        with self.assertRaisesRegex(ValueError,"Confirm"):
+            app.dispatch(data)
+        with self.assertRaisesRegex(ValueError,"two authorized"):
+            app.dispatch({**data,"confirm":True})
+        data.update({"confirm":True,"codex_supervisor":False})
+        with patch.object(desktop.workspace,"prepare_multistep",return_value={"version":1,"root":str(self.workspace),"files":{"main.py":{"content":"answer=1\n","exists":True}},"edits":{"main.py":"answer=2\n"},"workflow":{"steps":[]}}) as prepare:
+            result=app.dispatch(data)
+            self.assertTrue(result["plan"])
+            worker=prepare.call_args.args[5]
+            self.assertEqual(worker.mode,"free")
+            self.assertEqual(worker.premium_left,0)
+        self.assertEqual((self.workspace/"main.py").read_text(),"answer=1\n")
+
     def test_native_cannot_spend_without_quota(self):
         chat={"source":"Codex","native_id":self.native_id,"root":str(self.workspace)}
         with patch.object(native_runtime.economy,"quota_status",return_value={"allowed":False}),patch.object(native_runtime,"Runtime") as cls:

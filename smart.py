@@ -517,6 +517,7 @@ class Router:
         self.last_model = ""
         self.live_quota = False
         self.last_quota_refresh = 0.0
+        self.provider_filter = None
 
     def discover_one(self, provider):
         if provider.billing == "subscription" and self.live_quota and time.monotonic() - self.last_quota_refresh > 60:
@@ -536,6 +537,8 @@ class Router:
         result = []
         pending = []
         for p in providers():
+            if self.provider_filter is not None and p.name not in self.provider_filter:
+                continue
             if not p.enabled():
                 self.discovery_notes.append(p.name+": unavailable (key, free verification or discovery-only policy)")
                 continue

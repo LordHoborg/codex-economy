@@ -44,6 +44,8 @@ class Application:
         self.progress_lock = threading.Lock()
         self.native_stop = threading.Event()
         self.native_running = False
+        self.project_stop = threading.Event()
+        self.project_running = False
         self.tool_proposals = {}
         self.progress = {"state":"idle","model":"","text":""}
 
@@ -412,7 +414,7 @@ class Application:
             root = Path(c["root"]).resolve(strict=True)
             record = workspace.snapshot(root, [name])[name]
             return {"path":name,"text":record["content"]}
-        if action == "plan":
+        if action in ("plan","project-workflow"):
             c = history.get_chat(chat_id)
             if not c["root"]:
                 raise ValueError("Set the existing workspace path first.")
@@ -425,8 +427,7 @@ class Application:
                 raise ValueError("Select files explicitly.")
             context = history.context(chat_id, task, max_chars=9000)
             gate = verification.PythonGate(c["root"], tests) if tests else None
-            def run(router):
-                plan = workspace.prepare(c["root"], context, names, new, router, gate)
+            def store(plan, model):
                 plan["chat_id"] = chat_id
                 identifier = uuid.uuid4().hex
                 workspace.save_plan(plan, economy.state_dir() / "plans" / (identifier + ".json"))
@@ -434,9 +435,48 @@ class Application:
                 history.add_message(chat_id, "assistant", "Prepared local edit plan " + identifier
                                     + " for: " + ", ".join(plan["edits"])
                                     + (". Isolated tests passed." if gate else ". Review required."),
-                                    getattr(router, "last_model", ""))
-                return {"plan": identifier, "diff": workspace.preview(plan), "tested": bool(gate)}
-            return self.routed(data, run)
+                                    model)
+                return {"plan": identifier, "diff": workspace.preview(plan), "tested": bool(gate),
+                        "workflow":plan.get("workflow"),"premium":self.premium_left}
+            if action=="plan":
+                def run(router):
+                    return store(workspace.prepare(c["root"],context,names,new,router,gate),getattr(router,"last_model",""))
+                return self.routed(data,run)
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm the approved project scope and automatic multi-step workflow.")
+            use_codex=data.get("codex_supervisor") is True
+            if use_codex and (data.get("mode") not in ("smart","quality") or self.premium_left<2):
+                raise ValueError("Codex supervision requires Smart or Quality mode and two authorized premium invocations.")
+            worker=smart.Router("free",0,data.get("public") is True,attempts=3)
+            supervisor=worker
+            if use_codex:
+                if not economy.quota_status()["allowed"]:
+                    if data.get("live_quota") is True:
+                        codex_reader.refresh_quota()
+                    if not economy.quota_status()["allowed"]:
+                        raise ValueError("Refresh Codex quota; the reserve guard blocks supervision.")
+                # Confirm the existing native account without reading credentials or starting inference.
+                with native_runtime.Runtime() as runtime:
+                    account=runtime.call("account/read",{"refreshToken":False}).get("account")
+                    if not isinstance(account,dict) or account.get("type")!="chatgpt":
+                        raise ValueError("Existing ChatGPT login not confirmed.")
+                supervisor=smart.Router("quality",2,data.get("public") is True,attempts=1)
+                supervisor.provider_filter={"codex"}
+                supervisor.live_quota=data.get("live_quota") is True
+            self.project_stop.clear()
+            self.project_running=True
+            with self.progress_lock:
+                self.progress={"state":"Starting project workflow","model":"","text":""}
+            try:
+                plan=workspace.prepare_multistep(c["root"],context,names,new,supervisor,worker,gate,
+                                                 self.event,self.project_stop.is_set)
+                if self.project_stop.is_set():
+                    raise ValueError("Project workflow stopped. No project files were written.")
+                return store(plan,getattr(supervisor,"last_model",""))
+            finally:
+                if use_codex:
+                    self.premium_left-=2-supervisor.premium_left
+                self.project_running=False
         if action == "plans":
             return {"plans": workspace.list_plans(chat_id)}
         if action == "plan-read":
@@ -507,6 +547,11 @@ class Handler(BaseHTTPRequestHandler):
             if data.get("action") == "native-stop":
                 running=self.server.app.native_running
                 if running:self.server.app.native_stop.set()
+                self.json_reply(200,{"requested":running})
+                return
+            if data.get("action") == "project-stop":
+                running=self.server.app.project_running
+                if running:self.server.app.project_stop.set()
                 self.json_reply(200,{"requested":running})
                 return
             if data.get("action") == "progress":

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.0 — Bounded multi-step project workflow
+
+- Add an explicit project workflow with 1–3 sequential free/local implementation stages, combined model review, optional trusted isolated tests and one final reviewed edit plan.
+- Optional Codex-only supervisor uses at most two authorized CLI invocations for planning and review; no premium worker fallback.
+- Keep project writes behind existing explicit apply and stale-file guards. Stop between stages, reject unapproved paths and failed reviews, and report limits. No automatic resume or unrestricted agent execution.
+- Add RTK, ripgrep and Docker inventory, and explicit RTK version check; hook activation remains separate.
+- Add deterministic workflow and permission tests.
+
 ## 0.16.0 — Reviewed native context transfer
 
 - Chat keyboard shortcuts: Enter sends, Ctrl/Cmd+Enter inserts a newline, Shift+Enter retains standard multiline editing. Ignore IME composition and repeated send keydown; test multiline input and Enter submission.

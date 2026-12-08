@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.16.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.17.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,14 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.17 — bounded multi-step project planning
+
+In Project & changes, describe one concrete coding objective, select 1–5 approved files, then use **Run multi-step project plan**. The workflow plans up to three stages, implements each using eligible free/local models on staged source, and reviews the combined diff. Optionally select unchanged trusted Python tests for the existing restricted Docker gate. A successful review produces a saved edit plan; review and apply it once. Model approval is advisory, not proof of correctness. A rejected review, test failure, unavailable provider or cancellation stops without writing project files. Stop requests are observed between stages; the current model request may finish first. The ten-minute time budget is checked between stages, not a hard in-flight timeout. No auto-resume of interrupted workflows yet.
+
+By default the planner and reviewer also use free/local models. To explicitly use Codex as supervisor, configure its existing CLI adapter, select Smart or Quality in Chat, authorize at least two premium invocations in Settings, and check **Use Codex as supervisor**. The supervisor uses up to two Codex CLI invocations (plan and review); worker stages remain Free only. The existing account check, quota guard and data permission apply. No other paid provider is a substitute for the supervisor. Codex runs in the existing read-only isolated CLI adapter, not the original interactive native thread. This is a bounded selected-file workflow, not an unrestricted autonomous project agent, automatic remote deployment, or a guarantee of task completion. Ordinary chat remains single-response.
+
+Integrations now displays optional RTK, ripgrep and Docker detection. The RTK version check does not verify its Codex hook or actual quota savings; see [Codex integration](docs/codex-integration.md).
 
 ## Version 0.16 — reviewed native context transfer
 

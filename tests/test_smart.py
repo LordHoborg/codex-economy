@@ -30,6 +30,44 @@ class SmartTests(unittest.TestCase):
                 r.run("Write a function.")
             call.assert_not_called()
 
+    def test_multistep_project_stages_then_reviews_without_writing(self):
+        root=Path(self.temp.name)
+        (root/"a.py").write_text("a=1\n",encoding="utf-8")
+        (root/"b.py").write_text("b=1\n",encoding="utf-8")
+        class Model:
+            last_model="fixture"
+            def __init__(self,replies):
+                self.replies=iter(replies)
+                self.prompts=[]
+            def run(self,prompt,validate,**kwargs):
+                self.prompts.append(prompt)
+                return validate(json.dumps(next(self.replies)))
+        sup=Model([{"steps":[{"task":"change a","files":["a.py"]},{"task":"change b","files":["b.py"]}]},
+                   {"approved":True,"reason":"Both changes are present."}])
+        worker=Model([{"edits":[{"path":"a.py","content":"a=2\n"}]},
+                      {"edits":[{"path":"b.py","content":"b=2\n"}]}])
+        plan=workspace.prepare_multistep(root,"Change a and b",["a.py","b.py"],[],sup,worker)
+        self.assertEqual(len(sup.prompts),2)
+        self.assertEqual(len(worker.prompts),2)
+        self.assertIn("a=2",worker.prompts[1])
+        self.assertEqual(plan["edits"],{"a.py":"a=2\n","b.py":"b=2\n"})
+        self.assertEqual((root/"a.py").read_text(),"a=1\n")
+        self.assertEqual(len(plan["workflow"]["steps"]),2)
+        workspace.apply_plan(plan,root)
+        self.assertEqual((root/"b.py").read_text(),"b=2\n")
+
+    def test_multistep_rejects_outside_scope_and_stops_before_model(self):
+        root=Path(self.temp.name)
+        (root/"a.py").write_text("a=1\n",encoding="utf-8")
+        router=unittest.mock.Mock()
+        with self.assertRaisesRegex(ValueError,"stopped"):
+            workspace.prepare_multistep(root,"Change a",["a.py"],[],router,router,stopped=lambda:True)
+        router.run.assert_not_called()
+        router.run.side_effect=lambda prompt,validate,**kw:validate('{"steps":[{"task":"change","files":["other.py"]}]}')
+        with self.assertRaisesRegex(ValueError,"scope"):
+            workspace.prepare_multistep(root,"Change a",["a.py"],[],router,router)
+        self.assertEqual((root/"a.py").read_text(),"a=1\n")
+
     def test_smart_ordinary_starts_free(self):
         r = smart.Router("smart", 1, True)
         with patch.object(r, "candidates", return_value=[candidate("paid", "paid"), candidate("free")]), patch.object(smart, "complete", return_value="ok") as call:

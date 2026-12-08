@@ -135,6 +135,7 @@ def inventory(root=""):
                 pass
     return {"codex":bool(codex_executable()),"codex_home_present":codex.is_dir(),
             "claude":bool(shutil.which("claude")),"git":bool(shutil.which("git")),
+            "rtk":bool(shutil.which("rtk")),"rg":bool(shutil.which("rg")),"docker":bool(shutil.which("docker")),
             "github":bool(shutil.which("gh")),"vercel":bool(shutil.which("vercel")),
             "ssh":bool(shutil.which("ssh")),"ssh_agent_hint":bool(os.environ.get("SSH_AUTH_SOCK")),
             "ssh_aliases":ssh_aliases(home),"global_config":global_config,
@@ -156,6 +157,7 @@ def check(service,root=""):
     """Read-only identity checks using installed official CLI; suppress all raw output."""
     commands={"github":("gh","auth","status"),"vercel":("vercel","whoami"),
               "codex":("codex","login","status"),"claude":("claude","auth","status"),
+              "rtk":("rtk","--version"),
               "ssh-agent":("ssh-add","-l")}
     if service not in commands:
         raise ValueError("Unknown integration check.")
