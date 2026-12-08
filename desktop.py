@@ -11,6 +11,7 @@ from pathlib import Path
 import secrets
 import sys
 import threading
+import time
 import uuid
 import webbrowser
 
@@ -50,6 +51,10 @@ class Application:
         self.tool_proposals = {}
         self.progress = {"state":"idle","model":"","text":""}
         self.chat_queue=ChatQueue(self)
+        self.workflow_auto={}
+        self.workflow_results={}
+        self.auto_lock=threading.Lock()
+        self.closing=False
 
     def event(self, kind, value):
         with self.progress_lock:
@@ -82,6 +87,100 @@ class Application:
         finally:
             if mode != "free":
                 self.premium_left = router.premium_left
+
+    def _auto_cancel(self,chat):
+        with self.auto_lock:
+            job=self.workflow_auto.pop(chat,None)
+            if job and job.get("timer"):job["timer"].cancel()
+
+    def _provider_stamp(self):
+        # Provider policy and selected profile only, never credentials.
+        return tuple(sorted(repr(p) for p in smart.providers()))
+
+    def _quota_due(self,public):
+        health=smart.load_health()
+        now=time.time()
+        due=[]
+        for p in smart.providers():
+            if p.billing in ("paid","subscription") or not p.enabled() or (not public and not (p.private or p.billing=="local")):
+                continue
+            row=health.get("provider:"+p.name,{})
+            reason=str(row.get("reason","")).lower()
+            until=row.get("until",0)
+            if isinstance(until,(int,float)) and now<until<=now+86460 and ("429" in reason or "rate limit" in reason or "quota limit" in reason):
+                due.append(until)
+        return min(due)+2 if due else None
+
+    def _schedule_workflow(self,state,data,exc):
+        # Auto-resume is opt-in, free-only, process-local and limited to known quota cooldowns.
+        if self.closing or state["codex"] or data.get("auto_resume") is not True or state.get("phase")=="blocked":
+            return
+        reason=str(exc).lower()
+        if not any(s in reason for s in ("429","rate limit","quota limit","cooldown active")):
+            return
+        due=self._quota_due(state["public"])
+        if due is None:return
+        chat=state["chat_id"]
+        with self.auto_lock:
+            prior=self.workflow_auto.get(chat)
+            attempts=prior["attempts"] if prior else 0
+            started=prior["started"] if prior else time.time()
+            if attempts>=3 or due>started+86460:return
+            if prior and prior.get("timer"):prior["timer"].cancel()
+            job={"id":state["id"],"chat":chat,"due":due,"attempts":attempts,"started":started,
+                 "stamp":self._provider_stamp(),"public":state["public"],"timer":None}
+            self.workflow_auto[chat]=job
+            self._arm_workflow(job,max(1,due-time.time()))
+
+    def _arm_workflow(self,job,delay):
+        timer=threading.Timer(delay,self._run_auto_workflow,args=(job,))
+        timer.daemon=True
+        job["timer"]=timer
+        timer.start()
+
+    def _run_auto_workflow(self,job):
+        chat=job["chat"]
+        with self.auto_lock:
+            if self.closing or self.workflow_auto.get(chat) is not job:return
+            if time.time()>job["started"]+86460:
+                self.workflow_auto.pop(chat,None)
+                return
+        if not self.lock.acquire(blocking=False):
+            with self.auto_lock:
+                if self.workflow_auto.get(chat) is job:self._arm_workflow(job,5)
+            return
+        try:
+            if self.chat_queue.has_pending():
+                with self.auto_lock:
+                    if self.workflow_auto.get(chat) is job:self._arm_workflow(job,5)
+                return
+            with self.auto_lock:
+                if self.closing or self.workflow_auto.get(chat) is not job:return
+            state=workspace.load_workflow(chat)
+            if not state or state["id"]!=job["id"] or state["codex"] or self._provider_stamp()!=job["stamp"]:
+                self._auto_cancel(chat)
+                return
+            job["attempts"]+=1
+            try:
+                result=self.dispatch({"action":"project-resume","id":chat,"mode":"free","public":job["public"],
+                                      "confirm":True,"auto_resume":True,"_automatic":True})
+                self.workflow_results[chat]=result["plan"]
+                self._auto_cancel(chat)
+            except (ValueError,OSError):
+                # The dispatcher may have scheduled a fresh known cooldown.
+                with self.auto_lock:
+                    if self.workflow_auto.get(chat) is job:self.workflow_auto.pop(chat,None)
+        finally:
+            self.lock.release()
+
+    def close(self):
+        self.closing=True
+        self.chat_queue.close()
+        self.project_stop.set()
+        with self.auto_lock:
+            for job in self.workflow_auto.values():
+                if job.get("timer"):job["timer"].cancel()
+            self.workflow_auto.clear()
 
     def dispatch(self, data):
         action = data.get("action")
@@ -418,13 +517,22 @@ class Application:
             return {"path":name,"text":record["content"]}
         if action=="workflow-status":
             history.get_chat(chat_id)
-            return workspace.workflow_summary(workspace.load_workflow(chat_id))
+            result=workspace.workflow_summary(workspace.load_workflow(chat_id))
+            with self.auto_lock:
+                job=self.workflow_auto.get(chat_id)
+                result["auto_due"]=job["due"] if job else None
+            result["auto_plan"]=self.workflow_results.get(chat_id,"")
+            return result
         if action=="workflow-discard":
             if data.get("confirm") is not True:
                 raise ValueError("Confirm discarding the local staged checkpoint.")
+            self._auto_cancel(chat_id)
             workspace.discard_workflow(chat_id)
             return {"discarded":True}
         if action in ("plan","project-workflow","project-resume"):
+            if action!="plan" and data.get("_automatic") is not True:
+                self._auto_cancel(chat_id)
+                self.workflow_results.pop(chat_id,None)
             c = history.get_chat(chat_id)
             if not c["root"]:
                 raise ValueError("Set the existing workspace path first.")
@@ -508,7 +616,9 @@ class Application:
             except (ValueError,OSError) as exc:
                 checkpoint["error"]=str(exc)[:1600]
                 # Save only after the workspace function created validated fingerprints.
-                if "fingerprints" in checkpoint:workspace.save_workflow(checkpoint)
+                if "fingerprints" in checkpoint:
+                    workspace.save_workflow(checkpoint)
+                    self._schedule_workflow(checkpoint,data,exc)
                 raise
             finally:
                 if needed:
@@ -585,6 +695,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Invalid request.")
+            data.pop("_automatic",None)  # Internal scheduler marker cannot be supplied by a browser.
             if data.get("action") == "native-stop":
                 running=self.server.app.native_running
                 if running:self.server.app.native_stop.set()
@@ -609,7 +720,7 @@ class Handler(BaseHTTPRequestHandler):
             if action=="chat-resume":
                 self.json_reply(200,queue.resume(data.get("id")))
                 return
-            if action in ("get-page","plans","list","workflow-status"):
+            if action in ("get-page","plans","list","workflow-status","providers","provider-directory","connection-list"):
                 self.json_reply(200,self.server.app.dispatch(data))
                 return
             if queue.has_pending() and action not in ("progress","preferences","save-preferences","usage"):
@@ -641,8 +752,13 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             self.json_reply(500, {"error": "Unexpected local error. No details were logged."})
 
+class StudioServer(ThreadingHTTPServer):
+    def server_close(self):
+        if hasattr(self,"app"):self.app.close()
+        super().server_close()
+
 def make_server():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = StudioServer(("127.0.0.1", 0), Handler)
     server.host = "127.0.0.1:" + str(server.server_port)
     server.token = secrets.token_urlsafe(32)
     server.app = Application()

@@ -230,6 +230,11 @@ def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=Non
         event("context",label)
         if isinstance(router,smart.Router):
             router.health=smart.load_health()
+            if router.provider_filter=={"codex"} and router.live_quota:
+                import codex_reader
+                codex_reader.refresh_quota()
+                if not economy.quota_status()["allowed"]:
+                    raise ValueError("Fresh Codex quota is below the reserve; checkpoint preserved.")
         result=router.run(prompt,validate=validator,task_hint=task,output_tokens=tokens)
         state["inflight"]=""
         event("context",label+" · "+getattr(router,"last_model","unknown"))

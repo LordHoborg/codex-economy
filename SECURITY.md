@@ -25,7 +25,7 @@ Waiting chat payloads are held only in the running local process. They are not w
 
 ## Project checkpoints
 
-Resumable workflows retain task, staged source, approved path list and source/test fingerprints in the Studio-owned state directory. These files are local plaintext like the existing saved plans. Resume explicitly after reviewing the recorded task and scope; changed source or tests require a new workflow. No automatic retry of an interrupted premium request, no remote tool execution or automatic deployment, and no raw acceptance-test log upload. At most two repair rounds; apply still requires explicit review.
+Resumable workflows retain task, staged source, approved path list and source/test fingerprints in the Studio-owned state directory. These files are local plaintext like the existing saved plans. Resume explicitly after reviewing the recorded task and scope; changed source or tests require a new workflow. Opt-in free-only quota-cooldown auto-resume is bounded to the running process, checked against the selected provider policy and capped at three attempts. No automatic retry of an interrupted premium request, no remote tool execution or automatic deployment, and no raw acceptance-test log upload. At most two repair rounds; apply still requires explicit review.
 
 ## Code execution and review
 

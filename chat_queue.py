@@ -70,26 +70,24 @@ class ChatQueue:
 
     def _work(self):
         while True:
-            with self.lock:
-                choices=[j for j in self.jobs.values() if j["state"]=="waiting" and j["chat"] not in self.paused]
-                if self.closed or not choices:
-                    self.worker=None
-                    return
-                job=next((j for j in choices if j["retry"]),choices[0])
-                job["state"]="running"
-                self._changed(job["chat"])
-            try:
-                with self.app.lock:
-                    if self.closed:
+            with self.app.lock:
+                with self.lock:
+                    choices=[j for j in self.jobs.values() if j["state"]=="waiting" and j["chat"] not in self.paused]
+                    if self.closed or not choices:
+                        self.worker=None
                         return
+                    job=next((j for j in choices if j["retry"]),choices[0])
+                    job["state"]="running"
+                    self._changed(job["chat"])
+                try:
                     baseline=history.chat_page(job["chat"])["total"]
                     with self.lock:
                         job["baseline"]=baseline
                         self._changed(job["chat"])
                     result=self.app.dispatch(job["payload"])
-                outcome={"state":"done","model":result.get("model","")}
-            except Exception as exc:
-                outcome={"state":"failed","error":str(exc)[:1600] if isinstance(exc,ValueError) else "Request failed; inspect local history before retrying."}
+                    outcome={"state":"done","model":result.get("model","")}
+                except Exception as exc:
+                    outcome={"state":"failed","error":str(exc)[:1600] if isinstance(exc,ValueError) else "Request failed; inspect local history before retrying."}
             with self.lock:
                 job.update(outcome)
                 if job["state"]=="failed":
@@ -138,6 +136,15 @@ class ChatQueue:
             self._changed(chat)
             self._start()
             return {"resumed":True}
+
+    def close(self):
+        with self.lock:
+            self.closed=True
+            for j in self.jobs.values():
+                if j["state"]=="waiting":
+                    j["state"]="dismissed"
+                    j.pop("payload",None)
+                    self._changed(j["chat"])
 
     def has_pending(self):
         with self.lock:

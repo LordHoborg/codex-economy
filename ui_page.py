@@ -179,7 +179,7 @@ body[data-page=chat]:has(#composer[hidden]) #status.error{position:static;clip:a
 <div id="suggestions"></div><label>Local file preview (not sent to a model)</label><pre id="filePreview" hidden></pre><label>Selected relative paths (one per line)</label><textarea id="files" rows="3"></textarea>
 <label>New file paths (also include in selected paths)</label><textarea id="newFiles" rows="2"></textarea>
 <label>Optional trusted Python test paths (one per line; requires existing Docker image)</label><textarea id="tests" rows="2"></textarea>
-<button id="plan">Generate edit plan</button><label><input id="codexSupervisor" type="checkbox"> Use Codex as supervisor (requires Smart/Quality and 2 authorized calls)</label><button id="projectWorkflow">Run multi-step project plan</button><button id="resumeProjectWorkflow" hidden>Resume saved workflow</button><button id="discardProjectWorkflow" hidden>Discard saved workflow</button><p id="workflowCheckpoint" class="muted" hidden></p><p class="muted">Automatically plan up to eight steps over up to 20 selected files, implement with free/local models, run approved tests and review. Up to two repair rounds; local checkpoints preserve completed work. No project files are written until you approve the final diff.</p><pre id="projectWorkflowStatus" hidden role="status"></pre>
+<button id="plan">Generate edit plan</button><label><input id="codexSupervisor" type="checkbox"> Use Codex as supervisor (requires Smart/Quality and 2 authorized calls)</label><button id="projectWorkflow">Run multi-step project plan</button><label><input id="autoWorkflowResume" type="checkbox"> Resume free-only workflow after known quota cooldown (while Studio is open)</label><button id="resumeProjectWorkflow" hidden>Resume saved workflow</button><button id="discardProjectWorkflow" hidden>Discard saved workflow</button><p id="workflowCheckpoint" class="muted" hidden></p><p class="muted">Automatically plan up to eight steps over up to 20 selected files, implement with free/local models, run approved tests and review. Up to two repair rounds; local checkpoints preserve completed work. No project files are written until you approve the final diff.</p><pre id="projectWorkflowStatus" hidden role="status"></pre>
 <label>Saved edit plans for this conversation</label><select id="savedPlans"></select><button id="reopenPlan">Reopen selected plan</button><pre id="diff" hidden></pre><button id="apply" hidden>Apply reviewed changes</button></details>
 </div></div>
 <div class="page" data-pane="imports" hidden><div class="page-inner"><h2>Import history</h2><p class="page-intro">Start with local Codex or Claude Code files. An official CLI is optional for local import. Nothing in the original history is overwritten.</p><div class="panel"><h3>Repair previously imported Codex chats</h3><p class="muted">Restore native titles and remove internal context messages from existing local copies. Your Studio continuation and project notes stay intact.</p><button id="repairHistory">Repair imported history</button></div><details open class="panel"><summary>Import existing conversations</summary>
@@ -368,7 +368,7 @@ function showMessage(m,source,index){
  const content=element("div");content.className="bodytext";renderMarkdown(content,m.text);div.append(meta,content);
  const tools=document.createElement("div");tools.className="messageTools";
  const copy=element("button","Copy");copy.className="ghost";copy.onclick=()=>copyText(copy,m.text);tools.append(copy);
- if(m.role==="user"&&Number.isInteger(index)){const edit=document.createElement("button");edit.className="ghost";edit.textContent="Edit · branch";edit.onclick=async()=>{if(busy||queueWorking||queueSubmitting||!confirm("Create an edited branch? The original conversation remains unchanged."))return;try{const r=await api("fork-message",{id:current(),index});await refresh(r.id);await load(r.id);$("task").value=m.text;updateLength();navigate("chat");$("task").focus();status("Edited branch created. Review and send your revised message.");}catch(e){status(e.message);}};tools.append(edit);}
+ if(m.role==="user"&&Number.isInteger(index)){const edit=document.createElement("button");edit.className="ghost";edit.textContent="Edit · branch";edit.disabled=queueWorking||queueSubmitting;edit.onclick=async()=>{if(busy||queueWorking||queueSubmitting||!confirm("Create an edited branch? The original conversation remains unchanged."))return;try{const r=await api("fork-message",{id:current(),index});await refresh(r.id);await load(r.id);$("task").value=m.text;updateLength();navigate("chat");$("task").focus();status("Edited branch created. Review and send your revised message.");}catch(e){status(e.message);}};tools.append(edit);}
  div.append(tools);$("transcript").append(div);
 }
 let historyBefore=null,historyTotal=0,historyShown=0,loadGeneration=0;
@@ -627,12 +627,12 @@ async function quota(action,data={}){const r=await api(action,data);$("quotaView
 bind("quota",()=>quota("quota"));bind("liveQuota",()=>quota("quota-refresh"));bind("manualQuota",()=>quota("quota-manual",{weekly:$("weekly").value,five_hour:$("fiveHour").value,days:$("days").value}));
 bind("grant",async()=>{const calls=Number($("calls").value);if(!confirm("Authorize "+calls+" premium invocations for this Studio process? API costs and subscription quotas may apply.")){status("Cancelled.");return;}const r=await api("grant",{calls,confirm:true});setBudget(r.premium);status("Premium allowance updated.");});
 function requestId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
-function queueControls(state){
+function queueControls(state,changed=true){
  queueWorking=state.working;
  $("conversation").disabled=queueWorking||queueSubmitting;
  $("chatQueue").hidden=!state.jobs.length&&!state.paused;
  $("queueHeading").textContent=state.paused?"Queue paused · resolve the failed request":state.jobs.filter(j=>j.state==="waiting").length+" waiting · messages run in order";
- const list=$("queueItems");list.replaceChildren();
+ const list=$("queueItems");if(changed){list.replaceChildren();
  for(const job of state.jobs){
   const row=element("div");row.className="queueItem";
   const label=element("span",job.state==="running"?"Sending":job.state==="failed"?"Failed":"Queued");label.className="muted";
@@ -644,14 +644,14 @@ function queueControls(state){
    remove.onclick=async()=>{try{await api("chat-cancel",{id:current(),request_id:job.id});await pollQueue();}catch(e){status(e.message);}};row.append(remove);
   }
   list.append(row);
- }
+ }}
  $("resumeQueue").hidden=!state.paused||state.jobs.some(j=>j.state==="failed");
  $("send").textContent=state.working||state.paused?"Queue ↑":"Send ↑";
  $("retryMessage").hidden=!pendingTask||state.working;
  $("livePreview").hidden=state.active_chat!==selected;
 }
 async function pollQueue(){
- if(queuePollBusy||!selected||busy)return;
+ if(queuePollBusy||!selected||busy||loadingChat)return;
  queuePollBusy=true;
  const id=selected;
  try{
@@ -661,7 +661,7 @@ async function pollQueue(){
   const completed=state.last&&state.last.id!==queueLast;
   if(queueChat!==id){queueLast="";queueRevision=-1;}
   queueChat=id;queueRevision=state.revision;
-  queueControls(state);
+  queueControls(state,changed);
   if(changed){
    // Reload only transcript data; never reset the next unsent draft or attachments.
    const c=await api("get-page",{id});
@@ -677,7 +677,7 @@ async function pollQueue(){
   if(completed&&selected===id){
    queueLast=state.last.id;
    if(state.last.state==="failed"){$("chatError").hidden=false;$("chatError").textContent=state.last.error;status("Request failed: "+state.last.error);}
-   else{status("Answered by "+state.last.model);}
+   else{$("chatError").hidden=true;status("Answered by "+state.last.model);}
   }
   if(state.active_chat===id){
    const p=await api("progress");
@@ -695,7 +695,7 @@ async function sendMessage(retry=false){
  const task=retry?pendingTask:(raw.trim()||(!images.length?"":"Describe the attached image."))+files.filter(f=>!f.image).map(f=>"\n\n[Attached text file: "+f.name+"]\n"+f.text+"\n[End attachment]").join("");
  if(!task.trim()||Array.from(task).length>80000){$("chatError").hidden=false;$("chatError").textContent="Enter up to 80,000 characters including text attachments. Nothing was sent or cut.";return;}
  const payload={...route(),task,images,retry,stream:$("stream").checked,request_id:requestId()};
- queueSubmitting=true;$("chatError").hidden=true;
+ queueSubmitting=true;$("send").disabled=true;$("chatError").hidden=true;
  // Clear synchronously; preserve the exact payload until local acknowledgement.
  if(!retry){$("task").value="";attachments=[];renderAttachments();updateLength();$("task").focus();}
  try{
@@ -712,7 +712,7 @@ async function sendMessage(retry=false){
   }
   $("chatError").hidden=false;$("chatError").textContent+=($("chatError").textContent?"\n":"")+e.message;
   status("Queue submission not confirmed: "+e.message);
- }finally{queueSubmitting=false;$("conversation").disabled=queueWorking;}
+ }finally{queueSubmitting=false;$("send").disabled=false;$("conversation").disabled=queueWorking;}
 }
 $("resumeQueue").onclick=async()=>{try{await api("chat-resume",{id:current()});await pollQueue();}catch(e){status(e.message);}};
 setInterval(()=>{if(uiReady&&selected&&!busy)pollQueue();},500);
@@ -754,7 +754,8 @@ async function refreshWorkflowCheckpoint(id){
  $("resumeProjectWorkflow").hidden=!w.exists||w.phase==="blocked";
  $("discardProjectWorkflow").hidden=!w.exists;
  $("workflowCheckpoint").hidden=!w.exists;
- $("workflowCheckpoint").textContent=w.exists?"Saved checkpoint · "+w.done+"/"+w.total+" steps · "+w.phase+(w.inflight?" · last request may have been interrupted: "+w.inflight:"")+(w.error?" · "+w.error:""):"";
+ $("workflowCheckpoint").textContent=w.exists?"Saved checkpoint · "+w.done+"/"+w.total+" steps · "+w.phase+(w.inflight?" · last request may have been interrupted: "+w.inflight:"")+(w.error?" · "+w.error:"")+(w.auto_due?" · auto-resume after "+new Date(w.auto_due*1000).toLocaleString():""):"";
+ if(w.auto_plan&&!w.exists){$("workflowCheckpoint").hidden=false;$("workflowCheckpoint").textContent="Automatic workflow completed. Reopen its saved plan for review.";const list=await api("plans",{id});if(selected!==id)return;const sel=$("savedPlans");if(!Array.from(sel.options).some(o=>o.value===w.auto_plan)){for(const p of list.plans){if(!Array.from(sel.options).some(o=>o.value===p.id)){const o=document.createElement("option");o.value=p.id;o.textContent=(p.applied?"Applied":"Pending")+" · "+p.files.join(", ");sel.append(o);}}sel.value=w.auto_plan;}}
 }
 async function runProjectWorkflow(resume=false){
  const id=current(),useCodex=$("codexSupervisor").checked,files=lines("files");
@@ -764,10 +765,12 @@ async function runProjectWorkflow(resume=false){
  plan="";$("apply").hidden=true;$("diff").hidden=true;
  const view=$("projectWorkflowStatus");view.hidden=false;view.textContent="Starting workflow…";$("projectStop").hidden=false;
  let running=true;const poll=async()=>{if(!running)return;try{const p=await api("progress");if(running)view.textContent=p.state+(p.model?" · "+p.model:"");}catch(e){}if(running)setTimeout(poll,700);};poll();
- try{const r=await api(resume?"project-resume":"project-workflow",{...route(),task:$("projectTask").value,files,new:lines("newFiles"),tests:lines("tests"),codex_supervisor:useCodex,confirm:true});running=false;plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const w=r.workflow;view.textContent="Planner: "+w.planner+"\n"+w.steps.map((s,i)=>(i+1)+". "+s.step+" · "+s.model).join("\n")+"\nReview: "+w.reviewer+" · "+w.review+(r.tested?"\nIsolated tests passed.":"\nNo acceptance tests were run.");status("Combined plan ready. Review before applying.");}
+ try{const r=await api(resume?"project-resume":"project-workflow",{...route(),task:$("projectTask").value,files,new:lines("newFiles"),tests:lines("tests"),codex_supervisor:useCodex,auto_resume:$("autoWorkflowResume").checked,confirm:true});running=false;plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const w=r.workflow;view.textContent="Planner: "+w.planner+"\n"+w.steps.map((s,i)=>(i+1)+". "+s.step+" · "+s.model).join("\n")+"\nReview: "+w.reviewer+" · "+w.review+(r.tested?"\nIsolated tests passed.":"\nNo acceptance tests were run.");status("Combined plan ready. Review before applying.");}
  catch(e){running=false;view.textContent=e.message;throw e;}
  finally{running=false;$("projectStop").hidden=true;try{const info=await api("list");setBudget(info.premium);await refreshUsage();await refreshWorkflowCheckpoint(id);}catch(e){}}
 }
+let workflowPollBusy=false;
+setInterval(async()=>{if(workflowPollBusy||!uiReady||!selected||busy||page!=="projects")return;workflowPollBusy=true;try{await refreshWorkflowCheckpoint(selected);}catch(e){}finally{workflowPollBusy=false;}},2500);
 bind("projectWorkflow",()=>runProjectWorkflow(false));
 bind("resumeProjectWorkflow",()=>runProjectWorkflow(true));
 bind("discardProjectWorkflow",async()=>{if(!confirm("Discard the saved staged changes? No project source will be changed."))return;const id=current();await api("workflow-discard",{id,confirm:true});await refreshWorkflowCheckpoint(id);status("Checkpoint discarded.");});
