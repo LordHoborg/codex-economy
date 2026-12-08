@@ -192,3 +192,27 @@ def load_plan(path):
     if path.stat().st_size > 300000:
         raise ValueError("Plan is too large.")
     return json.loads(path.read_text(encoding="utf-8"))
+
+def open_saved_plan(identifier, chat_id):
+    if not isinstance(identifier, str) or not re.fullmatch(r"[a-f0-9]{32}", identifier):
+        raise ValueError("Invalid saved plan ID.")
+    plan = load_plan(economy.state_dir() / "plans" / (identifier + ".json"))
+    if not isinstance(plan, dict) or plan.get("chat_id") != chat_id:
+        raise ValueError("Plan belongs to a different conversation.")
+    return plan
+
+def list_plans(chat_id):
+    root = economy.state_dir() / "plans"
+    if not root.is_dir():
+        return []
+    found = []
+    for path in sorted(root.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:500]:
+        try:
+            plan = open_saved_plan(path.stem, chat_id)
+            found.append({"id": path.stem, "files": list(plan["edits"]),
+                          "applied": bool(plan.get("applied")), "root": plan["root"]})
+        except (ValueError, KeyError, TypeError, OSError):
+            continue
+        if len(found) >= 50:
+            break
+    return found
