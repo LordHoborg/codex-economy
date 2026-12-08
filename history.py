@@ -727,6 +727,7 @@ def queue_codex_handoff(identifier, message):
 def repair_codex_history():
     """Repair existing imports in place, keeping Studio turns, notes, IDs and plans."""
     titles=codex_titles()
+    catalog,_,_=native_catalog()
     with connect() as db:
         rows=[dict(r) for r in db.execute("SELECT id,native_id,account,locator,title,imported FROM chats WHERE source='Codex' LIMIT 3000")]
     repaired, unavailable, filtered = 0,0,0
@@ -736,7 +737,12 @@ def repair_codex_history():
         if locator and locator!="official:codex":
             try:
                 candidate=parse_codex(Path(locator))
-                if candidate["native_id"]==row["native_id"]:
+                entry=catalog.get(row["native_id"],{})
+                mapped=catalog_path(entry.get("path"),codex_home(),[codex_home()/"sessions",codex_home()/"archived_sessions"])
+                if candidate["native_id"]==row["native_id"] or (mapped is not None and mapped==Path(locator).resolve()):
+                    candidate["native_id"]=row["native_id"]
+                    if entry.get("title"):
+                        candidate["title"]=entry["title"]
                     record=candidate
             except (ValueError,OSError,TypeError):
                 pass
@@ -756,4 +762,4 @@ def repair_codex_history():
         with connect() as db:
             db.execute("UPDATE chats SET title=?,imported=? WHERE id=?",(title,json.dumps(clean,ensure_ascii=False),row["id"]))
         unavailable+=1
-    return {"repaired":repaired,"cached_only":unavailable,"filtered":filtered}
+    return {"repaired":repaired,"cached_only":unavailable,"filtered":filtered,"visible":len(list_chats())}
