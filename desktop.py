@@ -268,17 +268,18 @@ class Application:
             if provider.billing in ("paid","subscription"):
                 raise ValueError("This test is limited to free/local models; no paid or subscription calls.")
             router=smart.Router("free",0,True,attempts=1)
+            router.health=smart.clear_recoverable_health(provider.name)
             if router.health.get("provider:"+provider.name,{}).get("until",0)>__import__("time").time():
-                raise ValueError("Provider cooldown is active. Wait for the reported reset.")
+                raise ValueError("Provider cooldown is active: "+smart.cooldown_note(router.health,"provider:"+provider.name))
             candidates=smart.discover(provider)
             candidates=[c for c in candidates if smart.eligible(c,router.health,True,"free",0,64)]
             if not candidates:
-                raise ValueError("The provider returned no eligible free text models.")
+                raise ValueError("No eligible free text models. Check explicit model IDs, catalog availability and individual cooldowns. Cloudflare paid-only models are blocked.")
             chosen=max(candidates,key=lambda c:smart.score(c,router.health))
             try:
                 reply=smart.complete(chosen,"Reply with the single word OK.",128)
             except smart.Unavailable as exc:
-                smart.record(router.health,chosen,False,0,exc.cooldown,exc.provider_wide)
+                smart.record(router.health,chosen,False,0,exc.cooldown,exc.provider_wide,reason=str(exc))
                 raise ValueError("Test "+chosen.id+": "+str(exc)) from None
             smart.record(router.health,chosen,True,0)
             return {"model":chosen.id,"answer":reply[:250]}
