@@ -124,8 +124,8 @@ class ChatQueue:
                     outcome={"state":"failed","review_required":job["payload"].get("agent_access","none")!="none","error":str(exc)[:1600] if isinstance(exc,ValueError) else "Request failed; inspect local history before retrying."}
             with self.lock:
                 job.update(outcome)
-                job.pop("stop_event",None)
-                if job["state"]=="stopped":
+                stop_event=job.pop("stop_event",None)
+                if job["state"]=="stopped" or (job["state"]=="done" and stop_event and stop_event.is_set()):
                     if any(j["chat"]==job["chat"] and j["state"]=="waiting" for j in self.jobs.values()):self.paused.add(job["chat"])
                     else:self.paused.discard(job["chat"])
                 if job["state"]=="failed":
@@ -178,6 +178,8 @@ class ChatQueue:
 
     def resume(self,chat):
         with self.lock:
+            if any(j["chat"]==chat and j["state"]=="running" for j in self.jobs.values()):
+                raise ValueError("Wait for the active response to stop before resuming the queue.")
             if any(j["chat"]==chat and j["state"]=="failed" for j in self.jobs.values()):
                 raise ValueError("Retry or dismiss the failed message before resuming the queue.")
             self.paused.discard(chat)

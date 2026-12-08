@@ -728,7 +728,7 @@ function queueControls(state,changed=true){
   }
   list.append(row);
  }}
- $("resumeQueue").hidden=!state.paused||state.jobs.some(j=>j.state==="failed");
+ $("resumeQueue").hidden=!state.paused||state.jobs.some(j=>j.state==="failed"||j.state==="running");
  $("send").textContent=state.working||state.jobs.some(j=>j.state==="waiting")?"Queue ↑":"Send ↑";
  $("retryMessage").hidden=(!!linkedScope&&agentAccess!=="none")||!pendingTask||state.working;
  $("livePreview").hidden=state.active_chat!==selected;
