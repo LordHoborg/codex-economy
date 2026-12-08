@@ -366,15 +366,17 @@ function coverage(c){
  $("historyCoverage").textContent=historyShown+" / "+historyTotal+" locally retained messages · "+c.native_count+" native · "+c.studio_count+" Studio"+(c.partial?" · Partial source history":"");
  $("olderMessages").hidden=historyBefore===null;
 }
-let syncPromise=null, lastSync=0;
+let syncPromise=null, lastSync=0, loadingChat=0, uiReady=false;
 function syncOnReturn(){
- if(syncPromise||busy||page!=="chat"||!selected||document.hidden||Date.now()-lastSync<1500)return;
+ if(!uiReady||loadingChat||syncPromise||busy||page!=="chat"||!selected||document.hidden||Date.now()-lastSync<1500)return;
  const id=selected,c=chats.find(x=>x.id===id);if(!c||!["Codex","Claude Code"].includes(c.source))return;
  lastSync=Date.now();const gen=loadGeneration;
  syncPromise=(async()=>{try{const r=await api("sync-native-local",{id});if(selected!==id||gen!==loadGeneration||page!=="chat")return;if(r.changed){await load(id,false);$("syncState").textContent=r.source;}else $("syncState").textContent=r.source;}catch(e){if(selected===id&&page==="chat")$("syncState").textContent="Automatic local sync unavailable; cached history kept.";}finally{syncPromise=null;}})();
 }
 window.addEventListener("focus",syncOnReturn);document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncOnReturn();});
 async function load(id,reset=true){
+ loadingChat++;
+ try{
  const gen=++loadGeneration;
  const c=await api("get-page",{id});
  if(gen!==loadGeneration)return;
@@ -391,6 +393,7 @@ selected=id;fillConversationSelect(id);$("welcome").hidden=true;$("transcript").
   $("historyCoverage").textContent+=" · checking original…";
   try{const r=await api("refresh-native",{id,official:true});if(gen===loadGeneration&&selected===id){await load(id,false);$("historyCoverage").textContent+=" · "+r.source;}}catch(e){if(gen===loadGeneration&&selected===id)$("historyCoverage").textContent+=" · refresh unavailable (cached)";}
  }
+ }finally{loadingChat--;}
 }
 $("chatPrivacySettings").onclick=()=>{$("chatInfo").open=false;navigate("providers");};
 function current(){if(!selected)throw Error("Create or select a conversation on the left first.");return selected;}
@@ -662,5 +665,5 @@ bind("plan",async()=>{const id=current();plan="";$("apply").hidden=true;$("diff"
  const r=await api("plan",{...route(),task:$("projectTask").value,files:lines("files"),new:lines("newFiles"),tests:lines("tests")});plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const info=await api("list");setBudget(info.premium);await refreshUsage();status(r.tested?"Isolated tests passed. Review diff.":"Plan saved. Review diff before applying.");});
 bind("reopenPlan",async()=>{const id=current();if(!$("savedPlans").value)throw Error("No saved plan selected.");const r=await api("plan-read",{id,plan:$("savedPlans").value});plan=$("savedPlans").value;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=r.applied;status(r.applied?"Plan already applied.":"Review this saved plan before applying.");});
 bind("apply",async()=>{if(!plan||!confirm("Apply these reviewed changes to the existing workspace?")){status("Cancelled.");return;}const id=current();const r=await api("apply",{id,plan,confirm:true});plan="";$("apply").hidden=true;await load(id,false);status("Applied: "+r.files.join(", ")+". Review git diff and run trusted tests.");});
-(async()=>{if(!token){status("Open the private session URL printed by the launcher.");return;}try{const prefs=await api("preferences");applyPreferences(prefs);await refresh(prefs.last_chat);await providers();hydrateProvider($("provider").value);await refreshUsage();status("Ready. Import or create a conversation.");}catch(e){status(e.message);}finally{$("conversation").disabled=false;syncOnReturn();}})();
+(async()=>{if(!token){status("Open the private session URL printed by the launcher.");return;}try{const prefs=await api("preferences");applyPreferences(prefs);await refresh(prefs.last_chat);await providers();hydrateProvider($("provider").value);await refreshUsage();status("Ready. Import or create a conversation.");}catch(e){status(e.message);}finally{$("conversation").disabled=false;uiReady=true;syncOnReturn();}})();
 </script></body></html>'''
