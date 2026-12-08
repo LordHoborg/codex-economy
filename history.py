@@ -1,6 +1,7 @@
 """Read-only native transcript import and durable local continuation."""
 from contextlib import contextmanager
 import datetime as dt
+from collections import deque, Counter
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import uuid
 import economy
 
 MAX_FILE = 24 * 1024 * 1024
+MAX_CODEX_FILE = 256 * 1024 * 1024
 MAX_LINE = 2 * 1024 * 1024
 MAX_TEXT = 24000
 MAX_MESSAGES = 1200
@@ -137,17 +139,23 @@ def append_text(messages, role, text):
     if role in ("user", "assistant") and isinstance(text, str) and text.strip():
         messages.append({"role": role, "text": clip(text)})
 
-def read_jsonl(path):
-    if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_FILE:
-        raise ValueError("Transcript is not a regular file or is too large.")
+def read_jsonl(path, max_file=MAX_FILE, stats=None):
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Transcript is not a regular file.")
+    if path.stat().st_size > max_file:
+        raise ValueError("Transcript exceeds file size limit.")
     with path.open("rb") as f:
         while True:
             raw = f.readline(MAX_LINE + 1)
             if not raw:
                 break
             if len(raw) > MAX_LINE:
-                # Reject rather than parse fragments as independent messages.
-                raise ValueError("Transcript contains an oversized record.")
+                if stats is None:
+                    raise ValueError("Transcript contains an oversized record.")
+                stats["omitted"]+=1
+                while raw and not raw.endswith(b"\n"):
+                    raw=f.readline(MAX_LINE+1)
+                continue
             try:
                 value = json.loads(raw)
             except (ValueError, UnicodeError):
@@ -168,8 +176,10 @@ def cap_messages(messages):
     return list(reversed(selected)), partial
 
 def parse_codex(path):
-    meta, events, responses = {}, [], []
-    for row in read_jsonl(path):
+    meta, events, responses = {}, deque(maxlen=MAX_MESSAGES+1), deque(maxlen=MAX_MESSAGES+1)
+    stats={"omitted":0}
+    first_user=""
+    for row in read_jsonl(path,MAX_CODEX_FILE,stats):
         p = row.get("payload")
         if not isinstance(p, dict):
             continue
@@ -181,6 +191,8 @@ def parse_codex(path):
                 append_text(events, "user" if kind == "user_message" else "assistant", p.get("message"))
         elif row.get("type") == "response_item" and p.get("type") == "message":
             append_text(responses, p.get("role"), text_content(p.get("content")))
+        if not first_user:
+            first_user=next((m["text"] for m in list(events)+list(responses) if m["role"]=="user"),"")
     if not meta.get("id"):
         raise ValueError("No supported Codex session metadata.")
     source=meta.get("source")
@@ -200,7 +212,8 @@ def parse_codex(path):
             messages=responses
         elif covers and not any(m["role"]=="assistant" for m in events) and any(m["role"]=="assistant" for m in responses):
             messages=responses
-    record = make_record("Codex", str(meta["id"]), meta.get("cwd", ""), messages, meta.get("title", ""))
+    record = make_record("Codex", str(meta["id"]), meta.get("cwd", ""), list(messages), clean_title(meta.get("title", "")) or first_user[:100])
+    record["partial"] = record["partial"] or stats["omitted"]>0 or len(events)>MAX_MESSAGES or len(responses)>MAX_MESSAGES
     record["locator"] = str(path.resolve())
     record["native_updated"] = dt.datetime.fromtimestamp(path.stat().st_mtime,dt.timezone.utc).isoformat()
     return record
@@ -239,7 +252,7 @@ def make_record(source, native, root, messages, title=""):
             "title": clean_title(title) or clean_title(first)[:100] or "Untitled conversation",
             "messages": messages, "partial": partial}
 
-def walk_files(root, limit=100):
+def walk_files(root, limit=100, stats=None):
     root = Path(root).expanduser()
     if not root.is_dir() or root.is_symlink():
         return []
@@ -258,7 +271,9 @@ def walk_files(root, limit=100):
                     pass
         if scanned > MAX_SCAN:
             break
-    return [p for _, p in sorted(found, key=lambda x: x[0], reverse=True)[:limit]]
+    if stats is not None:
+        stats["truncated"]=stats.get("truncated",False) or scanned>MAX_SCAN
+    return [p for _, p in sorted(found, key=lambda x: (x[0],str(x[1])), reverse=True)[:limit]]
 
 def store_import(record, account="Local"):
     account = clip(account.strip(), 80) or "Local"
@@ -276,9 +291,9 @@ def store_import(record, account="Local"):
                     encoded, record.get("native_updated") or stamp(), int(record.get("partial", False)), record.get("locator", "")))
     return identifier
 
-def scan_native(source, account="Local", limit=60, directory=None):
-    if not 1 <= limit <= 100:
-        raise ValueError("Scan limit must be 1–100 per source.")
+def scan_native(source, account="Local", limit=60, directory=None, offset=0):
+    if not 1 <= limit <= 100 or type(offset) is not int or not 0<=offset<=MAX_SCAN*2:
+        raise ValueError("Invalid history scan page.")
     if source == "Codex":
         home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).expanduser()
         roots = [Path(directory)] if directory else [home / "sessions", home / "archived_sessions"]
@@ -290,18 +305,33 @@ def scan_native(source, account="Local", limit=60, directory=None):
     else:
         raise ValueError("Unsupported native history source.")
     paths = []
+    stats={}
     for root in roots:
-        paths.extend(walk_files(root, limit))
-    paths = sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
-    imported, skipped = 0, 0
+        paths.extend(walk_files(root, MAX_SCAN,stats))
+    def sort_key(p):
+        try:
+            return p.stat().st_mtime,str(p)
+        except OSError:
+            return 0,str(p)
+    paths=sorted(set(paths),key=sort_key,reverse=True)
+    total=len(paths)
+    paths=paths[offset:offset+limit]
+    imported, skipped, partial = 0, 0, 0
+    reasons=Counter()
     titles=codex_titles() if source=="Codex" else {}
     for p in paths:
         try:
-            store_import(title_for_record(parser(p),titles), account)
+            record=title_for_record(parser(p),titles)
+            store_import(record, account)
             imported += 1
-        except (ValueError, OSError, TypeError, KeyError):
+            partial += int(record.get("partial",False))
+        except (ValueError, OSError, TypeError, KeyError) as exc:
             skipped += 1
-    return {"imported": imported, "skipped": skipped, "selected": len(paths), "limit": limit}
+            msg=str(exc).lower()
+            reason="size limit" if "size limit" in msg or "too large" in msg or "oversized" in msg else "internal agent" if "internal agent" in msg else "no visible user message" if "user conversation" in msg or "visible text" in msg else "unsupported metadata" if "metadata" in msg else "unreadable or unsupported"
+            reasons[reason]+=1
+    next_offset=offset+len(paths) if offset+len(paths)<total else None
+    return {"imported": imported, "skipped": skipped, "partial":partial,"reasons":dict(reasons), "selected": len(paths), "limit": limit,"total":total,"offset":offset,"next_offset":next_offset,"scan_capped":stats.get("truncated",False),"indexed":len(titles)}
 
 def parse_export(path, source="Other"):
     path = Path(path).expanduser()
