@@ -48,6 +48,30 @@ class EconomyTests(unittest.TestCase):
         self.assertEqual(economy.route("simple", "private", blocked), "defer")
         self.assertEqual(economy.route("complex", "private", {"allowed": True}), "codex-review")
 
+    def test_task_routes_free_without_codex(self):
+        with patch.object(economy, "ask", return_value="answer") as ask, patch.object(
+            economy, "codex_launch"
+        ) as codex, patch.object(economy, "quota_status", return_value={"allowed": False}):
+            self.assertEqual(economy.run_task("public task", "simple", True, "openrouter/free"), 0)
+            ask.assert_called_once()
+            codex.assert_not_called()
+
+    def test_private_task_never_falls_back_to_free(self):
+        with patch.object(economy, "ask") as ask, patch.object(
+            economy, "codex_launch"
+        ) as codex, patch.object(economy, "quota_status", return_value={"allowed": False}):
+            with self.assertRaises(ValueError):
+                economy.run_task("private task", "complex", False, "openrouter/free")
+            ask.assert_not_called()
+            codex.assert_not_called()
+
+    def test_private_task_uses_read_only_codex(self):
+        with patch.object(economy, "codex_launch", return_value=0) as codex, patch.object(
+            economy, "quota_status", return_value={"allowed": True}
+        ):
+            self.assertEqual(economy.run_task("private task", "complex", False, "openrouter/free"), 0)
+            codex.assert_called_once_with(["exec", "--sandbox", "read-only", "-"], "private task")
+
     def test_free_models(self):
         with patch.object(economy, "request_json", return_value={"data": [
             {"id": "test/free:free", "pricing": {"prompt": "0", "completion": "0"}},
