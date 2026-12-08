@@ -193,6 +193,8 @@ class Application:
             return {"chats": history.list_chats(), "premium": self.premium_left}
         if action == "fork-message":
             return {"id":history.fork_before(chat_id,data.get("index"))}
+        if action == "get-page":
+            return history.chat_page(chat_id,data.get("before"),data.get("limit",60))
         if action == "get":
             return history.get_chat(chat_id)
         if action == "new":
@@ -226,8 +228,8 @@ class Application:
             return {"id": history.store_import(codex_reader.read_thread(data["native_id"]),
                                                 data.get("account", "Local"))}
         if action == "refresh-native":
-            c = history.refresh_native(chat_id)
-            return {"imported": len(c["imported"]), "studio_turns": len(c["messages"])}
+            c = history.refresh_linked(chat_id,prefer_official=data.get("official",True) is True)
+            return {"imported": len(c["imported"]), "studio_turns": len(c["messages"]),"source":c.get("refresh_source","Local"),"partial":bool(c["partial"])}
         if action == "context-preview":
             mode = data.get("context_mode", "balanced")
             if mode not in history.CONTEXT_MODES:
