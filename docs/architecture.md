@@ -38,11 +38,11 @@ No model-controlled arbitrary shell commands. Selected source is validated, but 
 ## Remaining work
 
 - Live-provider smoke tests and representative project benchmarks, including actual quota savings.
-- More stable official native-session adapters and pagination; richer local import support, no credential scraping.
+- More stable official native-session adapters and richer local import support, no credential scraping. Codex list pagination, search and archive selection are supported on compatible installed CLI versions.
 - Task-specific performance learning and automatic summaries that retain provenance.
 - Larger repository planning, dependency-aware context, resumable multi-step agent tasks and broader isolated test gates.
 - Verified financial spending caps and provider-side usage integrations. Current premium call limit is not a dollar cap.
 - More official free model adapters with machine-verifiable eligibility, not arbitrary assumed free endpoints.
-- Browser end-to-end usability tests, accessibility improvements and signed distribution artifacts.
+- Broader browser end-to-end usability tests beyond the initial Chromium import/continue/edit/reopen smoke scenario, accessibility improvements and signed distribution artifacts.
 
 Prioritize reliability, security, actual savings and simple installation over feature count.
