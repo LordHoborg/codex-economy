@@ -18,8 +18,8 @@ MAX_FILE = 24 * 1024 * 1024
 MAX_CODEX_FILE = 256 * 1024 * 1024
 MAX_LINE = 2 * 1024 * 1024
 MAX_TEXT = 100000
-MAX_MESSAGES = 1200
-MAX_TRANSCRIPT = 1200000
+MAX_MESSAGES = 4000
+MAX_TRANSCRIPT = 4000000
 MAX_SCAN = 15000
 SOURCES = ("Codex", "Claude Code", "Claude", "ChatGPT", "Other", "Studio")
 
@@ -413,6 +413,17 @@ def store_import(record, account="Local", prefer_latest=False):
                 except OSError:
                     pass
         # Keep new Studio turns, notes, and user-selected workspace. Refresh only source snapshot.
+        if source=="Codex":
+            previous=db.execute("SELECT imported,partial,locator FROM chats WHERE id=?",(identifier,)).fetchone()
+            if previous and record.get("partial"):
+                before=json.loads(previous["imported"])
+                after=record["messages"]
+                merged=merge_native_snapshots(before,after)
+                if merged is not None:
+                    encoded=json.dumps(merged,ensure_ascii=False)
+                elif before and previous["locator"]=="official:codex" and record.get("locator")!="official:codex":
+                    # A local mirror with no verified overlap must not downgrade an official read.
+                    return identifier
         db.execute("""INSERT INTO chats(id,source,account,native_id,title,root,imported,updated,partial,locator)
                       VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                       imported=excluded.imported, title=excluded.title, partial=excluded.partial,
@@ -422,6 +433,102 @@ def store_import(record, account="Local", prefer_latest=False):
                     encoded, record.get("native_updated") or stamp(), int(record.get("partial", False)), record.get("locator", "")))
     return identifier
 
+
+
+def merge_native_snapshots(old,new):
+    """Join verified exact overlap only. Preserve ordering, not title-based identity."""
+    if not old:
+        return new
+    if not new:
+        return old
+    if old==new:
+        return old
+    # Match the end of one snapshot against the beginning of the other;
+    # if one already contains the other, retain the longer observation.
+    def key(m):
+        return (m.get("role"),m.get("text"))
+    a=[key(m) for m in old]
+    b=[key(m) for m in new]
+    def contains(haystack,needle):
+        if len(needle)>len(haystack):
+            return False
+        return any(haystack[i:i+len(needle)]==needle for i,x in enumerate(haystack) if x==needle[0])
+    if contains(a,b):
+        return old
+    if contains(b,a):
+        return new
+    for n in range(min(len(a),len(b)),1,-1):
+        if a[-n:]==b[:n]:
+            return cap_messages(old+new[n:])[0]
+        if b[-n:]==a[:n]:
+            return cap_messages(new+old[n:])[0]
+    return None
+
+def refresh_linked(identifier, prefer_official=True):
+    """An explicit read of the original thread, followed by a local fallback."""
+    c=get_chat(identifier)
+    if c["source"]!="Codex":
+        return refresh_native(identifier)
+    if prefer_official:
+        import codex_reader
+        try:
+            record=codex_reader.read_thread(c["native_id"])
+            store_import(record,c["account"])
+            result=get_chat(identifier)
+            result["refresh_source"]="Official Codex"
+            return result
+        except (ValueError,OSError):
+            pass
+    # Resolve the current rollout from the native index, not just the cached path.
+    catalog,_,_=native_catalog()
+    entry=catalog.get(c["native_id"],{})
+    home=codex_home()
+    path=catalog_path(entry.get("path"),home,[home/"sessions",home/"archived_sessions"])
+    if path:
+        try:
+            record=parse_codex(path)
+            record["native_id"]=c["native_id"]
+            if entry.get("title"):
+                record["title"]=entry["title"]
+            store_import(record,c["account"])
+            recover_projection(c["account"],only_id=c["native_id"])
+            result=get_chat(identifier)
+            result["refresh_source"]="Local native index (not live verified)"
+            return result
+        except (ValueError,OSError):
+            pass
+    result=refresh_native(identifier)
+    result["refresh_source"]="Local native fallback (not live verified)"
+    return result
+
+def chat_page(identifier,before=None,limit=60):
+    """UI pages independent of model context budget; global indexes remain stable."""
+    if type(limit) is not int or not 1<=limit<=100:
+        raise ValueError("Invalid history page size.")
+    with connect() as db:
+        row=db.execute("SELECT * FROM chats WHERE id=?",(identifier,)).fetchone()
+        if row is None:
+            raise ValueError("Conversation not found.")
+        result=dict(row)
+        imported=json.loads(result.pop("imported"))
+        studio_count=db.execute("SELECT count(*) FROM messages WHERE chat_id=?",(identifier,)).fetchone()[0]
+        total=len(imported)+studio_count
+        end=total if before is None else before
+        if type(end) is not int or not 0<=end<=total:
+            raise ValueError("History changed; reload latest messages.")
+        start=max(0,end-limit)
+        selected=[]
+        for i in range(start,min(end,len(imported))):
+            selected.append({**imported[i],"index":i,"origin":"Imported "+result["source"]})
+        if end>len(imported):
+            off=max(0,start-len(imported))
+            count=end-len(imported)-off
+            for i,m in enumerate(db.execute("SELECT role,text,model,created FROM messages WHERE chat_id=? ORDER BY seq LIMIT ? OFFSET ?",(identifier,count,off))):
+                selected.append({**dict(m),"index":len(imported)+off+i,"origin":"Studio"})
+        last=db.execute("SELECT role,text FROM messages WHERE chat_id=? ORDER BY seq DESC LIMIT 1",(identifier,)).fetchone()
+        result.update({"items":selected,"total":total,"native_count":len(imported),"studio_count":studio_count,
+                       "before":start if start else None,"pending":last["text"] if last and last["role"]=="user" else ""})
+        return result
 
 def native_catalog(home=None):
     """Read local title index and newest compatible state database, never modify Codex."""
@@ -915,10 +1022,13 @@ def repair_codex_history():
 def fork_before(identifier,index):
     """Create a Studio branch containing only the messages before an edited turn."""
     c=get_chat(identifier)
-    messages=c["imported"]+c["messages"]
+    with connect() as db:
+        studio=[dict(m) for m in db.execute("SELECT role,text FROM messages WHERE chat_id=? ORDER BY seq",(identifier,))]
+    messages=c["imported"]+studio
     if type(index) is not int or not 0<=index<len(messages) or messages[index]["role"]!="user":
         raise ValueError("Choose a visible user message to edit.")
-    new=create_chat(c["title"]+" (edited)",c["root"])
+    title=re.sub(r"(?:\s*\(edited\))+\s*$","",c["title"],flags=re.I)
+    new=create_chat(title+" (edited)",c["root"])
     with connect() as db:
         db.execute("UPDATE chats SET imported=?,notes=? WHERE id=?",
                    (json.dumps([{"role":m["role"],"text":m["text"]} for m in messages[:index]],ensure_ascii=False),c["notes"],new))
