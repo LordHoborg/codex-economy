@@ -1,0 +1,82 @@
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import economy
+
+class EconomyTests(unittest.TestCase):
+    def test_policy_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "AGENTS.md"
+            p.write_text("Existing instructions\n", encoding="utf-8")
+            self.assertTrue(economy.install_policy(p))
+            self.assertFalse(economy.install_policy(p))
+            self.assertIn("Existing instructions", p.read_text())
+            self.assertTrue(economy.uninstall_policy(p))
+            self.assertEqual(p.read_text(), "Existing instructions\n")
+            self.assertFalse(economy.uninstall_policy(p))
+
+    def test_malformed_markers(self):
+        with self.assertRaises(ValueError):
+            economy.remove_policy(economy.START)
+
+    def test_quota_and_reserve(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"CODEX_ECONOMY_HOME": d}):
+            self.assertFalse(economy.quota_status()["allowed"])
+            economy.record_quota(80, 90, 5)
+            self.assertTrue(economy.quota_status()["allowed"])
+            self.assertEqual(economy.quota_status()["daily_target_percent"], 12)
+            economy.record_quota(20, 90, 5)
+            self.assertFalse(economy.quota_status()["allowed"])
+            economy.record_quota(80, 0, 5)
+            self.assertFalse(economy.quota_status()["allowed"])
+
+    def test_stale_observation(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"CODEX_ECONOMY_HOME": d}):
+            data = economy.record_quota(90, 90, 6)
+            data["observed_at"] = (economy.now() - dt.timedelta(hours=2)).isoformat()
+            economy.state_file().write_text(json.dumps(data))
+            self.assertFalse(economy.quota_status()["allowed"])
+
+    def test_routing(self):
+        blocked = {"allowed": False}
+        self.assertEqual(economy.route("simple", "public", blocked), "free")
+        self.assertEqual(economy.route("simple", "private", blocked), "defer")
+        self.assertEqual(economy.route("complex", "private", {"allowed": True}), "codex-review")
+
+    def test_free_models(self):
+        with patch.object(economy, "request_json", return_value={"data": [
+            {"id": "test/free:free", "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "test/paid:free", "pricing": {"prompt": "0.1", "completion": "0"}},
+            {"id": "test/unknown:free", "pricing": {"prompt": "0"}}]}):
+            self.assertEqual(economy.free_models(), ["test/free:free"])
+
+    def test_ask_rejects_without_network(self):
+        with patch.object(economy, "request_json") as network:
+            for prompt, model, public in [
+                ("test", "openrouter/free", False),
+                ("password=supersecret123", "openrouter/free", True),
+                ("test", "paid/model", True),
+                ("x" * 16001, "openrouter/free", True)]:
+                with self.assertRaises(ValueError):
+                    economy.ask(prompt, model, public)
+            network.assert_not_called()
+
+    def test_free_router_payload(self):
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}), patch.object(
+            economy, "request_json", return_value={"choices": [{"message": {"content": "answer"}}]}
+        ) as network:
+            self.assertEqual(economy.ask("Public example", "openrouter/free", True), "answer")
+            endpoint, body, key = network.call_args.args
+            self.assertEqual(endpoint, "/chat/completions")
+            self.assertEqual(body["model"], "openrouter/free")
+            self.assertEqual(body["provider"]["max_price"], {"prompt": 0, "completion": 0})
+            self.assertNotIn("tools", body)
+            self.assertNotIn("models", body)
+
+if __name__ == "__main__":
+    unittest.main()
