@@ -1,0 +1,73 @@
+# Continue an existing conversation
+
+Studio is local-first. The history dropdown groups conversations by **source / account label**. The account label is a name you choose (e.g. Personal or Work), not a login credential or proof of account ownership. The importer does not read authentication files.
+
+## Codex
+
+1. Run Studio on the machine that stores the original Codex sessions.
+2. Open **Import existing conversations**. Enter a recognizable account label.
+3. Choose **Codex files** to scan local session and archived-session JSONL logs, or choose **List via official Codex CLI** and import a specific thread using the installed app-server.
+4. Choose the imported conversation from the dropdown. Verify its workspace path. Use **Save workspace** if the project has moved.
+5. Continue the conversation using Free, Smart or Quality mode, with an appropriately trusted provider.
+
+The local scanner supports the currently recognized rollout schema (session metadata plus visible message events or response items). This is a best-effort compatibility path, not a public stable storage API. The official list reads the first page of up to 100 locally visible threads; unsupported/older app-server versions or paginated histories may reject the read. The JSONL scanner imports the latest 60 files per source by default (up to 100 via CLI). Use a specific directory to find older local files.
+
+Only local history or threads exposed through the installed official CLI are available. Cloud-only conversations are not silently fetched. Copy/import an official export when available. Run Studio on the appropriate machine for remote projects; a local application cannot access a remote filesystem without a separate authorized connection.
+
+## Claude Code
+
+Choose **Claude Code files**. Studio reads supported JSONL sessions from ~/.claude/projects (or CLAUDE_CONFIG_DIR/projects). It skips tool calls/results, side-chain records and thinking blocks. The CLI must be installed and authenticated separately if you want native resume. Local CLI history is not the same as Claude.ai web-chat history.
+
+## Claude web and ChatGPT web
+
+Use the provider's official data export feature:
+- Claude: https://support.claude.com/en/articles/9450526-export-your-claude-data
+- ChatGPT: https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data
+
+Extract the ZIP yourself and select a supported conversation JSON file using its local path. Choose Claude or ChatGPT as the source. ChatGPT import follows the active branch recorded in current_node; alternate branches are not imported. Claude import supports the chat_messages/sender/text or text-content schema. Attachments, images, artifacts, hidden reasoning, tool execution history and unsupported message types are not restored. Large exports may require individual numbered files or splitting offline. This preview accepts individual files up to 24 MiB; no ZIP extraction or account scraping is performed.
+
+## Other providers
+
+An API key generally grants inference access, not access to a consumer app's chat history. Export the history using that provider's supported mechanism, then use **Other** and a distinct account label (e.g. OpenRouter / Personal). The generic JSON format is a list of conversations:
+
+```json
+[
+  {
+    "id": "stable-id-001",
+    "title": "Existing project",
+    "messages": [
+      {"role": "user", "content": "Implement the feature"},
+      {"role": "assistant", "content": "Here is the plan"}
+    ]
+  }
+]
+```
+
+Only user and assistant text is imported. A stable ID allows repeated imports to refresh the same source snapshot. Missing IDs are derived from contents, so changed exports without stable IDs may create another copy.
+
+## What happens to new work?
+
+Studio saves new turns, workspace paths, project notes and edit plans on your own machine. Changing models does not create a new chat. Reimporting the same source/account/session updates only its imported snapshot and retains Studio turns, notes and the chosen workspace. The imported block and Studio block remain visibly distinct; refreshing the native snapshot does not merge or chronologically interleave independent edits to both systems.
+
+Select existing files, generate a plan, review the diff, and approve **Apply reviewed changes**. The changes affect the actual linked local project, not a synthetic new repository. Saved plans can be reopened after restarting Studio. If files changed since the plan was created, the hash guard rejects it; generate a new plan rather than forcing it.
+
+## Resume in the original app
+
+For a supported Codex or Claude Code import, choose **Open original in native CLI**. Studio displays the terminal command:
+
+```sh
+economy-studio native LOCAL_STUDIO_CONVERSATION_ID
+```
+
+For portable ZIP users, use python launch.py native LOCAL_STUDIO_CONVERSATION_ID instead.
+
+This runs the official native resume command in the linked directory. It uses that provider's authentication, permissions, model configuration and available quota. There is also a bounded local **Copy handoff** so you can paste the latest Studio context into the resumed session. Free-model responses are not injected into another provider's original transcript. When you return to Studio, reimport the source snapshot if you want its latest native turns. There is no bidirectional synchronization guarantee, and no automatic write to another application's database.
+
+## Privacy and limits
+
+- Imported transcripts can include proprietary code and credentials. Do not mark private conversations as public. Only explicitly trusted providers are eligible for private tasks.
+- Studio sends a bounded recent transcript and saved project notes, not the entire import on every turn. Older details may need to be added to notes.
+- The source reader stores text snapshots locally (up to 1,200 messages and approximately 1.2 million characters per imported conversation). Messages are individually bounded; some history may be truncated.
+- Local database: CODEX_ECONOMY_HOME/conversations.sqlite3 (default ~/.codex-economy). Plans live in the plans subdirectory. These are not encrypted by Studio. Use OS account permissions and encrypted disk storage when needed. Never store this directory in a Git repository.
+- Delete local conversation removes the local conversation and new messages, not the original provider transcript; saved plan files are retained for manual cleanup. Back up or delete local data according to your needs.
+- These formats are tested against synthetic fixtures. Live compatibility depends on your installed CLI and export version.
