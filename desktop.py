@@ -212,6 +212,14 @@ class Application:
             if not c["root"]:
                 raise ValueError("Set the existing workspace path first.")
             return {"files": project_index.suggest(c["root"], data.get("task", ""))}
+        if action == "preview-file":
+            c = history.get_chat(chat_id)
+            if not c["root"]:
+                raise ValueError("Set the existing workspace path first.")
+            name = data.get("path", "")
+            root = Path(c["root"]).resolve(strict=True)
+            record = workspace.snapshot(root, [name])[name]
+            return {"path":name,"text":record["content"]}
         if action == "plan":
             c = history.get_chat(chat_id)
             if not c["root"]:
