@@ -251,10 +251,10 @@ async function scan(source){
  let recovered=0,projectionStatus="not applicable";
  if(source==="Codex"){let projectionOffset=0;do{const p=await api("recover-projection",{account,directory,offset:projectionOffset});recovered+=p.recovered;projectionStatus=p.status;projectionOffset=p.next_offset;status("Reading local SQLite history · "+recovered+" additional conversations");}while(projectionOffset!==null&&projectionOffset!==undefined);}
  await refresh();
- const summary="Imported/refreshed "+imported+" sessions; skipped "+skipped+". Checked "+checked+" / "+total+" files. "+partial+" partial transcripts."+(source==="Codex"?" Native title index: "+indexed+" entries.":"")+(capped?" Safety enumeration limit reached.":"");
+ const summary="Imported/refreshed "+imported+" rollout files; skipped "+skipped+". Checked "+checked+" / "+total+" files. "+partial+" partial transcripts."+(source==="Codex"?" Native title index: "+indexed+" entries.":"")+(capped?" Safety enumeration limit reached.":"");
  $("scanReport").textContent=summary+(skipped?" Reasons: "+Object.entries(reasons).map(([k,v])=>k+": "+v).join("; ")+".":"")+" Distinct rollout thread IDs: "+identities.size+". SQLite recovery: "+recovered+" ("+projectionStatus+"). Local chat list: "+chats.length+". Rescan if native files changed during import.";
  if(source==="Codex")await inspectCatalog();
- status(summary+((imported||recovered)?" Select a conversation on the left.":" Check the original app or sessions directory; local files are required."));
+ status(summary+" Distinct rollout IDs: "+identities.size+". SQLite recovered: "+recovered+". Visible chats: "+chats.length+"."+((imported||recovered)?" Select a conversation on the left.":" Check the original app or sessions directory; local files are required."));
 }
 async function inspectCatalog(){
  const r=await api("codex-catalog",{account:$("account").value,directory:$("scanPath").value});
