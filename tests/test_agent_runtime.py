@@ -51,6 +51,42 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual([x["op"] for x in receipt["steps"]],["read","write","command"])
         self.assertTrue(all(x["ok"] for x in receipt["steps"]))
         self.assertIn("Verified file writes: 1",r["answer"])
+    def test_linked_normal_chat_executes_and_revocation_restores_text(self):
+        app=desktop.Application()
+        identifier=self.chat["id"]
+        scope=app.dispatch({"action":"agent-scope-save","id":identifier,"scope":self.scope,"confirm":True})["scope"]
+        self.assertEqual(history.execution_scope(identifier)[0],scope)
+        self.assertTrue(history.chat_page(identifier)["execution_scope"]["write"])
+        sha=agent_runtime.transport(scope,{"op":"read","path":"main.py"})["sha256"]
+        actions=iter([{"op":"read","path":"main.py"},{"op":"write","path":"main.py","expected":sha,"text":"answer=2\n"},
+                      {"op":"command","index":0},{"op":"final","status":"done","text":"Changed and verified."},
+                      {"op":"final","status":"answer","text":"Two is an integer."}])
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate(json.dumps(next(actions)))
+        with patch.object(desktop.smart,"Router",return_value=Model()):
+            result=app.dispatch({"action":"chat","id":identifier,"task":"Update answer","mode":"smart"})
+            self.assertEqual(result["status"],"done")
+            self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
+            plain=app.dispatch({"action":"chat","id":identifier,"task":"What is two?","mode":"free"})
+            self.assertEqual(plain["status"],"answer")
+            self.assertEqual(plain["answer"],"Two is an integer.")
+            self.assertEqual(plain["steps"],[])
+        with self.assertRaisesRegex(ValueError,"replay"):
+            app.dispatch({"action":"chat","id":identifier,"task":"Update answer","retry":True})
+        other=history.create_chat("Other",str(self.root))
+        self.assertIsNone(history.execution_scope(other)[0])
+        app.dispatch({"action":"agent-scope-revoke","id":identifier,"confirm":True})
+        self.assertIsNone(history.execution_scope(identifier)[0])
+        self.assertIsNone(history.chat_page(identifier)["execution_scope"])
+    def test_scope_requires_explicit_save_and_revokes_on_workspace_change(self):
+        app=desktop.Application();identifier=self.chat["id"]
+        with self.assertRaises(ValueError):
+            app.dispatch({"action":"agent-scope-save","id":identifier,"scope":self.scope})
+        app.dispatch({"action":"agent-scope-save","id":identifier,"scope":self.scope,"confirm":True})
+        new=self.root/"other";new.mkdir()
+        history.update_chat(identifier,str(new),"")
+        self.assertIsNone(history.execution_scope(identifier)[0])
     def test_scope_and_approval(self):
         with self.assertRaises(ValueError):
             desktop.Application().dispatch({"action":"agent-run","id":self.chat["id"],"scope":self.scope,"task":"Edit"})

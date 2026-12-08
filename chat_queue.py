@@ -43,6 +43,13 @@ class ChatQueue:
         digest=hashlib.sha256(json.dumps(payload,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
         # This is local data validation, not a model request.
         scope=history.get_chat(chat)
+        execution,revision=history.execution_scope(chat)
+        if execution and images:
+            raise ValueError("Workspace execution currently accepts text only. Use a separate chat for image analysis.")
+        if execution and payload.get("retry") is True:
+            raise ValueError("Execution requests are never blindly replayed. Inspect the result and send a new instruction.")
+        if execution and len(task)>12000:
+            raise ValueError("Workspace agent messages are limited to 12,000 characters.")
         stamp=getattr(self.app,"_provider_stamp",lambda:None)()
         with self.lock:
             if self.closed:
@@ -64,7 +71,7 @@ class ChatQueue:
                         j["state"]="dismissed"
                         j.pop("payload",None)
                 self.paused.discard(chat)
-            self.jobs[key]={"id":key,"chat":chat,"digest":digest,"payload":payload,"state":"waiting","retry":payload.get("retry") is True,"created":time.monotonic(),"stamp":stamp,"scope":(scope["root"],scope["notes"])}
+            self.jobs[key]={"id":key,"chat":chat,"digest":digest,"payload":payload,"state":"waiting","retry":payload.get("retry") is True,"created":time.monotonic(),"stamp":stamp,"scope":(scope["root"],scope["notes"],revision)}
             self._changed(chat)
             self._start()
             return {"accepted":True,"request_id":key}
@@ -82,14 +89,17 @@ class ChatQueue:
                     self._changed(job["chat"])
                 try:
                     scope=history.get_chat(job["chat"])
-                    if (scope["root"],scope["notes"])!=job["scope"] or getattr(self.app,"_provider_stamp",lambda:None)()!=job["stamp"]:
+                    _,revision=history.execution_scope(job["chat"])
+                    if (scope["root"],scope["notes"],revision)!=job["scope"] or getattr(self.app,"_provider_stamp",lambda:None)()!=job["stamp"]:
                         raise ValueError("Project scope or provider policy changed since submission; review and send again.")
                     baseline=history.chat_page(job["chat"])["total"]
                     with self.lock:
                         job["baseline"]=baseline
                         self._changed(job["chat"])
                     result=self.app.dispatch(job["payload"])
-                    outcome={"state":"done","model":result.get("model","")}
+                    if result.get("status") in ("blocked","uncertain") and result.get("run_id"):
+                        outcome={"state":"failed","error":"Agent "+result["status"]+". Inspect the saved execution result before resuming the queue. Do not blindly replay this task."}
+                    else:outcome={"state":"done","model":result.get("model","")}
                 except Exception as exc:
                     outcome={"state":"failed","error":str(exc)[:1600] if isinstance(exc,ValueError) else "Request failed; inspect local history before retrying."}
             with self.lock:

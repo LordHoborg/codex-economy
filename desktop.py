@@ -51,6 +51,7 @@ class Application:
         self.project_running = False
         self.agent_stop=threading.Event()
         self.agent_running=False
+        self.agent_chat=""
         self.agent_approval_lock=threading.Lock()
         self.agent_approval=None
         self.tool_proposals = {}
@@ -209,7 +210,7 @@ class Application:
     def agent_approval_status(self,chat):
         with self.agent_approval_lock:
             p=self.agent_approval
-            return {"pending":{k:p[k] for k in ("nonce","target","root","argv")} if p and p["chat"]==chat and p["decision"] is None else None}
+            return {"running":self.agent_running and self.agent_chat==chat,"pending":{k:p[k] for k in ("nonce","target","root","argv")} if p and p["chat"]==chat and p["decision"] is None else None}
 
     def decide_agent_command(self,data):
         if type(data.get("approve")) is not bool:
@@ -222,35 +223,56 @@ class Application:
             p["event"].set()
             return {"accepted":True}
 
+    def _run_chat_agent(self,c,task,scope):
+        chat_id=c["id"]
+        if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
+            raise ValueError("Enter a non-sensitive agent task within 12,000 characters.")
+        reference=history.context(chat_id,task,max_chars=8000)
+        if len(reference)>18000 or economy.SECRET.search(reference):
+            raise ValueError("Agent context is oversized or may contain a secret.")
+        router=smart.Router("free",0,False,attempts=3)
+        history.add_message(chat_id,"user",task)
+        self.agent_stop.clear();self.agent_running=True;self.agent_chat=chat_id
+        with self.progress_lock:
+            self.progress={"state":"Starting workspace agent","model":"","text":""}
+        try:
+            result=agent_runtime.run(c,task,scope,router,self.event,self.agent_stop.is_set,
+                                     approve=lambda argv:self._approve_agent_command(chat_id,scope,argv),reference=reference)
+            history.add_message(chat_id,"assistant",history.clip(result["answer"]),result["model"])
+            result["premium"]=self.premium_left
+            return result
+        finally:
+            self.agent_running=False;self.agent_chat=""
+            with self.progress_lock:self.progress={"state":"idle","model":"","text":""}
+
     def dispatch(self, data):
         action = data.get("action")
         chat_id = data.get("id", "")
+        if action=="agent-scope-save":
+            if data.get("confirm") is not True:
+                raise ValueError("Explicitly approve persistent project access first.")
+            c=history.get_chat(chat_id)
+            scope=agent_runtime.validate_scope(data.get("scope"),c)
+            probe=agent_runtime.transport(scope,{"op":"probe"})
+            if not probe.get("ok"):
+                raise ValueError("Workspace check failed. Verify the directory, SSH authentication, known host and Python 3. No access was saved.")
+            resolved=probe.get("root")
+            if not isinstance(resolved,str) or not resolved:
+                raise ValueError("Workspace did not return a verified directory.")
+            scope=agent_runtime.validate_scope({**scope,"root":resolved},c)
+            history.save_execution_scope(chat_id,scope)
+            return {"scope":scope}
+        if action=="agent-scope-revoke":
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm revoking the saved project access.")
+            history.revoke_execution_scope(chat_id)
+            return {"scope":None}
         if action=="agent-run":
             if data.get("confirm") is not True:
                 raise ValueError("Review and explicitly approve the execution scope.")
             c=history.get_chat(chat_id)
             scope=agent_runtime.validate_scope(data.get("scope"),c)
-            task=data.get("task")
-            if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
-                raise ValueError("Enter a non-sensitive agent task within 12,000 characters.")
-            objective=history.context(chat_id,task,max_chars=8000)
-            if len(objective)>18000 or economy.SECRET.search(objective):
-                raise ValueError("Agent context is oversized or may contain a secret.")
-            # Private trust is required even if the ordinary chat is marked public.
-            router=smart.Router("free",0,False,attempts=3)
-            history.add_message(chat_id,"user",task)
-            self.agent_stop.clear();self.agent_running=True
-            with self.progress_lock:
-                self.progress={"state":"Starting approved execution agent","model":"","text":""}
-            try:
-                result=agent_runtime.run(c,objective,scope,router,self.event,self.agent_stop.is_set,
-                                         approve=lambda argv:self._approve_agent_command(chat_id,scope,argv))
-                history.add_message(chat_id,"assistant",history.clip(result["answer"]),result["model"])
-                result["premium"]=self.premium_left
-                return result
-            finally:
-                self.agent_running=False
-                with self.progress_lock:self.progress={"state":"idle","model":"","text":""}
+            return self._run_chat_agent(c,data.get("task"),scope)
         if action == "tool-list":
             c=history.get_chat(chat_id)
             return {"tools":tool_gateway.available(c)}
@@ -544,6 +566,13 @@ class Application:
                 if len(raw)>1000000 or not (raw.startswith(b"\x89PNG\r\n\x1a\n") if match[1]=="png" else raw.startswith(b"\xff\xd8")):
                     raise ValueError("Image must be PNG or JPEG under 1 MB.")
             retry=data.get("retry") is True
+            saved_scope,_=history.execution_scope(chat_id)
+            if saved_scope:
+                if images:raise ValueError("Image input is not yet supported in workspace execution conversations. Use a separate conversation for image analysis.")
+                if retry:raise ValueError("Do not replay an execution request. Inspect the result, then send a new instruction.")
+                c=history.get_chat(chat_id)
+                scope=agent_runtime.validate_scope(saved_scope,c)
+                return self._run_chat_agent(c,task,scope)
             if retry and images:
                 raise ValueError("For an image retry, edit the original message and attach the image again.")
             if retry and task.endswith("[Image attached to this request; image bytes are not retained in history.]"):
@@ -555,6 +584,9 @@ class Application:
                 raise ValueError("Unknown context mode.")
             prompt = history.context(chat_id, task, history.CONTEXT_MODES[mode],retry=retry)
             fallback = history.context(chat_id,task,history.CONTEXT_MODES["compact"],retry=retry) if mode!="compact" else None
+            notice="No execution workspace is linked in this conversation. You cannot run commands or modify files. Do not claim that changes were executed. If actual project work is needed, tell the user to link project access once in Studio.\n\n"
+            prompt=notice+prompt
+            if fallback:fallback=notice+fallback
             if not retry:history.add_message(chat_id, "user", task)
             def run(router):
                 with self.progress_lock:

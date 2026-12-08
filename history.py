@@ -55,6 +55,9 @@ def connect():
         seq INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
         role TEXT NOT NULL, text TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', created TEXT NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id,seq)")
+    db.execute("""CREATE TABLE IF NOT EXISTS execution_scopes (
+        chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+        revision TEXT NOT NULL, scope TEXT NOT NULL, chat_root TEXT NOT NULL)""")
     # This is Studio-owned state, never a native Codex database.
     db.execute("""CREATE TABLE IF NOT EXISTS native_context_receipts (
         native_id TEXT NOT NULL, chat_id TEXT NOT NULL, end_seq INTEGER NOT NULL,
@@ -584,6 +587,8 @@ def chat_page(identifier,before=None,limit=60):
             for i,m in enumerate(db.execute("SELECT role,text,model,created FROM messages WHERE chat_id=? ORDER BY seq LIMIT ? OFFSET ?",(identifier,count,off))):
                 selected.append({**dict(m),"index":len(imported)+off+i,"origin":"Studio"})
         last=db.execute("SELECT role,text FROM messages WHERE chat_id=? ORDER BY seq DESC LIMIT 1",(identifier,)).fetchone()
+        scope=db.execute("SELECT scope,chat_root FROM execution_scopes WHERE chat_id=?",(identifier,)).fetchone()
+        result["execution_scope"]=json.loads(scope["scope"]) if scope and scope["chat_root"]==result["root"] else None
         result.update({"items":selected,"total":total,"native_count":len(imported),"studio_count":studio_count,
                        "before":start if start else None,"pending":last["text"] if last and last["role"]=="user" else ""})
         return result
@@ -821,6 +826,28 @@ def get_chat(identifier):
             "SELECT role,text,model,created FROM (SELECT * FROM messages WHERE chat_id=? ORDER BY seq DESC LIMIT 500) ORDER BY seq", (identifier,))]
         return result
 
+def execution_scope(identifier):
+    """Studio-owned permission; imported history never grants it."""
+    with connect() as db:
+        row=db.execute("""SELECT s.revision,s.scope,s.chat_root,c.root
+                          FROM execution_scopes s JOIN chats c ON c.id=s.chat_id
+                          WHERE s.chat_id=?""",(identifier,)).fetchone()
+        if not row or row["chat_root"]!=row["root"]:
+            return None,""
+        return json.loads(row["scope"]),row["revision"]
+
+def save_execution_scope(identifier,scope):
+    with connect() as db:
+        row=db.execute("SELECT root FROM chats WHERE id=?",(identifier,)).fetchone()
+        if row is None:raise ValueError("Conversation not found.")
+        db.execute("""INSERT INTO execution_scopes(chat_id,revision,scope,chat_root) VALUES(?,?,?,?)
+                      ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,scope=excluded.scope,chat_root=excluded.chat_root""",
+                   (identifier,uuid.uuid4().hex,json.dumps(scope,ensure_ascii=False),row["root"]))
+
+def revoke_execution_scope(identifier):
+    with connect() as db:
+        db.execute("DELETE FROM execution_scopes WHERE chat_id=?",(identifier,))
+
 def update_chat(identifier, root, notes):
     root = str(Path(root).expanduser().resolve(strict=True)) if root else ""
     if root and not Path(root).is_dir():
@@ -828,6 +855,7 @@ def update_chat(identifier, root, notes):
     if len(notes) > 6000:
         raise ValueError("Project notes must be under 6000 characters.")
     with connect() as db:
+        db.execute("DELETE FROM execution_scopes WHERE chat_id=? AND chat_root!=?",(identifier,root))
         db.execute("UPDATE chats SET root=?,notes=?,updated=? WHERE id=?", (root, notes, stamp(), identifier))
 
 def add_message(identifier, role, text, model=""):
