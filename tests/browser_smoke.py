@@ -59,6 +59,8 @@ class BrowserSmoke(unittest.TestCase):
                         expect(page.locator("#origin")).to_contain_text("Codex / Personal")
                         expect(page.locator("#transcript")).to_contain_text("Previous implementation")
                         page.locator("#task").fill("Continue the calculator")
+                        page.locator("#contextPreview").click()
+                        expect(page.locator("#contextStats")).to_contain_text("history messages selected")
                         page.locator("#send").click()
                         expect(page.locator("#transcript")).to_contain_text("Continuation using existing context")
                         page.locator("#task").fill("Fix calculator answer")
