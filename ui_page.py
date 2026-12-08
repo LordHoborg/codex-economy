@@ -179,7 +179,7 @@ body[data-page=chat]:has(#composer[hidden]) #status.error{position:static;clip:a
 <div id="suggestions"></div><label>Local file preview (not sent to a model)</label><pre id="filePreview" hidden></pre><label>Selected relative paths (one per line)</label><textarea id="files" rows="3"></textarea>
 <label>New file paths (also include in selected paths)</label><textarea id="newFiles" rows="2"></textarea>
 <label>Optional trusted Python test paths (one per line; requires existing Docker image)</label><textarea id="tests" rows="2"></textarea>
-<button id="plan">Generate edit plan</button><label><input id="codexSupervisor" type="checkbox"> Use Codex as supervisor (requires Smart/Quality and 2 authorized calls)</label><button id="projectWorkflow">Run multi-step project plan</button><label><input id="autoWorkflowResume" type="checkbox"> Resume free-only workflow after known quota cooldown (while Studio is open)</label><button id="resumeProjectWorkflow" hidden>Resume saved workflow</button><button id="discardProjectWorkflow" hidden>Discard saved workflow</button><p id="workflowCheckpoint" class="muted" hidden></p><p class="muted">Automatically plan up to eight steps over up to 20 selected files, implement with free/local models, run approved tests and review. Up to two repair rounds; local checkpoints preserve completed work. No project files are written until you approve the final diff.</p><pre id="projectWorkflowStatus" hidden role="status"></pre>
+<button id="plan">Generate edit plan</button><label><input id="codexSupervisor" type="checkbox"> Use Codex as supervisor (requires Smart/Quality and 2 authorized calls)</label><button id="projectWorkflow">Run multi-step project plan</button><label><input id="autoWorkflowResume" type="checkbox"> Resume free-only workflow after known quota cooldown (while Studio is open)</label><button id="resumeProjectWorkflow" hidden>Resume saved workflow</button><button id="discardProjectWorkflow" hidden>Discard saved workflow</button><button id="cancelAutoWorkflow" hidden>Cancel automatic resume</button><p id="workflowCheckpoint" class="muted" hidden></p><p class="muted">Automatically plan up to eight steps over up to 20 selected files, implement with free/local models, run approved tests and review. Up to two repair rounds; local checkpoints preserve completed work. No project files are written until you approve the final diff.</p><pre id="projectWorkflowStatus" hidden role="status"></pre>
 <label>Saved edit plans for this conversation</label><select id="savedPlans"></select><button id="reopenPlan">Reopen selected plan</button><pre id="diff" hidden></pre><button id="apply" hidden>Apply reviewed changes</button></details>
 </div></div>
 <div class="page" data-pane="imports" hidden><div class="page-inner"><h2>Import history</h2><p class="page-intro">Start with local Codex or Claude Code files. An official CLI is optional for local import. Nothing in the original history is overwritten.</p><div class="panel"><h3>Repair previously imported Codex chats</h3><p class="muted">Restore native titles and remove internal context messages from existing local copies. Your Studio continuation and project notes stay intact.</p><button id="repairHistory">Repair imported history</button></div><details open class="panel"><summary>Import existing conversations</summary>
@@ -368,7 +368,7 @@ function showMessage(m,source,index){
  const content=element("div");content.className="bodytext";renderMarkdown(content,m.text);div.append(meta,content);
  const tools=document.createElement("div");tools.className="messageTools";
  const copy=element("button","Copy");copy.className="ghost";copy.onclick=()=>copyText(copy,m.text);tools.append(copy);
- if(m.role==="user"&&Number.isInteger(index)){const edit=document.createElement("button");edit.className="ghost";edit.textContent="Edit · branch";edit.disabled=queueWorking||queueSubmitting;edit.onclick=async()=>{if(busy||queueWorking||queueSubmitting||!confirm("Create an edited branch? The original conversation remains unchanged."))return;try{const r=await api("fork-message",{id:current(),index});await refresh(r.id);await load(r.id);$("task").value=m.text;updateLength();navigate("chat");$("task").focus();status("Edited branch created. Review and send your revised message.");}catch(e){status(e.message);}};tools.append(edit);}
+ if(m.role==="user"&&Number.isInteger(index)){const edit=document.createElement("button");edit.className="ghost";edit.textContent="Edit · branch";edit.dataset.editBranch="true";edit.disabled=queueWorking||queueSubmitting;edit.onclick=async()=>{if(busy||queueWorking||queueSubmitting||!confirm("Create an edited branch? The original conversation remains unchanged."))return;try{const r=await api("fork-message",{id:current(),index});await refresh(r.id);await load(r.id);$("task").value=m.text;updateLength();navigate("chat");$("task").focus();status("Edited branch created. Review and send your revised message.");}catch(e){status(e.message);}};tools.append(edit);}
  div.append(tools);$("transcript").append(div);
 }
 let historyBefore=null,historyTotal=0,historyShown=0,loadGeneration=0;
@@ -412,6 +412,7 @@ function current(){if(!selected)throw Error("Create or select a conversation on 
 
 function route(){return {id:current(),mode:$("mode").value,public:$("public").checked,live_quota:$("autoQuota").checked,context_mode:$("contextMode").value};}
 function bind(id,fn){
+ $(id).dataset.queueLock="true";
  $(id).addEventListener("click",async()=>{
   if(busy||queueWorking||queueSubmitting)return;busy=true;const buttons=Array.from(document.querySelectorAll("button"));buttons.forEach(b=>{if(b.id!=="nativeStop"&&b.id!=="projectStop"&&b.id!=="theme"&&!b.dataset.page)b.disabled=true;});
   try{if(syncPromise)await syncPromise;status("Working…");await fn();}catch(e){status(e.message||"Operation failed");}
@@ -629,6 +630,8 @@ bind("grant",async()=>{const calls=Number($("calls").value);if(!confirm("Authori
 function requestId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
 function queueControls(state,changed=true){
  queueWorking=state.working;
+ for(const b of document.querySelectorAll("button[data-queue-lock]")){if(queueWorking&&!b.disabled){b.disabled=true;b.dataset.queueDisabled="true";}else if(!queueWorking&&b.dataset.queueDisabled){b.disabled=false;delete b.dataset.queueDisabled;}}
+ for(const b of document.querySelectorAll("button[data-edit-branch]"))b.disabled=queueWorking||queueSubmitting;
  $("conversation").disabled=queueWorking||queueSubmitting;
  $("chatQueue").hidden=!state.jobs.length&&!state.paused;
  $("queueHeading").textContent=state.paused?"Queue paused · resolve the failed request":state.jobs.filter(j=>j.state==="waiting").length+" waiting · messages run in order";
@@ -712,7 +715,7 @@ async function sendMessage(retry=false){
   }
   $("chatError").hidden=false;$("chatError").textContent+=($("chatError").textContent?"\n":"")+e.message;
   status("Queue submission not confirmed: "+e.message);
- }finally{queueSubmitting=false;$("send").disabled=false;$("conversation").disabled=queueWorking;}
+ }finally{queueSubmitting=false;$("send").disabled=false;$("conversation").disabled=queueWorking;for(const b of document.querySelectorAll("button[data-edit-branch]"))b.disabled=queueWorking;}
 }
 $("resumeQueue").onclick=async()=>{try{await api("chat-resume",{id:current()});await pollQueue();}catch(e){status(e.message);}};
 setInterval(()=>{if(uiReady&&selected&&!busy)pollQueue();},500);
@@ -753,6 +756,7 @@ async function refreshWorkflowCheckpoint(id){
  if(selected!==id)return;
  $("resumeProjectWorkflow").hidden=!w.exists||w.phase==="blocked";
  $("discardProjectWorkflow").hidden=!w.exists;
+ $("cancelAutoWorkflow").hidden=!w.auto_due;
  $("workflowCheckpoint").hidden=!w.exists;
  $("workflowCheckpoint").textContent=w.exists?"Saved checkpoint · "+w.done+"/"+w.total+" steps · "+w.phase+(w.inflight?" · last request may have been interrupted: "+w.inflight:"")+(w.error?" · "+w.error:"")+(w.auto_due?" · auto-resume after "+new Date(w.auto_due*1000).toLocaleString():""):"";
  if(w.auto_plan&&!w.exists){$("workflowCheckpoint").hidden=false;$("workflowCheckpoint").textContent="Automatic workflow completed. Reopen its saved plan for review.";const list=await api("plans",{id});if(selected!==id)return;const sel=$("savedPlans");if(!Array.from(sel.options).some(o=>o.value===w.auto_plan)){for(const p of list.plans){if(!Array.from(sel.options).some(o=>o.value===p.id)){const o=document.createElement("option");o.value=p.id;o.textContent=(p.applied?"Applied":"Pending")+" · "+p.files.join(", ");sel.append(o);}}sel.value=w.auto_plan;}}
@@ -773,6 +777,7 @@ let workflowPollBusy=false;
 setInterval(async()=>{if(workflowPollBusy||!uiReady||!selected||busy||page!=="projects")return;workflowPollBusy=true;try{await refreshWorkflowCheckpoint(selected);}catch(e){}finally{workflowPollBusy=false;}},2500);
 bind("projectWorkflow",()=>runProjectWorkflow(false));
 bind("resumeProjectWorkflow",()=>runProjectWorkflow(true));
+bind("cancelAutoWorkflow",async()=>{const id=current();await api("workflow-auto-cancel",{id,confirm:true});await refreshWorkflowCheckpoint(id);status("Automatic resume cancelled. Checkpoint retained.");});
 bind("discardProjectWorkflow",async()=>{if(!confirm("Discard the saved staged changes? No project source will be changed."))return;const id=current();await api("workflow-discard",{id,confirm:true});await refreshWorkflowCheckpoint(id);status("Checkpoint discarded.");});
 $("projectStop").onclick=async()=>{try{const r=await api("project-stop");status(r.requested?"Stop requested; current model call may finish first.":"No project workflow is running.");}catch(e){status(e.message);}};
 bind("apply",async()=>{if(!plan||!confirm("Apply these reviewed changes to the existing workspace?")){status("Cancelled.");return;}const id=current();const r=await api("apply",{id,plan,confirm:true});plan="";$("apply").hidden=true;await load(id,false);status("Applied: "+r.files.join(", ")+". Review git diff and run trusted tests.");});

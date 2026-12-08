@@ -70,5 +70,9 @@ class PythonGate:
                 except (OSError, subprocess.TimeoutExpired):
                     pass
             if result.returncode != 0 or not re.search(r"\bRan [1-9]\d* tests?\b", report):
-                raise AcceptanceFailure("Candidate failed the isolated acceptance tests. Check the selected test contracts; raw logs remain local.")
+                failed=re.findall(r"^(?:FAIL|ERROR): ([A-Za-z0-9_. ()-]{1,160})$",report,re.MULTILINE)[:10]
+                names=", ".join(failed)
+                raise AcceptanceFailure("Candidate failed the isolated acceptance tests."+
+                                        (" Failing test identifiers: "+names if names else "")+
+                                        " Raw logs remain local.")
             return edits

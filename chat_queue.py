@@ -42,7 +42,8 @@ class ChatQueue:
             raise ValueError("Invalid image attachment.")
         digest=hashlib.sha256(json.dumps(payload,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
         # This is local data validation, not a model request.
-        history.get_chat(chat)
+        scope=history.get_chat(chat)
+        stamp=getattr(self.app,"_provider_stamp",lambda:None)()
         with self.lock:
             if self.closed:
                 raise ValueError("Studio is closing.")
@@ -63,7 +64,7 @@ class ChatQueue:
                         j["state"]="dismissed"
                         j.pop("payload",None)
                 self.paused.discard(chat)
-            self.jobs[key]={"id":key,"chat":chat,"digest":digest,"payload":payload,"state":"waiting","retry":payload.get("retry") is True,"created":time.monotonic()}
+            self.jobs[key]={"id":key,"chat":chat,"digest":digest,"payload":payload,"state":"waiting","retry":payload.get("retry") is True,"created":time.monotonic(),"stamp":stamp,"scope":(scope["root"],scope["notes"])}
             self._changed(chat)
             self._start()
             return {"accepted":True,"request_id":key}
@@ -80,6 +81,9 @@ class ChatQueue:
                     job["state"]="running"
                     self._changed(job["chat"])
                 try:
+                    scope=history.get_chat(job["chat"])
+                    if (scope["root"],scope["notes"])!=job["scope"] or getattr(self.app,"_provider_stamp",lambda:None)()!=job["stamp"]:
+                        raise ValueError("Project scope or provider policy changed since submission; review and send again.")
                     baseline=history.chat_page(job["chat"])["total"]
                     with self.lock:
                         job["baseline"]=baseline

@@ -118,7 +118,10 @@ class Application:
         reason=str(exc).lower()
         if not any(s in reason for s in ("429","rate limit","quota limit","cooldown active")):
             return
-        due=self._quota_due(state["public"])
+        try:
+            due=self._quota_due(state["public"])
+            stamp=self._provider_stamp()
+        except (ValueError,OSError):return
         if due is None:return
         chat=state["chat_id"]
         with self.auto_lock:
@@ -128,7 +131,7 @@ class Application:
             if attempts>=3 or due>started+86460:return
             if prior and prior.get("timer"):prior["timer"].cancel()
             job={"id":state["id"],"chat":chat,"due":due,"attempts":attempts,"started":started,
-                 "stamp":self._provider_stamp(),"public":state["public"],"timer":None}
+                 "stamp":stamp,"public":state["public"],"timer":None}
             self.workflow_auto[chat]=job
             self._arm_workflow(job,max(1,due-time.time()))
 
@@ -523,6 +526,10 @@ class Application:
                 result["auto_due"]=job["due"] if job else None
             result["auto_plan"]=self.workflow_results.get(chat_id,"")
             return result
+        if action=="workflow-auto-cancel":
+            if data.get("confirm") is not True:raise ValueError("Confirm cancelling automatic resume.")
+            self._auto_cancel(chat_id)
+            return {"cancelled":True}
         if action=="workflow-discard":
             if data.get("confirm") is not True:
                 raise ValueError("Confirm discarding the local staged checkpoint.")
@@ -584,7 +591,7 @@ class Application:
                 raise ValueError("Codex supervision requires Smart or Quality mode and two authorized premium invocations for a new workflow (remaining authorized calls: "+str(needed)+").")
             checkpoint=saved or {"version":1,"id":uuid.uuid4().hex,"chat_id":chat_id,"root":str(Path(c["root"]).resolve()),
                                  "task":task,"context":context,"names":names,"new":new,"tests":tests,
-                                 "codex":use_codex,"public":data.get("public") is True}
+                                 "codex":use_codex,"public":data.get("public") is True,"notes":c["notes"]}
             checkpoint["error"]=""
             worker=smart.Router("free",0,data.get("public") is True,attempts=3)
             supervisor=worker
@@ -608,7 +615,8 @@ class Application:
                 self.progress={"state":"Starting project workflow","model":"","text":""}
             try:
                 plan=workspace.prepare_multistep(c["root"],context,names,new,supervisor,worker,gate,
-                                                 self.event,self.project_stop.is_set,checkpoint=checkpoint,save=workspace.save_workflow)
+                                                 self.event,self.project_stop.is_set,checkpoint=checkpoint,save=workspace.save_workflow,
+                                                 objective=task+"\nProject notes:\n"+checkpoint.get("notes",""))
                 if self.project_stop.is_set():
                     raise ValueError("Project workflow stopped. No project files were written.")
                 result=store(plan,getattr(supervisor,"last_model",""))
@@ -728,7 +736,7 @@ class Handler(BaseHTTPRequestHandler):
                 # workspace or native session. Resolve waiting messages first.
                 if queue.state(data.get("id",""))["working"]:
                     raise ValueError("Chat queue is running. Wait for it to finish or remove waiting messages.")
-                if action not in ("quota","quota-refresh","quota-manual","grant","integrations","provider-list","connection-list"):
+                if action not in ("quota","quota-refresh","quota-manual","grant","integrations","provider-list","connection-list","workflow-auto-cancel"):
                     raise ValueError("Resolve or dismiss the paused chat queue before changing this setting.")
             if data.get("action") == "progress":
                 self.json_reply(200, self.server.app.snapshot_progress())

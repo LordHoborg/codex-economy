@@ -212,6 +212,23 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(worker.premium_left,0)
         self.assertEqual((self.workspace/"main.py").read_text(),"answer=1\n")
 
+    def test_free_workflow_auto_resume_requires_known_cooldown_and_opt_in(self):
+        app=desktop.Application()
+        state={"chat_id":self.identifier,"id":"a"*32,"codex":False,"public":False,"phase":"implementation"}
+        import time
+        with patch.object(app,"_quota_due",return_value=time.time()+60),patch.object(app,"_provider_stamp",return_value=("fixture",)),patch.object(app,"_arm_workflow") as arm:
+            app._schedule_workflow(state,{},ValueError("HTTP 429"))
+            self.assertFalse(app.workflow_auto)
+            app._schedule_workflow(state,{"auto_resume":True},ValueError("validation failed"))
+            self.assertFalse(app.workflow_auto)
+            app._schedule_workflow({**state,"codex":True},{"auto_resume":True},ValueError("HTTP 429"))
+            self.assertFalse(app.workflow_auto)
+            app._schedule_workflow(state,{"auto_resume":True},ValueError("HTTP 429"))
+            self.assertIn(self.identifier,app.workflow_auto)
+            arm.assert_called_once()
+            app._auto_cancel(self.identifier)
+            self.assertFalse(app.workflow_auto)
+
     def test_native_cannot_spend_without_quota(self):
         chat={"source":"Codex","native_id":self.native_id,"root":str(self.workspace)}
         with patch.object(native_runtime.economy,"quota_status",return_value={"allowed":False}),patch.object(native_runtime,"Runtime") as cls:
