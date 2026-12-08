@@ -198,9 +198,13 @@ def ask(prompt, model, public, max_tokens=1024):
         raise ValueError("Output limit must be 1–2048 tokens.")
     if model != "openrouter/free" and not model.endswith(":free"):
         raise ValueError("Only explicit :free models or openrouter/free are allowed.")
-    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    import profiles
+    key=profiles.get_key("openrouter","OPENROUTER_API_KEY",provider.profile)
     if not key:
-        raise ValueError("Set OPENROUTER_API_KEY in your local environment. Never paste it into chat.")
+        raise ValueError("Connect an OpenRouter key in Studio or the local environment.")
+    health=smart.load_health()
+    if health.get("provider:openrouter",{}).get("until",0)>__import__("time").time():
+        raise ValueError("OpenRouter provider cooldown is active.")
     if model != "openrouter/free" and model not in free_models():
         raise ValueError("Model is not currently listed with zero pricing.")
     body = {"model": model, "messages": [
@@ -208,7 +212,12 @@ def ask(prompt, model, public, max_tokens=1024):
         {"role": "user", "content": prompt}],
         "max_tokens": max_tokens, "stream": False,
         "provider": {"max_price": {"prompt": 0, "completion": 0}, "data_collection": "deny"}}
-    response = request_json("/chat/completions", body, key)
+    try:
+        response=smart.transport(provider,"/chat/completions",body)
+    except smart.Unavailable as exc:
+        if exc.provider_wide:
+            smart.record(health,smart.Candidate(provider,model),False,0,exc.cooldown,True)
+        raise ValueError(str(exc)) from None
     if response.get("error"):
         raise ValueError("Provider returned an error; no paid fallback.")
     try:
