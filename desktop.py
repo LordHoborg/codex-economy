@@ -88,6 +88,16 @@ class Application:
         if action == "codex-import":
             return {"id": history.store_import(codex_reader.read_thread(data["native_id"]),
                                                 data.get("account", "Local"))}
+        if action == "refresh-native":
+            c = history.refresh_native(chat_id)
+            return {"imported": len(c["imported"]), "studio_turns": len(c["messages"])}
+        if action == "context-preview":
+            mode = data.get("context_mode", "balanced")
+            if mode not in history.CONTEXT_MODES:
+                raise ValueError("Unknown context mode.")
+            result = history.context_details(chat_id, data.get("task", ""), history.CONTEXT_MODES[mode])
+            result.pop("prompt", None)
+            return result
         if action == "native":
             args, root = history.native_command(chat_id)
             return {"command": "economy-studio native " + chat_id, "root": root,
@@ -135,7 +145,10 @@ class Application:
             task = data.get("task", "").strip()
             if not task or len(task) > 12000:
                 raise ValueError("Enter a task of up to 12000 characters.")
-            prompt = history.context(chat_id, task)
+            mode = data.get("context_mode", "balanced")
+            if mode not in history.CONTEXT_MODES:
+                raise ValueError("Unknown context mode.")
+            prompt = history.context(chat_id, task, history.CONTEXT_MODES[mode])
             history.add_message(chat_id, "user", task)
             def run(router):
                 with self.progress_lock:
