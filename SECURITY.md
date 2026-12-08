@@ -11,8 +11,8 @@
 
 ## Local history and browser interface
 
-- History import is read-only and limited to recognized visible user/assistant text. Imported content may still contain secrets or confidential code.
-- Remote providers are public-only by default. Explicitly marking a task public authorizes its selected history, notes, prompt and files for eligible public providers. Trust a private provider only after reviewing its terms.
+- History import and automatic linked transcript refresh are read-only and limited to recognized visible user/assistant text. Studio rejects divergent local snapshots and does not write external-model replies into native history. Imported content may still contain secrets or confidential code.
+- Remote providers are public-only by default. The temporary public-only permission in Settings & quota applies to the selected conversation, authorizing its selected history, notes, prompt and files for eligible public providers. It is not persisted across conversations/restarts. Trust a private provider only after reviewing its terms.
 - The local SQLite database and saved plans contain plaintext source and conversations. Keep CODEX_ECONOMY_HOME outside Git repositories. Use disk encryption and OS-level permissions if needed; Studio does not encrypt these files. Back them up responsibly and remove unneeded plans separately.
 - The desktop webview and portable browser server bind only to 127.0.0.1. The native window has no exposed JavaScript-to-Python bridge and uses private mode with debugging disabled. External provider sign-in opens the provider in the external browser. Remote mobile access is not enabled. The random fragment token, exact Host/Origin checks and token header protect ordinary local browser requests. Do not expose the port to the internet, embed it in another site or share the session URL. This is not a hardened multi-user server. It is not safe against malicious software already running as your OS user.
 - The optional Windows installer downloads desktop dependencies from PyPI into a per-user isolated environment. No administrator privileges or account credentials are requested.

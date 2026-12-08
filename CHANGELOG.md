@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.15.0 — Clean chat and local native sync
+## 0.15.0 — Clean chat and local native sync (consolidated main)
+
+- Consolidate the prior development branch histories; keep the clean-sync implementation and the safer temporary conversation permission rather than the alternate persistent global public-data approval.
+- Make main the single installation source, separate historical notes from current setup, and document upgrades, troubleshooting, native integration limits and permissions.
+- Fix browser test navigation locators to identify navigation buttons instead of also matching the body page marker.
 
 - Reduce chat chrome to a single title row and a compact composer. Move diagnostics, history paging, and refresh into a conversation details menu.
 - Remove repetitive chat consent text; use existing persistent per-connection private-data trust in Providers. Optional public-only permission remains in Settings.

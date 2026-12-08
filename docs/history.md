@@ -47,6 +47,12 @@ An API key generally grants inference access, not access to a consumer app's cha
 
 Only user and assistant text is imported. A stable ID allows repeated imports to refresh the same source snapshot. Missing IDs are derived from contents, so changed exports without stable IDs may create another copy.
 
+## Linked local history refresh (0.15)
+
+Studio checks the selected linked local transcript on startup/selection and when its window regains focus, without model inference or native writes. Compatible appended native messages are reconciled conservatively, and Studio-only turns and unsent drafts are retained. The conversation details menu displays sync status and offers manual refresh. Divergent or unavailable history is reported rather than silently merged. Existing format and retention limits apply. This is not a cloud-wide live sync service.
+
+The reverse direction is not automatic: external-model Studio replies are not guaranteed to appear in the original Codex/Claude UI. Official native resume, reviewed handoff and explicit Send via Codex remain available under their own permissions and quota. App Server model-context injection does not by itself establish visible transcript parity. Never edit original rollout files or native databases to imitate a native turn.
+
 ## What happens to new work?
 
 Studio saves new turns, workspace paths, project notes and edit plans on your own machine. Changing models does not create a new chat. Reimporting the same source/account/session updates only its imported snapshot and retains Studio turns, notes and the chosen workspace. The imported block and Studio block remain visibly distinct; refreshing the native snapshot does not merge or chronologically interleave independent edits to both systems.

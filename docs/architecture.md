@@ -1,4 +1,4 @@
-# Architecture — 0.5.0 preview
+# Architecture — 0.15.0 preview
 
 ## Components
 
@@ -8,7 +8,10 @@
 - native_window.py: OS webview window, no JavaScript-to-Python API bridge, loopback server lifecycle.
 - install_desktop.py / Install Studio.cmd: per-user Windows application install and shortcuts with isolated optional dependencies.
 - history.py: SQLite local conversation snapshots, account/source grouping, durable Studio turns, workspace paths, notes, transcript import and native CLI command.
-- codex_reader.py: optional read-only official app-server list/read and rate-limit RPC client.
+- codex_reader.py: optional read-only official App Server list/read and rate-limit RPC client.
+- native_runtime.py / integrations.py: explicit native Codex resume/turn bridge, local integration inventory and reviewed memory/MCP inspection.
+- tool_gateway.py: allowlisted, approval-gated bounded tool operations.
+- preferences.py / profiles.py / usage.py: local non-secret settings, connection-specific configuration and request metadata.
 - project_index.py: bounded local file suggestions without upload.
 - smart.py: provider registry, catalog discovery, health-aware ranking, cooldown, privacy filters, free-first or premium routing.
 - connections.py: official provider directory, metadata-only catalog, direct model IDs, optional OS credential vault and OpenRouter headless PKCE authorization.
@@ -30,13 +33,13 @@
 
 ## History boundaries
 
-The Studio database is application-owned. Native Codex and Claude Code transcripts are read-only source snapshots. Reimport refreshes the source portion without modifying Studio turns. Native resume delegates to the original installed CLI; a user may copy a bounded Studio-only handoff into that conversation. Linked native snapshots can refresh on demand. A separately approved Codex queue operation can send the reviewed handoff through the official CLI, subject to quota guard and premium allowance; queue acceptance does not guarantee completion. Web account exports and arbitrary model APIs do not imply access to native chat history or the right to write into it.
+The Studio database is application-owned. Native Codex and Claude Code transcripts are read-only source snapshots. Reimport refreshes the source portion without modifying Studio turns. Native resume delegates to the original installed CLI; a user may copy a bounded Studio-only handoff into that conversation. Linked native snapshots can refresh on demand and when the selected conversation regains focus. Compatible appended history is reconciled without inference or writes to native history; divergent snapshots are reported. External-model Studio messages remain local unless the user uses a supported reviewed native handoff. A separately approved Codex queue operation can send the reviewed handoff through the official CLI, subject to quota guard and premium allowance; queue acceptance does not guarantee completion. Web account exports and arbitrary model APIs do not imply access to native chat history or the right to write into it.
 
 ## Security and operations
 
 Desktop and portable browser requests bind to 127.0.0.1 on an ephemeral port. The private URL includes a random session token in its fragment; API calls require the correct Host, same Origin and token header. No CORS, external JavaScript, public listener or user-generated HTML rendering. This protects against ordinary cross-origin access but is not a hardened multi-user server; protect the URL and local machine.
 
-No model-controlled arbitrary shell commands. Selected source is validated, but model output and imported text remain untrusted. Docker isolation is defense in depth, not a security guarantee. Local files, history and plans are not encrypted by this app. Single interactive process is the supported operating mode.
+No model-controlled arbitrary shell commands. Private-data trust is saved per connection and revocable; public-only permission is temporary and conversation-specific. Native inference, tool execution, and premium invocations require separate approvals. Selected source is validated, but model output and imported text remain untrusted. Docker isolation is defense in depth, not a security guarantee. Local files, history and plans are not encrypted by this app. Single interactive process is the supported operating mode.
 
 ## Remaining work
 
