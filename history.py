@@ -55,6 +55,9 @@ def connect():
         seq INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
         role TEXT NOT NULL, text TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', created TEXT NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id,seq)")
+    db.execute("""CREATE TABLE IF NOT EXISTS branch_origins (
+        chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+        origin_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE)""")
     db.execute("""CREATE TABLE IF NOT EXISTS execution_scopes (
         chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
         revision TEXT NOT NULL, scope TEXT NOT NULL, chat_root TEXT NOT NULL, access TEXT NOT NULL DEFAULT 'workspace')""")
@@ -1178,6 +1181,11 @@ def repair_codex_history():
     return {"repaired":repaired,"cached_only":unavailable,"filtered":filtered,"visible":len(list_chats())}
 
 
+def branch_origin(identifier):
+    with connect() as db:
+        row=db.execute("SELECT origin_id FROM branch_origins WHERE chat_id=?",(identifier,)).fetchone()
+        return row[0] if row else None
+
 def fork_before(identifier,index):
     """Create a Studio branch containing only the messages before an edited turn."""
     c=get_chat(identifier)
@@ -1191,4 +1199,7 @@ def fork_before(identifier,index):
     with connect() as db:
         db.execute("UPDATE chats SET imported=?,notes=? WHERE id=?",
                    (json.dumps([{"role":m["role"],"text":m["text"]} for m in messages[:index]],ensure_ascii=False),c["notes"],new))
+        prior=db.execute("SELECT origin_id FROM branch_origins WHERE chat_id=?",(identifier,)).fetchone()
+        origin=prior[0] if prior else identifier
+        db.execute("INSERT INTO branch_origins(chat_id,origin_id) VALUES(?,?)",(new,origin))
     return new

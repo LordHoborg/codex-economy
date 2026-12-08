@@ -393,6 +393,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                 exec_action=action
             step={"op":op,"state":"pending","model":getattr(router,"last_model","")}
             if "path" in action:step["path"]=action["path"]
+            if op=="terminal":step["cwd"]=action["cwd"]
             if "index" in action:step["index"]=action["index"]
             if op in ("request_command","terminal"):step["command_sha256"]=hashlib.sha256(json.dumps(action["argv"],ensure_ascii=False).encode()).hexdigest()
             receipt["steps"].append(step);save()

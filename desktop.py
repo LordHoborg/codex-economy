@@ -193,7 +193,7 @@ class Application:
             self.workflow_auto.clear()
 
     def _approve_agent_command(self,chat_id,scope,argv,cwd=None):
-        pending={"nonce":secrets.token_urlsafe(18),"chat":chat_id,"target":scope["target"] or "local computer",
+        pending={"nonce":secrets.token_urlsafe(18),"chat":chat_id,"target":(scope["target"]+(" (port "+str(scope["port"])+")" if scope.get("port") else "")) if scope["target"] else "local computer",
                  "root":cwd or scope["root"],"argv":list(argv),"decision":None,"event":threading.Event()}
         with self.agent_approval_lock:self.agent_approval=pending
         self.event("context","Waiting for explicit command approval")

@@ -46,12 +46,13 @@ class LongChatTests(unittest.TestCase):
         calls=[]
         def opener(request,timeout):
             body=json.loads(request.data)
-            self.assertTrue(body["stream"])
             self.assertTrue(body["messages"][-1]["content"].endswith(task))
             self.assertEqual(timeout,120)
-            calls.append(body["model"])
+            calls.append((body["model"],body["stream"]))
             if len(calls)==1:
                 raise urllib.error.URLError(socket.timeout("private URL omitted"))
+            if len(calls)==2:
+                raise ConnectionResetError("interrupted fallback")
             res=MagicMock()
             res.headers={"Content-Type":"text/event-stream"}
             source=io.BytesIO(b'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n')
@@ -62,10 +63,25 @@ class LongChatTests(unittest.TestCase):
             build.return_value.open.side_effect=opener
             result=app.dispatch({"action":"chat","id":chat,"task":task,"mode":"free","public":False,"context_mode":"balanced","stream":False})
         self.assertEqual(result["answer"],"OK")
-        self.assertEqual(len(calls),2)
-        self.assertNotEqual(calls[0],calls[1])
+        self.assertEqual(len(calls),3)
+        self.assertEqual(calls[0],(calls[1][0],True))
+        self.assertFalse(calls[1][1])
+        self.assertTrue(calls[2][1])
+        self.assertNotEqual(calls[0][0],calls[2][0])
         self.assertEqual(history.get_chat(chat)["messages"][-2]["text"],task)
         self.assertNotIn("provider:cloudflare",smart.load_health())
+
+    def test_interrupted_stream_recovers_without_model_switch(self):
+        router=smart.Router("free",0,False)
+        events=[]
+        with patch.object(streaming,"stream_complete",side_effect=smart.Unavailable("Connection closed before complete streaming response",30,False)) as stream,patch.object(smart,"complete",return_value="Recovered") as complete:
+            self.assertEqual(router.run("Answer the question.",stream=True,on_event=lambda k,v:events.append((k,v))),"Recovered")
+            stream.assert_called_once();complete.assert_called_once()
+            self.assertEqual(stream.call_args.args[0].id,complete.call_args.args[0].id)
+            self.assertIn(("context","Recovering interrupted stream with a non-streaming request"),events)
+        with patch.object(streaming,"stream_complete",side_effect=smart.Unavailable("HTTP 403",3600,True)),patch.object(smart,"complete") as complete:
+            with self.assertRaises(ValueError):smart.Router("free",0,False).run("Answer.",stream=True,on_event=lambda *_:None)
+            complete.assert_not_called()
 
     def test_safe_transport_error_categories(self):
         for exc,expected,wide in [

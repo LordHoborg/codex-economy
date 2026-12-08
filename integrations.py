@@ -213,6 +213,10 @@ def ssh_target(command):
 
 def ssh_source(chat):
     if chat.get("source")=="Codex":return chat
+    origin=history.branch_origin(chat["id"]) if chat.get("id") else None
+    if origin:
+        c=history.get_chat(origin)
+        if c["source"]=="Codex":return c
     title=re.sub(r"(?:\s*\(edited\))+\s*$","",chat.get("title",""),flags=re.I)
     if title==chat.get("title"):return None
     matches=[c for c in history.list_chats() if c["source"]=="Codex" and c["root"]==chat.get("root") and c["title"]==title]
