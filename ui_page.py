@@ -160,7 +160,7 @@ function isBranch(c){return c.source==="Studio"&&/\(edited\)\s*$/i.test(c.title)
 function displayTitle(c){const base=c.title.replace(/(?:\s*\(edited\))+\s*$/i,"");return isBranch(c)?base+" · Edited branch · "+c.id.slice(0,5):c.title;}
 function visibleChat(c){return !isBranch(c)||$("showBranches").checked||c.id===selected;}
 function renderChats(){
- const list=$("chatList");list.replaceChildren();$("chatCount").textContent="("+chats.filter(c=>!isBranch(c)).length+" + "+chats.filter(isBranch).length+" branches)";const q=$("chatSearch").value.toLowerCase();const groups=new Map();
+ const list=$("chatList");list.replaceChildren();$("chatCount").textContent="("+chats.filter(c=>!isBranch(c)).length+(chats.some(isBranch)?" + "+chats.filter(isBranch).length+" branches":"")+")";const q=$("chatSearch").value.toLowerCase();const groups=new Map();
  for(const c of chats){
   if(!visibleChat(c))continue;
   if(![c.title,c.source,c.account,c.root].join(" ").toLowerCase().includes(q))continue;
@@ -229,7 +229,7 @@ async function refresh(preferred=selected){
  if(selected)await load(selected,false);else {clearChat();await persist({last_chat:""});}renderChats();
 }
 function clearChat(){
- selected="";plan="";$("historyBar").hidden=true;$("welcome").hidden=false;$("transcript").hidden=true;$("composer").hidden=true;chatTitle="Welcome to Economy Studio";chatOrigin="";updateHeader();
+ ++loadGeneration;selected="";plan="";$("historyBar").hidden=true;$("welcome").hidden=false;$("transcript").hidden=true;$("composer").hidden=true;chatTitle="Welcome to Economy Studio";chatOrigin="";updateHeader();
  $("root").value="";$("notes").value="";$("transcript").replaceChildren();$("public").checked=false;
  $("diff").hidden=true;$("apply").hidden=true;$("nativeInfo").textContent="";$("handoff").hidden=true;$("copyHandoff").hidden=true;$("queueHandoff").hidden=true;$("savedPlans").replaceChildren();
 }
@@ -252,7 +252,7 @@ async function load(id,reset=true){
  const gen=++loadGeneration;
  const c=await api("get-page",{id});
  if(gen!==loadGeneration)return;
-selected=id;$("welcome").hidden=true;$("transcript").hidden=false;$("composer").hidden=false;renderChats();
+selected=id;fillConversationSelect(id);$("welcome").hidden=true;$("transcript").hidden=false;$("composer").hidden=false;renderChats();
  chatTitle=displayTitle(c);chatOrigin=(isBranch(c)?"Edited snapshot · not linked to live Codex":c.source+" / "+c.account)+(c.partial?" · Partial import":"")+" · New messages stay in Studio";updateHeader();
  $("root").value=c.root;$("notes").value=c.notes;
  $("sendNative").hidden=c.source!=="Codex";if(reset){$("nativeResult").hidden=true;$("memoryPreview").value="";$("nativeMCPView").hidden=true;$("nativeMCPView").textContent="";$("toolOutput").value="";$("toolTask").value="";toolNonce="";toolPlanChat="";$("queueHandoff").hidden=true;$("public").checked=false;$("chatPublic").checked=false;attachments=[];renderAttachments();$("chatError").hidden=true;$("task").value="";$("projectTask").value="";$("files").value="";$("newFiles").value="";$("tests").value="";$("suggestions").replaceChildren();$("filePreview").hidden=true;$("filePreview").textContent="";$("nativeInfo").textContent="";$("handoff").hidden=true;$("copyHandoff").hidden=true;plan="";$("diff").hidden=true;$("apply").hidden=true;}
