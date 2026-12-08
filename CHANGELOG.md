@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0 — Chat presentation
+
+- Refine conversation header, assistant and user cards, model labels, composer and footer in both themes.
+- Render a safe Markdown subset with mixed Persian/English direction, LTR code blocks, raw message and code copying, and no active model-provided HTML or remote resources.
+- Keep privacy confirmation visible; make explanatory text collapsible. Preserve provider configuration and routing.
+- Prevent selecting conversations before initial setup completes; add browser regression coverage.
+
 ## 0.13.0 — Long chat and verified settings
 
 - Enable Cloudflare SSE and prefer streaming for long chat; extend socket and routing budgets, distinguish safe transport failure categories, and avoid provider-wide blocking for model timeouts.
