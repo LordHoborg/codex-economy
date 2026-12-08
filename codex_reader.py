@@ -134,14 +134,30 @@ def refresh_quota():
     economy.record_quota(weekly, short, days, source="official Codex app-server snapshot")
     return economy.quota_status()
 
-def list_threads(limit=100):
+def list_threads(limit=100, cursor=None, archived=False, search=""):
+    """Read one bounded native page; the caller can request the next cursor."""
+    if cursor is not None and (not isinstance(cursor, str) or len(cursor) > 16000):
+        raise ValueError("Invalid history cursor.")
+    if not isinstance(search, str) or len(search) > 200:
+        raise ValueError("Search text must be under 200 characters.")
+    params = {"limit": min(100, max(1, limit)), "currentAccountOnly": True,
+              "archived": bool(archived)}
+    if cursor:
+        params["cursor"] = cursor
+    if search:
+        params["searchTerm"] = search
     with Reader() as reader:
-        result = reader.call("thread/list", {"limit": min(100, max(1, limit)), "currentAccountOnly": True})
+        result = reader.call("thread/list", params)
     data = result.get("data")
     if not isinstance(data, list):
         raise ValueError("Thread listing is not supported.")
-    return [{"id": t["id"], "title": t.get("name") or t.get("preview") or "Codex conversation",
-             "root": t.get("cwd") or ""} for t in data if isinstance(t, dict) and isinstance(t.get("id"), str)]
+    next_cursor = result.get("nextCursor")
+    if not isinstance(next_cursor, str) or not next_cursor or next_cursor == cursor:
+        next_cursor = None
+    return {"threads": [{"id": t["id"], "title": t.get("name") or t.get("preview") or "Codex conversation",
+                         "root": t.get("cwd") or ""} for t in data
+                        if isinstance(t, dict) and isinstance(t.get("id"), str)],
+            "next_cursor": next_cursor}
 
 def read_thread(identifier):
     import history
