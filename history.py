@@ -198,7 +198,7 @@ def recover_projection(account="Local",directory=None,offset=0,limit=60):
     account=clip(account.strip(),80) or "Local"
     with connect() as db:
         imported={r[0] for r in db.execute("SELECT native_id FROM chats WHERE source='Codex' AND account=? AND imported!='[]'",(account,))}
-    entries=sorted(catalog.values(),key=lambda r:r["id"])
+    entries=sorted(catalog.values(),key=lambda r:r["id"])[:15000]
     total=len(entries)
     selected=entries[offset:offset+limit]
     recovered=0
@@ -266,14 +266,13 @@ def parse_codex(path):
                 item=p["item"]
                 item_id=item.get("id")
                 if not isinstance(item_id,str) or item_id not in completed_ids:
-                    before=len(completed)
                     append_native_item(completed,item)
                     if isinstance(item_id,str) and len(completed_ids)<15000:
                         completed_ids.add(item_id)
         elif row.get("type") == "response_item" and p.get("type") == "message":
             append_text(responses, p.get("role"), text_content(p.get("content")))
         if not first_user:
-            first_user=next((m["text"] for m in list(events)+list(responses) if m["role"]=="user"),"")
+            first_user=next((m["text"] for m in list(events)+list(responses)+list(completed) if m["role"]=="user"),"")
     if not meta.get("id"):
         raise ValueError("No supported Codex session metadata.")
     source=meta.get("source")
