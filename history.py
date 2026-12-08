@@ -175,9 +175,82 @@ def cap_messages(messages):
         selected.append(m)
     return list(reversed(selected)), partial
 
+
+def append_native_item(messages,item):
+    kind=item.get("type","")
+    if kind in ("userMessage","UserMessage","user_message"):
+        content=text_content(item.get("content")) or item.get("text","")
+        append_text(messages,"user",content)
+    elif kind in ("agentMessage","AgentMessage","agent_message"):
+        content=item.get("text") or text_content(item.get("content"))
+        append_text(messages,"assistant",content)
+
+def recover_projection(account="Local",directory=None,offset=0,limit=60):
+    """Recover visible local SQLite item projections, marked partial (lineage may be absent)."""
+    if type(offset) is not int or not 0<=offset<=15000 or type(limit) is not int or not 1<=limit<=100:
+        raise ValueError("Invalid projection page.")
+    home=codex_home()
+    if directory:
+        candidate=Path(directory).expanduser()
+        if (candidate/"session_index.jsonl").is_file() or any(candidate.glob("state_*.sqlite")):
+            home=candidate
+    catalog,_,_=native_catalog(home)
+    account=clip(account.strip(),80) or "Local"
+    with connect() as db:
+        imported={r[0] for r in db.execute("SELECT native_id FROM chats WHERE source='Codex' AND account=? AND imported!='[]'",(account,))}
+    entries=sorted(catalog.values(),key=lambda r:r["id"])
+    total=len(entries)
+    selected=entries[offset:offset+limit]
+    recovered=0
+    status="not found"
+    databases=sorted((p for p in home.glob("thread_history_*.sqlite") if p.is_file() and not p.is_symlink() and re.fullmatch(r"thread_history_\d+\.sqlite",p.name)),key=lambda p:int(p.stem.split("_")[-1]),reverse=True)
+    for path in databases:
+        conn=None
+        try:
+            conn=sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)
+            conn.execute("PRAGMA query_only=ON")
+            cols={r[1] for r in conn.execute("PRAGMA table_info(thread_items)")}
+            if not {"thread_id","rollout_ordinal","item_json","item_type"}.issubset(cols):
+                continue
+            status="read"
+            for entry in selected:
+                if entry["id"] in imported:
+                    continue
+                items=conn.execute("""SELECT CASE WHEN length(item_json)<=? THEN item_json ELSE NULL END
+                  FROM thread_items WHERE thread_id=? AND item_type IN ('userMessage','agentMessage')
+                  ORDER BY rollout_ordinal DESC LIMIT ?""",(MAX_LINE,entry["id"],MAX_MESSAGES+1)).fetchall()
+                messages=[]
+                for (raw,) in reversed(items):
+                    if not raw:
+                        continue
+                    try:
+                        item=json.loads(raw)
+                        if isinstance(item,dict):
+                            append_native_item(messages,item)
+                    except (ValueError,TypeError):
+                        continue
+                try:
+                    record=make_record("Codex",entry["id"],entry["root"],messages,entry["title"])
+                except ValueError:
+                    continue
+                record["partial"]=True
+                record["locator"]="official:codex"
+                record["native_updated"]=entry["updated"]
+                store_import(record,account)
+                recovered+=1
+            break
+        except (sqlite3.Error,OSError,ValueError):
+            status="unavailable"
+        finally:
+            if conn is not None:
+                conn.close()
+    return {"recovered":recovered,"status":status,"total":total,"next_offset":offset+len(selected) if status=="read" and offset+len(selected)<total else None}
+
 def parse_codex(path):
     meta, events, responses = {}, deque(maxlen=MAX_MESSAGES+1), deque(maxlen=MAX_MESSAGES+1)
     stats={"omitted":0}
+    completed=deque(maxlen=MAX_MESSAGES+1)
+    completed_ids=set()
     first_user=""
     for row in read_jsonl(path,MAX_CODEX_FILE,stats):
         p = row.get("payload")
@@ -189,6 +262,14 @@ def parse_codex(path):
             kind = p.get("type")
             if kind in ("user_message", "agent_message") and p.get("kind") not in ("environment_context", "user_instructions", "developer_instructions"):
                 append_text(events, "user" if kind == "user_message" else "assistant", p.get("message"))
+            elif kind=="item_completed" and isinstance(p.get("item"),dict):
+                item=p["item"]
+                item_id=item.get("id")
+                if not isinstance(item_id,str) or item_id not in completed_ids:
+                    before=len(completed)
+                    append_native_item(completed,item)
+                    if isinstance(item_id,str) and len(completed_ids)<15000:
+                        completed_ids.add(item_id)
         elif row.get("type") == "response_item" and p.get("type") == "message":
             append_text(responses, p.get("role"), text_content(p.get("content")))
         if not first_user:
@@ -212,8 +293,14 @@ def parse_codex(path):
             messages=responses
         elif covers and not any(m["role"]=="assistant" for m in events) and any(m["role"]=="assistant" for m in responses):
             messages=responses
+    if any(m["role"]=="user" for m in completed) and len(completed)>len(messages):
+        # Completed lifecycle records are another mirror. Prefer them only if they
+        # cover the retained user turns in order; never concatenate mirrors.
+        cursor=iter(m["text"] for m in completed if m["role"]=="user")
+        if all(any(candidate==wanted for candidate in cursor) for wanted in (m["text"] for m in messages if m["role"]=="user")):
+            messages=completed
     record = make_record("Codex", str(meta["id"]), meta.get("cwd", ""), list(messages), clean_title(meta.get("title", "")) or first_user[:100])
-    record["partial"] = record["partial"] or stats["omitted"]>0 or len(events)>MAX_MESSAGES or len(responses)>MAX_MESSAGES
+    record["partial"] = record["partial"] or stats["omitted"]>0 or len(events)>MAX_MESSAGES or len(responses)>MAX_MESSAGES or len(completed)>MAX_MESSAGES
     record["locator"] = str(path.resolve())
     record["native_updated"] = dt.datetime.fromtimestamp(path.stat().st_mtime,dt.timezone.utc).isoformat()
     return record
