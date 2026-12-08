@@ -102,17 +102,28 @@ class Runtime(codex_reader.Reader):
         self.thread_id=identifier
         result=self.call("thread/resume",{"threadId":identifier,"cwd":root,
                          "sandbox":"read-only","approvalPolicy":"on-request","approvalsReviewer":"user","excludeTurns":True})
-        if result.get("thread",{}).get("id")!=identifier:
+        thread=result.get("thread",{})
+        if thread.get("id")!=identifier:
             raise ValueError("Native thread mismatch. No turn started.")
+        status=thread.get("status",{})
+        if not isinstance(status,dict) or status.get("type")!="idle":
+            raise ValueError("Native thread is not confirmed idle. Close other active work before continuing.")
+        if thread.get("canAcceptDirectInput") is False:
+            raise ValueError("Native thread does not accept direct input.")
+        effective=result.get("sandbox",{})
+        if not isinstance(effective,dict) or effective.get("type")!="readOnly" or effective.get("networkAccess") is True:
+            raise ValueError("Could not verify the native read-only shell policy. No turn started.")
         return result
 
     def run_turn(self,task):
+        if self.turn_id is not None:
+            raise ValueError("Native thread already reported an active turn.")
         if self.stop and self.stop.is_set():
             raise ValueError("Cancelled before native turn.")
         result=self.call("turn/start",{"threadId":self.thread_id,
                     "input":[{"type":"text","text":task,"text_elements":[]}],
                     "approvalPolicy":"on-request","approvalsReviewer":"user",
-                    "sandboxPolicy":{"type":"readOnly"}})
+                    "sandboxPolicy":{"type":"readOnly","networkAccess":False}})
         received=result.get("turn",{}).get("id")
         if not isinstance(received,str) or (self.turn_id and self.turn_id!=received):
             raise ValueError("Native turn outcome uncertain; inspect the original session.")
