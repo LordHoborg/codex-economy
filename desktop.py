@@ -83,7 +83,8 @@ class Application:
         if action == "import":
             return history.import_export(data["path"], data["source"], data.get("account", "Local"))
         if action == "codex-list":
-            return {"threads": codex_reader.list_threads()}
+            return codex_reader.list_threads(cursor=data.get("cursor"), archived=data.get("archived") is True,
+                                             search=data.get("search", ""))
         if action == "codex-import":
             return {"id": history.store_import(codex_reader.read_thread(data["native_id"]),
                                                 data.get("account", "Local"))}
