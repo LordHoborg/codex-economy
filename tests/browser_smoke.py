@@ -309,3 +309,39 @@ class BrowserSmoke(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 worker.join(timeout=5)
+
+    def test_return_to_studio_refreshes_native_without_losing_draft(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            path=root/"rollout.jsonl"
+            rows=[{"type":"session_meta","payload":{"id":"fixture-local","cwd":str(root)}},
+                  {"type":"event_msg","payload":{"type":"user_message","message":"Original question"}},
+                  {"type":"event_msg","payload":{"type":"agent_message","message":"Original answer"}}]
+            path.write_text("\n".join(json.dumps(x) for x in rows)+"\n",encoding="utf-8")
+            with patch.dict(os.environ,{"CODEX_ECONOMY_HOME":str(root/"state"),"CODEX_HOME":str(root/"codex")}), patch("codex_reader.read_thread") as rpc:
+                identifier=history.store_import(history.parse_codex(path))
+                server=desktop.make_server()
+                worker=threading.Thread(target=server.serve_forever,daemon=True)
+                worker.start()
+                try:
+                    with sync_playwright() as pw:
+                        browser=pw.chromium.launch(headless=True)
+                        page=browser.new_page()
+                        page.goto("http://"+server.host+"/#"+server.token)
+                        expect(page.locator("#status")).to_contain_text("Ready. Import")
+                        page.locator("#conversation").select_option(identifier)
+                        expect(page.locator("#transcript")).to_contain_text("Original answer")
+                        expect(page.locator("#status")).to_have_text("Ready.")
+                        page.locator("#task").fill("Unsaved draft")
+                        rows.append({"type":"event_msg","payload":{"type":"user_message","message":"New native question"}})
+                        rows.append({"type":"event_msg","payload":{"type":"agent_message","message":"New native answer"}})
+                        path.write_text("\n".join(json.dumps(x) for x in rows)+"\n",encoding="utf-8")
+                        page.evaluate("window.dispatchEvent(new Event('focus'))")
+                        expect(page.locator("#transcript")).to_contain_text("New native answer")
+                        expect(page.locator("#task")).to_have_value("Unsaved draft")
+                        rpc.assert_not_called()
+                        browser.close()
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    worker.join(timeout=5)
