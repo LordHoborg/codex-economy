@@ -1,0 +1,160 @@
+"""Local integration discovery. Never read or export credential stores.
+
+Inventory is passive; CLI checks are explicit and use the user's existing OS
+identity. No discovered command, MCP server, skill or SSH target is executed
+automatically. No inventory is sent to an inference provider.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import tomllib
+
+import history
+
+MAX_CONFIG=512*1024
+SAFE_NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.@:-]{0,199}$")
+
+def read_text(path, limit=MAX_CONFIG):
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size>limit:
+            return ""
+        return path.read_text(encoding="utf-8-sig",errors="replace")
+    except OSError:
+        return ""
+
+def names(value):
+    return sorted(k for k in value if isinstance(k,str) and SAFE_NAME.fullmatch(k))[:100] if isinstance(value,dict) else []
+
+def codex_executable():
+    # A user may set an absolute path to the official binary when the desktop
+    # installation has not put it on PATH. Do not search arbitrary workspaces.
+    override=os.environ.get("ECONOMY_CODEX_EXECUTABLE","")
+    if override:
+        p=Path(override).expanduser()
+        if p.is_absolute() and p.is_file() and p.name.lower() in ("codex","codex.exe"):
+            return str(p)
+        return None
+    return shutil.which("codex")
+
+def config_summary(path):
+    raw=read_text(path)
+    try:
+        config=tomllib.loads(raw) if raw else {}
+    except (ValueError,TypeError):
+        return {"present":path.is_file(),"parsed":False,"mcp":[],"plugins":[]}
+    return {"present":path.is_file(),"parsed":bool(raw),
+            "mcp":names(config.get("mcp_servers")),
+            "plugins":names(config.get("plugins"))}
+
+def ssh_aliases(home):
+    # Literal Host names only. Do not expand Match exec, ProxyCommand,
+    # environment substitutions or dynamic configuration.
+    result=set()
+    root=home/".ssh"
+    pending=[root/"config"]
+    visited=set()
+    while pending and len(visited)<30:
+        path=pending.pop()
+        try:
+            if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()) or path in visited:
+                continue
+        except (OSError,ValueError):
+            continue
+        visited.add(path)
+        for line in read_text(path).splitlines():
+            try:
+                parts=shlex.split(line,comments=True,posix=True)
+            except ValueError:
+                continue
+            if len(parts)<2:
+                continue
+            if parts[0].lower()=="host":
+                result.update(x for x in parts[1:] if SAFE_NAME.fullmatch(x) and "@" not in x)
+            elif parts[0].lower()=="include":
+                for pattern in parts[1:]:
+                    p=Path(pattern.replace("~/.ssh/", ""))
+                    if not p.is_absolute() and ".." not in p.parts and "%" not in pattern and "$" not in pattern:
+                        try:
+                            pending.extend(x for x in list(root.glob(str(p)))[:30] if x.is_file())
+                        except (OSError,ValueError,NotImplementedError):
+                            pass
+    return sorted(result)[:100]
+
+def memory_candidates(home,root=None):
+    """Only conventional instruction/memory files; no auth.json or raw logs."""
+    paths=[("Codex global instructions",home/"AGENTS.md"),
+           ("Codex memory summary",home/"memories"/"memory_summary.md"),
+           ("Codex memory",home/"memories"/"MEMORY.md")]
+    if root:
+        paths.extend([("Project instructions",root/"AGENTS.md"),
+                      ("Project instructions override",root/"AGENTS.override.md"),
+                      ("Claude project instructions",root/"CLAUDE.md")])
+    result=[]
+    for label,p in paths:
+        if not p.is_symlink() and p.is_file():
+            try:
+                result.append({"label":label,"size":p.stat().st_size,"id":label})
+            except OSError:
+                pass
+    return result,dict(paths)
+
+def inventory(root=""):
+    home=Path.home()
+    codex=history.codex_home()
+    project=Path(root).expanduser().resolve() if root and Path(root).is_dir() else None
+    global_config=config_summary(codex/"config.toml")
+    project_config=config_summary(project/".codex"/"config.toml") if project else None
+    memories,_=memory_candidates(codex,project)
+    skills=set()
+    for folder in (codex/"skills",home/".agents"/"skills",project/".agents"/"skills" if project else None):
+        if folder and folder.is_dir() and not folder.is_symlink():
+            try:
+                for p in list(folder.iterdir())[:200]:
+                    if not p.is_symlink() and SAFE_NAME.fullmatch(p.name) and (p/"SKILL.md").is_file():
+                        skills.add(p.name)
+            except OSError:
+                pass
+    return {"codex":bool(codex_executable()),"codex_home_present":codex.is_dir(),
+            "claude":bool(shutil.which("claude")),"git":bool(shutil.which("git")),
+            "github":bool(shutil.which("gh")),"vercel":bool(shutil.which("vercel")),
+            "ssh":bool(shutil.which("ssh")),"ssh_agent_hint":bool(os.environ.get("SSH_AUTH_SOCK")),
+            "ssh_aliases":ssh_aliases(home),"global_config":global_config,
+            "project_config":project_config,"skills":sorted(skills)[:100],"memory":memories,
+            "project_selected":bool(project),"note":"Detected locally, not authenticated or tested. Hosted integrations may not be visible."}
+
+def preview_memory(identifier,root=""):
+    project=Path(root).expanduser().resolve() if root and Path(root).is_dir() else None
+    _,paths=memory_candidates(history.codex_home(),project)
+    if identifier not in paths:
+        raise ValueError("Select a known local memory or instructions file.")
+    content=read_text(paths[identifier],limit=100000)
+    if not content:
+        raise ValueError("Memory file unavailable, empty or over 100 KB.")
+    # Local-only preview; never inject automatically. The user must review before copying.
+    return {"text":content,"note":"Local preview. Review for secrets before using as model context."}
+
+def check(service,root=""):
+    """Read-only identity checks using installed official CLI; suppress all raw output."""
+    commands={"github":("gh","auth","status"),"vercel":("vercel","whoami"),
+              "codex":("codex","login","status"),"claude":("claude","auth","status"),
+              "ssh-agent":("ssh-add","-l")}
+    if service not in commands:
+        raise ValueError("Unknown integration check.")
+    args=commands[service]
+    executable=codex_executable() if service=="codex" else shutil.which(args[0])
+    if not executable:
+        raise ValueError("Official executable not found on PATH.")
+    # Do not pass keys that Studio loaded for model providers to these processes.
+    env={k:v for k,v in os.environ.items() if not re.search(r"API_KEY|TOKEN|PASSWORD|SECRET",k,re.I)}
+    # Identity checks deliberately run outside untrusted project configuration.
+    try:
+        result=subprocess.run([executable,*args[1:]],cwd=str(Path.home()),env=env,
+                              stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15)
+    except (OSError,subprocess.TimeoutExpired):
+        raise ValueError("Integration check failed or timed out.") from None
+    return {"service":service,"ok":result.returncode==0,
+            "note":"Existing CLI identity check only; no model inference or remote modification."}
