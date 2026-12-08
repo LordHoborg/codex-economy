@@ -29,6 +29,16 @@ PRESETS = {
     "cloudflare": ("https://api.cloudflare.com/client/v4/accounts", "CLOUDFLARE_API_TOKEN", "verified-free"),
     "anthropic": ("https://api.anthropic.com/v1", "ANTHROPIC_API_KEY", "paid"),
 }
+# Official Workers Free access examples and currently documented paid-only list.
+# Catalog presence alone does not establish entitlement. Unknown new models
+# need explicit user verification before they can be used.
+CF_FREE_AUTO = {"@cf/google/gemma-4-26b-a4b-it":262144,
+                "@cf/zai-org/glm-4.7-flash":131072,
+                "@cf/openai/gpt-oss-20b":128000}
+CF_PAID_ONLY = frozenset(("@cf/moonshotai/kimi-k2.6","@cf/moonshotai/kimi-k2.7-code",
+    "@cf/zai-org/glm-5.2","@cf/zai-org/glm-5.3","@cf/zai-org/glm-5.3-flash",
+    "@cf/deepseek-ai/deepseek-v4-flash-0731","@cf/deepseek-ai/deepseek-v4-pro-0813"))
+GROQ_FREE_TPM = {"qwen/qwen3.8-27b":8000,"openai/gpt-oss-20b":8000,"openai/gpt-oss-120b":8000}
 MAX_CONTEXT = 110000
 MAX_OUTPUT = 4096
 MAX_ATTEMPTS = 5
@@ -184,6 +194,50 @@ def rate_delay(error,provider):
             pass
     return delay
 
+def http_failure(error, provider, endpoint):
+    code=error.code
+    if code==429:
+        return Unavailable("HTTP 429: rate or quota limit",rate_delay(error,provider.name),True)
+    if code==413:
+        return Unavailable("HTTP 413: request exceeds provider size or token allowance",0,False)
+    if code==403 and provider.name=="cloudflare" and endpoint!="/models":
+        # A model entitlement rejection is not an account-wide outage.
+        known=[]
+        try:
+            payload=json.loads(error.read(65536))
+            known=[x.get("code") for x in payload.get("errors",[]) if isinstance(x,dict) and type(x.get("code")) is int]
+        except (ValueError,TypeError,AttributeError,OSError):
+            pass
+        if 5035 in known:
+            return Unavailable("HTTP 403: Cloudflare model requires paid access (5035)",3600,False)
+        return Unavailable("HTTP 403: model access denied; check plan or Workers AI token permissions",120,False)
+    return Unavailable("HTTP "+str(code),3600 if code in (401,402,403) else 120,code in (401,402,403))
+
+def cooldown_note(health,key):
+    item=health.get(key,{})
+    until=item.get("until",0)
+    try:
+        seconds=max(0,math.ceil(until-time.time()))
+    except (ValueError,TypeError,OverflowError):
+        return "invalid cooldown metadata"
+    reason=item.get("reason") or "previous failure (legacy record)"
+    return str(reason)+"; retry in "+str(seconds)+"s"
+
+def clear_recoverable_health(provider):
+    """Clear obsolete non-quota failures on explicit retest; never known 429."""
+    health=load_health()
+    key="provider:"+provider
+    for k,item in health.items():
+        if not isinstance(item,dict) or not (k==key or k.startswith(provider+"/")):
+            continue
+        reason=item.get("reason","")
+        # Old records do not distinguish 403 from real quota exhaustion.
+        # Leave unknown active account-wide locks for the reported expiry.
+        if reason and ("403" in reason or "401" in reason or "413" in reason or "Network" in reason):
+            item["until"]=0
+    save_health(health)
+    return health
+
 def transport(provider, endpoint, body=None):
     if provider.access == "discovery" and endpoint != "/models":
         raise Unavailable("Discovery-only provider cannot perform inference", 3600, True)
@@ -227,11 +281,7 @@ def transport(provider, endpoint, body=None):
         return result
     except urllib.error.HTTPError as error:
         observed_headers=error.headers
-        code = error.code
-        if code == 429:
-            raise Unavailable("Rate limit", rate_delay(error,provider.name), True) from None
-        raise Unavailable("HTTP " + str(code), 3600 if code in (401, 402, 403) else 120,
-                          code in (401, 402, 403)) from None
+        raise http_failure(error,provider,endpoint) from None
     except (urllib.error.URLError, TimeoutError, ValueError, OSError):
         raise Unavailable("Network or response error", 120, True) from None
     finally:
@@ -258,7 +308,11 @@ def discover(provider):
         valid = isinstance(model, str) and (re.fullmatch(r"@(?:cf|hf)/[A-Za-z0-9_./:+-]{1,175}", model) if provider.name=="cloudflare" else MODEL.fullmatch(model))
         if not valid:
             continue
+        if provider.name=="cloudflare" and model in CF_PAID_ONLY:
+            continue
         if provider.models and model not in provider.models:
+            continue
+        if provider.name=="cloudflare" and not provider.models and model not in CF_FREE_AUTO:
             continue
         if provider.name == "cloudflare":
             task = item.get("task", {})
@@ -284,6 +338,8 @@ def discover(provider):
             context = int(item.get("context_length") or item.get("context_window") or 0)
         except (ValueError, TypeError):
             context = 0
+        if provider.name=="cloudflare" and not context:
+            context=CF_FREE_AUTO.get(model,0)
         arch=item.get("architecture") or {}
         modalities=arch.get("input_modalities",[]) if isinstance(arch,dict) else []
         vision=(provider.name=="openrouter" and "image" in modalities) or (provider.name=="groq" and model=="qwen/qwen3.8-27b")
@@ -301,7 +357,7 @@ def save_health(health):
     # Metadata only. Single interactive process supported; concurrent writes can lose statistics.
     economy.atomic_write(health_path(), json.dumps(health, indent=2) + "\n")
 
-def record(health, candidate, ok, elapsed, cooldown=0, provider_wide=False, validated=False, checked=False):
+def record(health, candidate, ok, elapsed, cooldown=0, provider_wide=False, validated=False, checked=False, reason=""):
     item = health.setdefault(candidate.id, {})
     item["success"] = int(item.get("success", 0)) + int(ok)
     item["failure"] = int(item.get("failure", 0)) + int(not ok)
@@ -309,8 +365,11 @@ def record(health, candidate, ok, elapsed, cooldown=0, provider_wide=False, vali
     item["checked"] = int(item.get("checked", 0)) + int(checked or validated)
     item["latency"] = round(0.7 * float(item.get("latency", elapsed)) + 0.3 * elapsed, 3)
     item["until"] = time.time() + cooldown if cooldown else 0
+    item["reason"] = "" if ok else str(reason)[:200]
     if provider_wide:
-        health.setdefault("provider:" + candidate.provider.name, {})["until"] = time.time() + cooldown
+        shared=health.setdefault("provider:" + candidate.provider.name, {})
+        shared["until"] = time.time() + cooldown
+        shared["reason"] = str(reason)[:200]
     save_health(health)
 
 def complexity(prompt):
@@ -460,7 +519,7 @@ class Router:
                 self.discovery_notes.append(p.name+": cloud data permission required")
                 continue
             if self.health.get("provider:" + p.name, {}).get("until", 0) > time.time():
-                self.discovery_notes.append(p.name+": cooldown active")
+                self.discovery_notes.append(p.name+": cooldown active ("+cooldown_note(self.health,"provider:"+p.name)+")")
                 continue
             cached = self.catalog_cache.get(p)
             if cached and time.monotonic() - cached[0] < 60 and p.billing != "subscription":
@@ -477,7 +536,9 @@ class Router:
                     result.extend(models)
                     if not models:self.discovery_notes.append(p.name+": no eligible catalog models")
                 except Unavailable as e:
-                    self.health.setdefault("provider:" + p.name, {})["until"] = time.time() + e.cooldown
+                    shared=self.health.setdefault("provider:" + p.name, {})
+                    shared["until"] = time.time() + e.cooldown
+                    shared["reason"] = str(e)[:200]
                     save_health(self.health)
                     self.discovery_notes.append(p.name+": "+str(e))
                     print("Discovery skipped: " + p.name + " (" + str(e) + ")", file=sys.stderr)
@@ -498,6 +559,7 @@ class Router:
         started=time.monotonic()
         candidates = self.candidates()
         tried = set()
+        oversized=set()
         failures=[]
         failed_validation = False
         for attempt in range(self.attempts):
@@ -506,6 +568,13 @@ class Router:
                 break
             choices = [c for c in candidates if c.id not in tried and (not images or c.vision) and eligible(
                 c, self.health, self.public, self.mode, self.premium_left, min(full_size,fallback_size))]
+            choices=[c for c in choices if c.provider.name not in oversized]
+            # Known free Groq TPM is a request budget, not the advertised context window.
+            # Leave space for system framing and a usable response; preserve the task.
+            rejected=[c for c in choices if c.provider.name=="groq" and c.model in GROQ_FREE_TPM and min(full_size,fallback_size)+512+256>GROQ_FREE_TPM[c.model]]
+            if rejected:
+                failures.append("Groq: current prompt exceeds estimated free-tier request budget; use a larger eligible provider or shorten the task")
+                choices=[c for c in choices if c not in rejected]
             if not choices:
                 break
             free = [c for c in choices if not c.premium]
@@ -533,22 +602,34 @@ class Router:
             if on_event:
                 on_event("route", c.id)
             try:
-                selected_prompt = fallback_prompt if fallback_prompt and c.context and c.context < full_size + MAX_OUTPUT else prompt
+                request_output=output_tokens
+                groq_limit=GROQ_FREE_TPM.get(c.model) if c.provider.name=="groq" else None
+                use_small=bool(fallback_prompt and ((c.context and c.context<full_size+MAX_OUTPUT) or (groq_limit and full_size+output_tokens+256>groq_limit)))
+                selected_prompt = fallback_prompt if use_small else prompt
+                if groq_limit:
+                    request_output=min(output_tokens,max(1,groq_limit-(fallback_size if use_small else full_size)-256))
                 if selected_prompt is not prompt and on_event:
                     on_event("context", "Reduced context to fit model")
                 request_prompt = selected_prompt + ("\nPrevious candidate failed local validation. Produce a corrected result following the requested format." if failed_validation else "")
                 if images:
-                    answer=complete(c,request_prompt,output_tokens,images=images,allow_partial=True)
+                    answer=complete(c,request_prompt,request_output,images=images,allow_partial=True)
                 elif stream and on_event and validate is None and c.provider.billing != "subscription":
                     from streaming import stream_complete
-                    answer = stream_complete(c, request_prompt, output_tokens, lambda text: on_event("delta", text))
+                    answer = stream_complete(c, request_prompt, request_output, lambda text: on_event("delta", text))
                 elif on_event and validate is None:
-                    answer = complete(c, request_prompt, output_tokens, allow_partial=True)
+                    answer = complete(c, request_prompt, request_output, allow_partial=True)
                 else:
-                    answer = complete(c, request_prompt, output_tokens)
+                    answer = complete(c, request_prompt, request_output)
                 value = validate(answer) if validate else answer
             except Unavailable as e:
-                record(self.health, c, False, time.monotonic() - start, e.cooldown, e.provider_wide)
+                record(self.health, c, False, time.monotonic() - start, e.cooldown, e.provider_wide,reason=str(e))
+                if str(e).startswith("HTTP 413"):
+                    if fallback_prompt and selected_prompt==prompt and fallback_size<full_size:
+                        # One smaller attempt on a different eligible candidate; never loop over equal-sized requests.
+                        full_size=fallback_size
+                        prompt=fallback_prompt
+                    else:
+                        oversized.add(c.provider.name)
                 failures.append(c.id+": "+str(e))
                 print("Switch: " + str(e), file=sys.stderr)
                 if on_event:
@@ -607,5 +688,5 @@ def probe_models(limit=3):
             save_health(r.health)
             print(c.id, "pass" if passed else "fail", "synthetic probe")
         except Unavailable as e:
-            record(r.health, c, False, time.monotonic() - start, e.cooldown, e.provider_wide)
+            record(r.health, c, False, time.monotonic() - start, e.cooldown, e.provider_wide,reason=str(e))
             print(c.id, "unavailable")
