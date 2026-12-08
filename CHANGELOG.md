@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — History fidelity and desktop polish
+
+- Read Codex native session index titles; filter recognized injected context, skip context-only/internal agent sessions, recover compatible omitted turns without concatenating mirrors.
+- Repair previously imported local Codex chats in place; preserve Studio messages, notes, IDs and plans. Missing originals are reported separately.
+- Group conversation sidebar by source/account/project, handle right-to-left titles, refine light/dark controls, navigation icons, provider cards and service-specific forms.
+- Keep catalog diagnostics separate from connection setup and expose connection status. No changes to provider quota policy.
+
 ## 0.5.0 — Desktop workspace preview
 
 - Dedicated pywebview OS window and Windows per-user installer with Start menu/desktop shortcuts; portable browser fallback retained.
