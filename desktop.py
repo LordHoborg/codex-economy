@@ -21,6 +21,8 @@ import workspace
 import verification
 import project_index
 import codex_reader
+import integrations
+import native_runtime
 import connections
 import profiles
 import preferences
@@ -39,6 +41,8 @@ class Application:
         self.authorization = connections.OpenRouterAuthorization()
         self.routers = {}
         self.progress_lock = threading.Lock()
+        self.native_stop = threading.Event()
+        self.native_running = False
         self.progress = {"state":"idle","model":"","text":""}
 
     def event(self, kind, value):
@@ -76,6 +80,47 @@ class Application:
     def dispatch(self, data):
         action = data.get("action")
         chat_id = data.get("id", "")
+        if action == "integrations":
+            root=history.get_chat(chat_id)["root"] if chat_id else ""
+            return integrations.inventory(root)
+        if action == "integration-check":
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm the explicit CLI identity check.")
+            return integrations.check(data.get("service"))
+        if action == "integration-memory":
+            root=history.get_chat(chat_id)["root"] if chat_id else ""
+            return integrations.preview_memory(data.get("name"),root)
+        if action == "native-memory":
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm loading the original trusted Codex thread.")
+            return native_runtime.read_memory(history.get_chat(chat_id))
+        if action == "native-turn":
+            if data.get("confirm") is not True or self.premium_left<=0:
+                raise ValueError("Authorize a premium invocation in Settings and confirm the native operation.")
+            c=history.get_chat(chat_id)
+            native_runtime.validated_chat(c)
+            task=data.get("task","")
+            if not isinstance(task,str) or not task.strip() or len(task)>80000:
+                raise ValueError("Enter a native task up to 80,000 characters.")
+            if not economy.quota_status()["allowed"]:
+                raise ValueError("Codex quota guard blocked this operation.")
+            self.premium_left-=1
+            self.native_stop.clear()
+            self.native_running=True
+            with self.progress_lock:
+                self.progress={"state":"Native Codex","model":"Codex / original thread","text":""}
+            try:
+                result=native_runtime.continue_chat(c,task,self.event,self.native_stop)
+                try:
+                    record=codex_reader.read_thread(c["native_id"])
+                    history.store_import(record,c["account"])
+                    result["refreshed"]=True
+                except (ValueError,OSError):
+                    result["refreshed"]=False
+                result["premium"]=self.premium_left
+                return result
+            finally:
+                self.native_running=False
         if action == "preferences":
             return preferences.load()
         if action == "save-preferences":
@@ -410,6 +455,11 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Invalid request.")
+            if data.get("action") == "native-stop":
+                running=self.server.app.native_running
+                if running:self.server.app.native_stop.set()
+                self.json_reply(200,{"requested":running})
+                return
             if data.get("action") == "progress":
                 self.json_reply(200, self.server.app.snapshot_progress())
                 return
