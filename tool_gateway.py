@@ -84,7 +84,7 @@ def propose(chat,task,router):
             p=json.loads(answer)
         except (ValueError,TypeError):
             raise ValueError("Expected JSON proposal.") from None
-        if not isinstance(p,dict) or p.get("tool") not in choices:
+        if not isinstance(p,dict) or not isinstance(p.get("tool"),str) or p["tool"] not in choices:
             raise ValueError("Unsupported tool proposal.")
         if p["tool"] in ("read_file","ssh_probe"):
             field="path" if p["tool"]=="read_file" else "target"
