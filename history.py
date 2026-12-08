@@ -185,7 +185,7 @@ def append_native_item(messages,item):
         content=item.get("text") or text_content(item.get("content"))
         append_text(messages,"assistant",content)
 
-def recover_projection(account="Local",directory=None,offset=0,limit=60):
+def recover_projection(account="Local",directory=None,offset=0,limit=60,only_id=None):
     """Recover visible local SQLite item projections, marked partial (lineage may be absent)."""
     if type(offset) is not int or not 0<=offset<=15000 or type(limit) is not int or not 1<=limit<=100:
         raise ValueError("Invalid projection page.")
@@ -197,8 +197,8 @@ def recover_projection(account="Local",directory=None,offset=0,limit=60):
     catalog,_,_=native_catalog(home)
     account=clip(account.strip(),80) or "Local"
     with connect() as db:
-        imported={r[0] for r in db.execute("SELECT native_id FROM chats WHERE source='Codex' AND account=? AND imported!='[]'",(account,))}
-    entries=sorted(catalog.values(),key=lambda r:r["id"])[:15000]
+        imported={r[0]:json.loads(r[1]) for r in db.execute("SELECT native_id,imported FROM chats WHERE source='Codex' AND account=? AND imported!='[]'",(account,))}
+    entries=sorted((e for e in catalog.values() if only_id is None or e["id"]==only_id),key=lambda r:r["id"])[:15000]
     total=len(entries)
     selected=entries[offset:offset+limit]
     recovered=0
@@ -214,8 +214,6 @@ def recover_projection(account="Local",directory=None,offset=0,limit=60):
                 continue
             status="read"
             for entry in selected:
-                if entry["id"] in imported:
-                    continue
                 items=conn.execute("""SELECT CASE WHEN length(item_json)<=? THEN item_json ELSE NULL END
                   FROM thread_items WHERE thread_id=? AND item_type IN ('userMessage','agentMessage')
                   ORDER BY rollout_ordinal DESC LIMIT ?""",(MAX_LINE,entry["id"],MAX_MESSAGES+1))
@@ -240,8 +238,14 @@ def recover_projection(account="Local",directory=None,offset=0,limit=60):
                     record=make_record("Codex",entry["id"],entry["root"],list(reversed(messages)),entry["title"])
                 except ValueError:
                     continue
+                old=imported.get(entry["id"],[])
+                if old:
+                    merged=extend_latest(old,record["messages"])
+                    if len(merged)<=len(old):
+                        continue
+                    record["messages"],_=cap_messages(merged)
                 record["partial"]=True
-                record["locator"]="official:codex"
+                record["locator"]="" if old else "official:codex"
                 record["native_updated"]=entry["updated"]
                 store_import(record,account)
                 recovered+=1
@@ -771,7 +775,13 @@ def refresh_native(identifier):
     locator = c.get("locator","")
     if c["source"] == "Codex" and (locator == "official:codex" or not locator):
         import codex_reader
-        record = codex_reader.read_thread(c["native_id"])
+        try:
+            record = codex_reader.read_thread(c["native_id"])
+        except (ValueError,OSError):
+            outcome=recover_projection(c["account"],only_id=c["native_id"])
+            if outcome["recovered"]:
+                return get_chat(identifier)
+            raise ValueError("Original history could not be refreshed via CLI or compatible SQLite projection. Existing local copy preserved.") from None
     elif c["source"] in ("Codex","Claude Code") and locator:
         parser = parse_codex if c["source"] == "Codex" else parse_claude_code
         record = parser(Path(locator))
@@ -787,6 +797,8 @@ def refresh_native(identifier):
     if record["native_id"] != c["native_id"] or record["source"] != c["source"]:
         raise ValueError("Native transcript identity changed; refusing to replace history.")
     store_import(title_for_record(record,codex_titles() if c["source"]=="Codex" else {}),c["account"])
+    if c["source"]=="Codex":
+        recover_projection(c["account"],only_id=c["native_id"])
     return get_chat(identifier)
 
 def delete_chat(identifier):
