@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.10.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.11.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -39,6 +39,20 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.11 — native runtime and integration discovery
+
+Open **Integrations** to inspect the existing local environment. The scan does not request model inference or open a remote SSH session. It detects the installed Codex binary (including common per-user Windows locations), local CODEX_HOME, global/project MCP and plugin names, skill names, known memory/instruction files, installed GitHub/Vercel/Claude CLIs, literal SSH aliases and simple SSH targets in the selected original Codex log. It does not read authentication stores, export secrets, or execute discovered commands. If necessary set ECONOMY_CODEX_EXECUTABLE to the absolute path of an official local Codex executable. CODEX_CLI_PATH is also recognized.
+
+**Memory:** select a local memory file and preview it, or use Read native thread memory on a linked idle Codex thread. The latter uses the experimental thread/memory/read RPC after native resume; availability depends on the installed CLI and memory configuration. Explicitly review a short excerpt before appending it to local project notes. Notes may be included in later permitted model requests. No native memory is automatically transferred to another provider.
+
+**Existing connections:** Check selected identity uses the installed CLI's existing OS login without exposing raw output. Test selected SSH connection uses a detected alias/target, existing SSH configuration/agent, strict known-host verification and a fixed remote marker after confirmation. It does not import historical passwords, private keys, explicit ports, or identity-file options. Existing SSH aliases are preferred. Read native Codex tool status uses the original thread's native MCP metadata after explicit approval; configured MCP servers may initialize. Only names, auth states, status and tool counts are displayed, not endpoint URLs or credentials. Hosted-only or remote-environment connections may not be reusable.
+
+**Send via Codex:** select an imported native Codex conversation with a valid local workspace. Refresh the official quota, grant a premium invocation in Settings, type a message and explicitly choose Send via Codex. The preview checks the existing native ChatGPT login and OpenAI provider, resumes the same idle thread through the official app-server, streams visible events, and can request turn interruption. It requires a verified read-only shell policy with network disabled and declines native approval requests. Existing configured MCP tools may have their own remote action permissions: use only trusted sessions. It does not auto-copy Studio-only messages into the native thread; use the existing reviewed handoff when needed. A completed native turn refreshes the local copy when supported. If the refresh fails, inspect the original session before retrying. Native turns consume real quota, not free credits. No automatic native fallback or token extraction is added.
+
+**Agent tools:** select an operation yourself or request a one-step suggestion from an eligible free model. The bounded gateway supports local Git status, one approved UTF-8 project file, GitHub repository metadata, Vercel project listing and a detected SSH connectivity probe. It does not execute model-written shell commands. Every operation requires explicit approval; output is local-only until you review and attach it to the chat draft. Existing reviewed edit plans remain available. Full autonomous tool loops, arbitrary remote execution, deployment, independent native MCP calls and Claude native turn integration are not implemented. Existing Claude CLI detection and resume-command workflow remain available.
+
+This is a local integration preview. A live compatible CLI, OS authentication, native session, and provider credentials have not been tested against each user's machine; CI uses deterministic fixtures.
 
 ## Version 0.10 — chat reliability
 
