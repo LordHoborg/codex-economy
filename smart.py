@@ -493,11 +493,15 @@ class Router:
         full_size = estimate_tokens(prompt)+(1024*len(images) if images else 0)
         fallback_size = estimate_tokens(fallback_prompt)+(1024*len(images) if images else 0) if fallback_prompt else full_size
         hard = complexity(task_hint or prompt) == "hard"
+        started=time.monotonic()
         candidates = self.candidates()
         tried = set()
         failures=[]
         failed_validation = False
         for attempt in range(self.attempts):
+            if time.monotonic()-started>100:
+                failures.append("Time budget reached before another attempt")
+                break
             choices = [c for c in candidates if c.id not in tried and (not images or c.vision) and eligible(
                 c, self.health, self.public, self.mode, self.premium_left, min(full_size,fallback_size))]
             if not choices:
