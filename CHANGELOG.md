@@ -1,16 +1,22 @@
 # Changelog
 
-## 0.2.0 — smart-router preview
+## 0.3.0 — Workspace and History preview
 
-- Independent Economy Studio terminal chat and task runner.
-- Free, smart and quality modes; opt-in bounded premium escalation.
-- Automatic OpenRouter free catalog discovery; direct Groq/NVIDIA adapters, local inference, official Codex bridge, native Claude Messages API and generic paid OpenAI-compatible adapters.
-- Provider-wide cooldown, Retry-After, parallel catalog discovery, opt-in Groq free-account discovery, bounded synthetic probes, local performance metadata and validation-aware ranking.
-- Explicit workspace snapshots, structured edit plans, diff, syntax checks, stale-file protection and optional restricted Docker Python tests.
-- Expanded English documentation and tests. No OpenCode dependency, no Google/Antigravity, no paid fallback in free mode.
-- Known limits: no durable conversation resume, general autonomous shell agent, live quota reading, arbitrary API price verification or measured quota savings.
+- Portable ZIP launcher (Windows command file and Python entry point).
+- Private local browser UI with source/account conversation dropdown, provider configuration, premium allowance, project notes and reviewable edits.
+- Durable SQLite conversation snapshots and Studio turns, read-only Codex/Claude Code local imports, supported Claude/ChatGPT/generic exports.
+- Optional official Codex app-server local thread list/read and rate-limit snapshots; native CLI resume and copyable handoff.
+- Local existing-project file suggestions, persistent plan reopen/apply workflow, bounded conversation context.
+- Optional live streaming preview for supported HTTP APIs, model-switch reset and actual selected model label.
+- Expanded offline and cross-platform tests; existing routing, quota, RTK and Docker acceptance features retained.
+- Known limits: no full cloud chat synchronization, original-provider transcript injection, general autonomous shell agent, verified dollar cap or measured real-account savings.
 
-## 0.1.0 — initial preview
+## 0.2.0 — Smart router preview
 
-- Local quota guard, OpenRouter free text helper and reversible Codex policy.
-- Optional upstream RTK integration, offline tests and documentation.
+- Independent terminal chat, free/smart/quality routing, model discovery, health metadata, cooldown and optional premium escalation.
+- Official OpenRouter, Groq, NVIDIA, local, Codex, Claude and custom API adapters.
+- Reviewable file edits and optional restricted Docker Python tests.
+
+## 0.1.0 — Initial preview
+
+- Local quota guard, OpenRouter text helper, reversible Codex policy, optional RTK integration.
