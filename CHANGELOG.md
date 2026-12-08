@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — History coverage and capacity dashboard
+
+- Desktop history scan follows all local pages, includes archived sessions, exposes total checked files, partial imports and skipped reasons.
+- Codex large-rollout recovery up to 256 MiB with bounded retained messages and explicit oversized-record omission.
+- Provider capacity cards before first inference, conversation count, OpenRouter/Cloudflare/Codex metadata refresh controls, timestamped Cloudflare account Neuron analytics and UTC reset.
+- No inference required to read account metadata; missing analytics remain unknown. Local scan and analytics limits still apply.
+
 ## 0.7.0 — Desktop identity and usage transparency
 
 - Custom multi-resolution Windows icon and shortcut assignment, best-effort native title-bar icon.
