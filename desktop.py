@@ -75,11 +75,14 @@ class Application:
             return preferences.load()
         if action == "save-preferences":
             return preferences.save(data.get("values",{}))
+        if action == "cloudflare-balance":
+            return connections.refresh_cloudflare_balance()
         if action == "openrouter-balance":
             return connections.refresh_openrouter_balance()
         if action == "usage":
             report=usage.report()
             report["profiles"]=profiles.directory()
+            report["providers"]=[{"name":p.name,"profile":p.profile,"ready":p.enabled(),"access":p.access,"billing":p.billing,"models":list(p.models)} for p in smart.providers()]
             report["codex"]=economy.quota_status()
             report["cooldowns"]={k[9:]:v.get("until",0) for k,v in smart.load_health().items() if k.startswith("provider:") and isinstance(v,dict)}
             return report
@@ -119,7 +122,7 @@ class Application:
             return history.repair_codex_history()
         if action == "scan":
             return history.scan_native(data["source"], data.get("account", "Local"),
-                                       directory=data.get("directory") or None)
+                                       directory=data.get("directory") or None,offset=data.get("offset",0),limit=data.get("limit",60))
         if action == "import":
             return history.import_export(data["path"], data["source"], data.get("account", "Local"))
         if action == "codex-list":
