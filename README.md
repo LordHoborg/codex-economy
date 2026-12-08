@@ -1,140 +1,167 @@
 # Codex Economy
 
-**Make your Codex quota last longer — without another subscription, a credential proxy, or a new IDE.**
+**Free-first coding, intelligent model switching, and optional premium escalation.**
 
-[![Tests](https://github.com/LordHoborg/codex-economy/actions/workflows/test.yml/badge.svg)](https://github.com/LordHoborg/codex-economy/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Codex Economy is an independent, local-first toolkit for reducing wasted context and keeping a weekly quota reserve. It works alongside the official Codex CLI, with optional RTK integration and a separate free-model advice path. It is an early preview, not an OpenAI product or a promise of unlimited Codex.
+Codex Economy is an independent, local-first coding toolkit. Its **Economy Studio** terminal interface can run without Codex, OpenCode, a Google account, or an additional subscription. Configure the official providers you already have access to, then let the router select eligible models, recover from rate limits and validate proposed code changes.
 
-## Quick start
+**Version 0.2.0 preview.** The router is implemented, not an unlimited inference service. Free access can end. No unofficial login bridge, shared keys, quota bypass or hidden paid fallback is included.
 
-Requirements: Python 3.11 or newer, Git, and an existing official Codex installation for Codex-specific features. No runtime Python dependencies. RTK and an OpenRouter API key are optional.
+## Install
 
-### Option A — install as a command
+Python 3.11+ and Git are required. No runtime Python packages, database, daemon or GPU are required for cloud APIs.
 
-If you already have [pipx](https://pipx.pypa.io/stable/installation/):
+With [pipx](https://pipx.pypa.io/stable/installation/):
 
 ```sh
-pipx install git+https://github.com/LordHoborg/codex-economy.git
+pipx install git+https://github.com/LordHoborg/codex-economy.git@v0.2-smart-router
+economy-studio --help
+```
+
+Without pipx:
+
+```sh
+git clone --branch v0.2-smart-router https://github.com/LordHoborg/codex-economy.git
+cd codex-economy
+python -m unittest discover -s tests -v
+python studio.py --help
+```
+
+Use python3 or py -3 where appropriate. Substitute python /absolute/path/to/studio.py for economy-studio in the examples. The branch is a development preview; review the pull request before production use.
+
+## Start in two steps
+
+1. Set at least one official API key in your local environment, or configure a trusted local inference server. Never paste API keys into the chat or repository. If OPENROUTER_API_KEY is already set, no further configuration is needed for its free catalog.
+2. Open the independent terminal chat:
+
+```sh
+economy-studio chat --public
+```
+
+Only send public or synthetic material with --public. Omit it for private data: only explicitly trusted providers or a configured local server will be eligible. No free key? Use a real local model or obtain an independent official key for one provider. No charge or $10 credit purchase is required by this project. Provider-specific signup requirements still apply.
+
+## Choose a mode
+
+| Mode | Decision policy |
+|---|---|
+| free (default) | Free catalog, verified free-only direct accounts, or local inference. Never invokes a premium adapter. |
+| smart | Try free first. Escalate after one hard-task failure or two ordinary failures when premium invocations have been authorized. |
+| quality | Prefer an eligible premium model when authorized, then fall back to eligible free/local models. |
+
+```sh
+economy-studio chat --public --mode smart --premium-calls 2
+```
+
+The premium call allowance covers the entire command or interactive session, including failures and timeouts. Default: zero. It is not a dollar cap. Set hard spending limits at the provider before authorizing paid requests. Codex calls can include multiple internal model turns; the allowance counts CLI invocations, not internal requests. See [routing and safety](docs/architecture.md).
+
+## Connect more providers (optional, one-time)
+
+| Provider | API key environment variable | Eligibility |
+|---|---|---|
+| OpenRouter | OPENROUTER_API_KEY | Discovers explicit :free models with zero advertised prices; requests zero prompt/completion pricing. |
+| Groq | GROQ_API_KEY | Official direct API; confirmed free-only account, approved models, expiring attestation. |
+| NVIDIA hosted NIM | NVIDIA_API_KEY | Official direct API; confirmed free-only access, approved models, expiring attestation; prototype terms may restrict commercial usage. |
+| Local Ollama-compatible server | None | Explicit local model allowlist; trusted loopback service, cloud routing must be disabled. |
+| Codex | Existing official CLI authentication | Optional subscription bridge; manual fresh quota reading and premium authorization. |
+| Anthropic Claude API | ANTHROPIC_API_KEY | Explicit paid model allowlist, premium authorization. |
+| Other OpenAI-compatible APIs | User-defined | Explicit HTTPS endpoint, key variable, paid model allowlist and premium authorization. |
+
+Direct APIs are independent of OpenRouter. Model discovery does not create accounts or assert that an arbitrary API is free. On direct APIs without machine-verifiable price metadata, free mode requires user-confirmed free-only access; recheck current terms and account status. No unknown new direct model is silently enabled. Automatic replacement is limited to already eligible models; new zero-price OpenRouter models are discovered automatically.
+
+Examples, provider links and instructions: [provider setup](docs/providers.md).
+
+## How routing works
+
+```text
+User task -> local policy and difficulty hint
+          -> discover eligible catalogs concurrently
+          -> rank models using validation, reliability and latency
+          -> free/local candidate -> local validation -> result
+          -> on failure: cooldown, alternate candidate
+          -> optional authorized premium escalation
+          -> bounded failure: defer, no hidden spending
+```
+
+```sh
+economy-studio providers
+economy-studio radar --public
+economy-studio health
+```
+
+Catalogs refresh on demand, with a 60-second in-session cache. Model history contains metadata only. Rate limits cool down the entire provider conservatively. Pricing changes and removed models are handled at catalog refresh; OpenRouter requests also include a zero-price filter. No repeated rapid retries to evade quotas.
+
+The score is based on observed performance and explicit quality priors, not fabricated coding benchmarks. Free-form chat has no automatic correctness test. Code tasks can have syntax checks and an optional independent acceptance test gate.
+
+## Work on code without Codex
+
+From the target project directory, explicitly select up to five small UTF-8 files:
+
+```sh
+economy-studio edit "Fix the calculation in this module" --file calculator.py --public
+```
+
+For a new file, explicitly use both --file and --new. The engine submits only approved file contents, validates structured edits and Python/JSON syntax, retries another eligible model if validation fails, and displays a unified diff. It saves a plan locally, but does not touch the project until approved.
+
+After reviewing the diff, use the actual plan path printed by the tool:
+
+```sh
+economy-studio apply /path/to/plan.json --root . --yes
+```
+
+Stale file hashes, invalid targets, symlinks, likely secrets and unsupported file types are rejected. Work on a Git branch, review the diff and run trusted tests before committing. Do not select private files with --public.
+
+### Test-driven model switching (optional)
+
+For small self-contained Python tasks, install Docker separately and obtain a trusted local Python image (for example python:3.12-slim). Then:
+
+```sh
+economy-studio edit "Fix the calculation" --file calculator.py --test-file test_calculator.py --public --mode smart --premium-calls 1
+```
+
+The gate executes selected source and unchanged, trusted test files in a temporary container without network, credentials or a writable host mount. If a candidate fails, the router tries another eligible model within the attempt budget. Tests are never modified by the model. A passing test is not a security guarantee. Docker isolation and image trust have limits; use an appropriately isolated machine for untrusted code.
+
+The engine is deliberately constrained. It does not recursively scan a repository, execute model-generated shell commands, install dependencies, autonomously edit an entire project or run production deployment commands. Larger projects need explicit context and human review.
+
+## Continue using Codex (optional)
+
+```sh
 codex-economy install
 codex-economy doctor
 ```
 
-Review the repository before installing. The package is installed from GitHub, not published to PyPI.
+If Rust Token Killer (RTK) is installed from its official repository, enable supported Codex integration with codex-economy install --rtk after reviewing changes. This adds the upstream hook. Normal Codex chats use the local policy and RTK compression, not the independent Studio router.
 
-### Option B — no package installation
-
-```sh
-git clone https://github.com/LordHoborg/codex-economy.git
-cd codex-economy
-python -m unittest discover -s tests -v
-python economy.py install
-python economy.py doctor
-```
-
-Use `python3` on systems where `python` is unavailable; on Windows, `py -3` may be appropriate. If using this option, substitute `python /absolute/path/to/economy.py` for `codex-economy` in the examples below.
-
-The install command adds a small managed block to `$CODEX_HOME/AGENTS.md` (default `~/.codex/AGENTS.md`). Existing content is preserved and backed up. Restart Codex or open a fresh session to load the instructions. Existing project-level instructions and settings remain in place. The command does not create an account, enable an API provider, change model defaults or install background services.
-
-### Optional: enable RTK
-
-Install the correct [Rust Token Killer](https://github.com/rtk-ai/rtk) binary using its upstream instructions for your OS. Then run:
+To authorize Codex as a premium candidate:
 
 ```sh
-rtk --version
-codex-economy install --rtk
-rtk gain
-```
-
-This invokes the official `rtk init --global --codex` integration. Inspect changes and approve any hook prompts in Codex. Validate with a representative noisy command; inspect raw output when compression omits important detail. The hook requires a compatible installed RTK/Codex version. No remote installation scripts are executed by Codex Economy.
-
-## Everyday use
-
-| Command | What it does |
-| --- | --- |
-| `codex-economy doctor` | Checks local dependencies, managed policy and quota observation |
-| `codex-economy quota --weekly 80 --five-hour 95 --days 5` | Records manually observed **remaining** percentages and days to weekly reset |
-| `codex-economy status` | Displays reserve, freshness and advisory daily target |
-| `codex-economy route --complexity simple --sensitivity public` | Recommends a route without using an AI model |
-| `codex-economy codex` | Opens the existing CLI only if the manual quota guard permits |
-| `codex-economy models` | Lists currently advertised zero-price `:free` OpenRouter models |
-| `codex-economy ask --public` | Reads approved public text from stdin, returns free-model advice |
-| `codex-economy task --public --complexity simple` | Routes approved simple public input to the free helper before invoking Codex |
-| `codex-economy uninstall` | Removes only this project's managed AGENTS.md block |
-
-### 1. Guard your subscription
-
-Read the remaining quota from the official [Codex usage page](https://chatgpt.com/codex/settings/usage) or your installed client's usage display. Example values below are illustrative:
-
-```sh
+economy-studio setup codex --model default --allow-private
 codex-economy quota --weekly 80 --five-hour 95 --days 5
-codex-economy status
-codex-economy codex
+economy-studio chat --mode smart --premium-calls 1
 ```
 
-The default weekly reserve is 20%. Readings expire after 30 minutes. Update before a guarded task and recheck afterward. A missing, stale or exhausted reading blocks a new guarded Codex launch. The daily target is a planning recommendation, not a hard cap. The normal Codex app and direct `codex` command are not intercepted. Existing Codex billing/provider settings remain the user's responsibility.
+Example quota values are illustrative; enter actual percentages remaining and refresh the observation before using Codex. Its bridge uses the official read-only CLI with an empty temporary working directory and selected prompt content. It does not read authentication files or intercept the desktop app. Confirm that your CLI is using the intended subscription rather than a paid provider.
 
-### 2. Use free models independently
+See [legacy CLI and Codex integration](docs/codex-integration.md) and [installation with Codex](docs/install-with-codex.md).
 
-Create a separate official [OpenRouter API key](https://openrouter.ai/keys) if you want this feature. Use a zero-credit account/key and zero spending limit where available; do not enable paid billing for this workflow. Set `OPENROUTER_API_KEY` locally using your shell or secret manager. Do not paste it into a chat, a Git repository, an agent prompt or a command that will be logged. The toolkit does not store or print the key. An API account is needed for this optional service; Google login is not required.
+## Tests and measurement
 
 ```sh
-codex-economy models
-echo 'Write three unit test cases for a public function that adds two integers.' | codex-economy ask --public
-echo 'Explain binary search in Python.' | codex-economy task --public --complexity simple
+python -m unittest discover -s tests -v
 ```
 
-PowerShell supports the same pipeline with a quoted string instead of `echo`. You may choose an exact free model from the current catalog using `--model provider/model:free`. If an NVIDIA Nemotron variant is listed as free, you can select it this way. The default `openrouter/free` uses the provider's documented free router. The adapter checks advertised pricing for explicit models and requests zero prompt/completion pricing. It never falls back to a paid model or automatically calls Codex after a free request fails. Availability, privacy conditions and quotas are controlled by the provider and can change. If a data-collection restriction prevents routing, the request fails rather than weakening it.
+Offline tests mock providers. An optional Linux CI job exercises the Docker gate. Live API behavior, actual model quality and subscription savings require real-account testing. Do not confuse RTK tool-output compression with total subscription quota savings. See [measurement](docs/measurement.md).
 
-Only explicitly approved public or synthetic text may be sent. Do not pipe private source files, proprietary strategies, logs, `.env` files, API keys, or personal data. A pattern detector cannot identify all sensitive data. The free adapter does not read or edit files, run tools, or apply patches. Its answer is untrusted advice.
+## Privacy and limitations
 
-### 3. Route a private read-only task
+- Free-first is not infinite capacity; if all authorized models are unavailable, the task fails cleanly.
+- No Google login, Antigravity, OpenCode dependency, scraped session cookies or account credentials.
+- No hidden paid fallback; direct provider free eligibility depends on the account and confirmed terms. Premium call limits are not dollar limits.
+- Only explicitly approved files are read; secret detection is not comprehensive DLP.
+- Local inference requires a truly local backend. A loopback proxy can still forward requests to the cloud; configure and verify the backend yourself.
+- Local plans contain original and proposed source text. Keep CODEX_ECONOMY_HOME outside your Git repository and delete plans when finished. Do not publish them.
+- No streaming UI, full autonomous terminal agent, live Codex quota integration, automatic pricing verification for arbitrary providers, or desktop interception in this preview.
 
-```sh
-echo 'Inspect this repository and identify the cause of the failing test.' | codex-economy task --complexity complex
-```
+More: [Architecture](docs/architecture.md) · [Providers](docs/providers.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md).
 
-This uses the quota guard and the official `codex exec --sandbox read-only -` interface. It does not send the text to OpenRouter. Use an existing supported Codex installation; check `codex exec --help` if the version differs. For edits, use the normal Codex session with its existing approval and sandbox settings. Never relax permissions just to save tokens.
-
-### 4. Keep context small
-
-Continue chatting normally in Codex after installation. RTK (when enabled) filters supported shell outputs automatically; the global policy encourages focused reads, concise responses, fewer retries and targeted tests. Use [the handoff template](HANDOFF.template.md) for a genuinely independent session. Do not restart every turn, because related context and caching can be useful.
-
-Automatic routing *before* Codex is available through the separate `task` command, not the desktop chat box. Public/simple tasks go to free text advice; private/complex tasks use the guarded Codex path or are deferred. The complexity and sensitivity classification are supplied by the user. There is no hidden LLM classifier, account interception or paid fallback.
-
-## What is and is not automatic
-
-| Feature | Status |
-| --- | --- |
-| Global context-saving instructions | Implemented; model adherence varies |
-| RTK output compression | Automatic after compatible upstream hook is enabled |
-| Pre-request route selection | Implemented through explicit CLI task command |
-| Independent free API advice | Implemented; key and explicit public consent required |
-| Weekly reserve check | Implemented; manual quota data, guarded launches only |
-| Live quota monitoring, desktop interception, automatic model switching inside Codex | Not implemented |
-| Autonomous external code editing, GUI, MCP | Not implemented |
-| Guaranteed percentage of quota saved | Not established |
-
-## Test, measure and uninstall
-
-Run `python -m unittest discover -s tests -v` from a checkout. Tests use mocked provider calls, temporary files and no account credentials. CI covers Linux, Windows and macOS with maintained Python versions. Actual API access and hook behavior depend on your installation and require separate smoke tests.
-
-See [measurement](docs/measurement.md) for comparing successful tasks per unit of official quota. `rtk gain` is not a measurement of subscription quota. Do not assume a particular savings percentage.
-
-```sh
-codex-economy uninstall
-pipx uninstall codex-economy
-```
-
-If you enabled RTK through this project and want to remove its separate integration, inspect the upstream uninstall instructions (`rtk init --global --codex --uninstall`). Do not remove a pre-existing RTK installation you still use. The toolkit retains local quota observations in `~/.codex-economy` (or `CODEX_ECONOMY_HOME`) and original AGENTS.md backups; delete only those files you no longer need. If the managed block has been manually changed, inspect it before upgrading or removing it.
-
-## Further reading
-
-- [Install with Codex in one prompt](docs/install-with-codex.md)
-- [Architecture and roadmap](docs/architecture.md)
-- [Security and privacy](SECURITY.md)
-- [Measurement guide](docs/measurement.md)
-- [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
-- Official references: [Codex](https://github.com/openai/codex), [RTK](https://github.com/rtk-ai/rtk), [OpenRouter free models](https://openrouter.ai/collections/free-models), [OpenRouter routing](https://openrouter.ai/docs/guides/routing/provider-selection).
-
-MIT-licensed. Independent project, not affiliated with OpenAI, NVIDIA, Google, RTK or OpenRouter.
+MIT-licensed. Independent project, not affiliated with OpenAI, Anthropic, NVIDIA, Groq, Google, RTK or OpenRouter.
