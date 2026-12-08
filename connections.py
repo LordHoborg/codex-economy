@@ -60,6 +60,9 @@ def save_key(name, key, remember=False):
         raise ValueError("Invalid official provider or API key.")
     if profiles.update_key(name,key,remember):
         return
+    previous=os.environ.get(KEY_NAMES[name])
+    if previous and previous!=key:
+        raise ValueError("Add another named connection instead of overwriting the existing default key.")
     if remember:
         backend = vault()
         if backend is None:
@@ -71,7 +74,9 @@ def save_key(name, key, remember=False):
     if os.environ.get(KEY_NAMES[name])!=key and smart.config_path().exists():
         raw=json.loads(smart.config_path().read_text(encoding="utf-8"))
         if name in raw:
-            raw.pop(name)
+            previous_spec=raw.pop(name)
+            if name=="openrouter" and previous_spec.get("access")=="discovery":
+                raw[name]={"access":"discovery"}
             economy.atomic_write(smart.config_path(),json.dumps(raw,indent=2)+"\n")
     os.environ[KEY_NAMES[name]] = key
 
