@@ -254,3 +254,51 @@ class BrowserSmoke(unittest.TestCase):
                     server.shutdown()
                     server.server_close()
                     worker.join(timeout=5)
+
+    def test_chat_markdown_and_responsive_layout(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{"CODEX_ECONOMY_HOME":tmp}):
+            identifier=history.create_chat("Mixed direction")
+            raw="## بررسی پروژه\n\n**متن مهم** و \x60API_KEY\x60\n\n1. گزینه اول\n2. گزینه دوم\n\n\x60\x60\x60python\nprint('ok')\n\x60\x60\x60\n\n<img src=x onerror=alert(1)> [unsafe](javascript:alert)"
+            history.add_message(identifier,"user","سؤال نمونه")
+            history.add_message(identifier,"assistant",raw,"fixture/model")
+            server=desktop.make_server()
+            worker=threading.Thread(target=server.serve_forever,daemon=True)
+            worker.start()
+            try:
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    page=browser.new_page(permissions=["clipboard-read","clipboard-write"],viewport={"width":1366,"height":768})
+                    errors=[]
+                    page.on("pageerror",lambda e:errors.append(str(e)))
+                    page.goto("http://"+server.host+"/#"+server.token)
+                    expect(page.locator("#status")).to_contain_text("Ready. Import")
+                    page.locator("#conversation").select_option(identifier)
+                    expect(page.locator("#title")).to_have_text("Mixed direction")
+                    msg=page.locator(".message.assistant")
+                    expect(msg.locator("h2")).to_have_text("بررسی پروژه")
+                    expect(msg.locator("h2")).to_have_attribute("dir","rtl")
+                    expect(msg.locator("strong")).to_have_text("متن مهم")
+                    expect(msg.locator("ol li")).to_have_count(2)
+                    expect(msg.locator("pre code")).to_have_text("print('ok')")
+                    expect(msg.locator("pre")).to_have_attribute("dir","ltr")
+                    expect(msg.locator("img, a, script")).to_have_count(0)
+                    expect(msg).to_contain_text("<img src=x onerror=alert(1)>")
+                    msg.get_by_role("button",name="Copy",exact=True).click()
+                    self.assertEqual(page.evaluate("navigator.clipboard.readText()"),raw)
+                    msg.get_by_role("button",name="Copy code",exact=True).click()
+                    self.assertEqual(page.evaluate("navigator.clipboard.readText()"),"print('ok')")
+                    page.locator("#task").fill("سلام دنیا")
+                    expect(page.locator("#task")).to_have_attribute("dir","auto")
+                    for width,height in [(1366,768),(390,844)]:
+                        page.set_viewport_size({"width":width,"height":height})
+                        expect(page.locator("#composer")).to_be_visible()
+                        expect(page.locator("#send")).to_be_visible()
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    page.locator("#theme").click()
+                    expect(msg.locator("strong")).to_have_text("متن مهم")
+                    self.assertFalse(errors,errors)
+                    browser.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+                worker.join(timeout=5)
