@@ -20,7 +20,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border);b
 #suggestions{max-height:180px;overflow:auto}#suggestions label{display:flex;gap:6px;align-items:center;overflow-wrap:anywhere}
 @media(max-width:800px){main{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--border)}#transcript{max-height:45vh}}
 </style></head>
-<body><header><h1>Economy Studio</h1><span class="muted">0.3 preview · Local workspace · Free-first</span><span id="budget" class="muted"></span></header>
+<body><header><h1>Economy Studio</h1><span class="muted">0.4 preview · Local workspace · Free-first</span><span id="budget" class="muted"></span></header>
 <main><aside>
 <h2>Conversations</h2><label for="conversation">Choose source / account / conversation</label><select id="conversation"></select>
 <div class="row"><button id="new">New</button><button id="refresh">Refresh</button><button id="remove">Delete local</button></div>
@@ -34,17 +34,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border);b
 <label>Web-chat or generic export format</label><select id="exportSource"><option>Claude</option><option>ChatGPT</option><option>Other</option></select>
 <label>Extracted JSON file path on this computer</label><input id="exportPath" placeholder="/path/to/conversations.json">
 <button id="importExport">Import JSON</button></details>
-<details><summary>Providers and keys</summary><pre id="providers">No provider check yet.</pre><button id="providerRefresh">Check providers</button>
-<label>Provider</label><input id="provider" value="openrouter" list="providerNames"><datalist id="providerNames"><option value="openrouter"><option value="groq"><option value="nvidia"><option value="local"><option value="codex"><option value="anthropic"></datalist>
-<label>API key (optional; kept in process memory until exit)</label><input id="key" type="password" autocomplete="off">
-<label>Model IDs, comma separated (if required)</label><input id="models" placeholder="Leave empty for OpenRouter">
+<details><summary>Providers and keys</summary><p class="muted">Connect independent sources once. Direct providers are preferred; OpenRouter defaults to fallback. Free catalogs are not proof of free inference elsewhere.</p><pre id="providers">No provider check yet.</pre><button id="providerRefresh">Check providers</button><button id="publicCatalog">Discover free model listings</button><pre id="catalogView" hidden></pre><div id="directory"></div>
+<label>Provider</label><input id="provider" value="openrouter" list="providerNames"><datalist id="providerNames"><option value="openrouter"><option value="groq"><option value="nvidia"><option value="cloudflare"><option value="local"><option value="codex"><option value="anthropic"></datalist>
+<label>Independent API key (optional if already configured)</label><input id="key" type="password" autocomplete="off"><label><input type="checkbox" id="rememberKey"> Remember in supported OS credential vault (optional)</label><p class="muted" id="vaultInfo"></p><button id="connectKey">Connect key only</button><button id="forgetKey">Remove local key</button><button id="authorizeOR">Authorize OpenRouter in browser</button><a id="authLink" hidden target="_blank" rel="noopener noreferrer">Open official authorization page</a><label>OpenRouter one-time authorization code (only for browser authorization)</label><input id="authCode" type="password" autocomplete="off"><button id="exchangeOR">Connect authorized account</button>
+<label>OpenRouter inference policy</label><select id="access"><option value="fallback">Fallback only (default)</option><option value="discovery">Discovery only · never generate</option><option value="full">Full access</option></select><label>Cloudflare account ID (only for Cloudflare)</label><input id="cfAccount" placeholder="32-character account ID"><label>Model IDs, comma separated (if required)</label><input id="models" placeholder="Leave empty for OpenRouter or automatic direct discovery"><button id="directCatalog">Fetch direct provider model IDs</button><select id="availableModels" aria-label="Direct provider model IDs"></select><button id="addModel">Approve selected model</button>
 <label>Custom HTTPS API base URL</label><input id="url">
 <label>Custom key environment variable</label><input id="keyEnv">
 <label><input type="checkbox" id="freeAccount"> I verified this direct provider account cannot incur charges</label>
-<label><input type="checkbox" id="auto"> Discover Groq models automatically on a verified free-only account</label>
+<label><input type="checkbox" id="auto"> Discover Groq / Cloudflare chat models automatically on a verified free-only account</label>
 <label><input type="checkbox" id="private"> I trust this provider with private data</label>
 <button id="setup">Save provider</button>
-<p class="muted">No account password, browser cookie, or Google login. Keys entered here are not saved to disk; keys inherited from your local environment also work.</p></details>
+<p class="muted">No account password, browser cookie, or Google login. Keys stay in memory unless you opt into a supported OS vault. Existing environment keys are detected. Direct providers may require their own one-time signup; no credit purchase is required by Studio.</p></details>
 <details><summary>Quota and premium permission</summary><button id="quota">Read saved quota</button><button id="liveQuota">Read official Codex quota</button>
 <label>Weekly remaining %</label><input id="weekly" type="number" min="0" max="100">
 <label>Five-hour remaining %</label><input id="fiveHour" type="number" min="0" max="100">
@@ -150,9 +150,30 @@ bind("saveWorkspace",async()=>{await api("update",{id:current(),root:$("root").v
 bind("native",async()=>{const r=await api("native",{id:current()});$("nativeInfo").textContent="Run in a terminal: "+r.command+" (portable ZIP: "+r.portable_command+") — original workspace: "+r.root+". Uses native provider quota. Studio turns are not automatically written to original history.";$("handoff").value=r.handoff;$("handoff").hidden=false;$("copyHandoff").hidden=false;$("queueHandoff").hidden=!r.command||!$("origin").textContent.startsWith("Codex /");status("Native resume command and local handoff ready. Review before sharing.");});
 bind("queueHandoff",async()=>{if(!confirm("Queue the reviewed handoff as a real message in the original Codex session? This may consume its quota and trigger native work under existing permissions. The message may remain queued. Continue?")){status("Cancelled.");return;}try{const r=await api("queue-handoff",{id:current(),message:$("handoff").value,confirm:true});status(r.note);}finally{const r=await api("list");setBudget(r.premium);}});
 bind("copyHandoff",async()=>{if(navigator.clipboard){await navigator.clipboard.writeText($("handoff").value);status("Handoff copied. Paste it into the original native session yourself.");}else{$("handoff").select();status("Select and copy the handoff manually.");}});
-async function providers(){const r=await api("providers");$("providers").textContent=r.providers.map(p=>p.name+" · "+p.billing+" · "+(p.ready?"configured":"not ready")).join("\n")||"No configured providers";}
+async function providers(){
+ const r=await api("providers");
+ $("providers").textContent=r.providers.map(p=>p.name+" · "+p.billing+" · "+p.access+" · "+(p.ready?"configured":p.access==="discovery"?"catalog only":"not ready")).join("\n")||"No configured providers";
+ const d=await api("provider-directory");
+ $("vaultInfo").textContent=d.vault_available?"OS credential vault available.":"Optional OS vault unavailable. Use environment variables or install keyring separately.";
+ $("rememberKey").disabled=!d.vault_available;if(!d.vault_available)$("rememberKey").checked=false;
+ $("directory").replaceChildren();
+ for(const p of d.providers){
+  const row=document.createElement("p");row.className="muted";
+  const choose=document.createElement("button");choose.textContent=p.name;choose.onclick=()=>{$("provider").value=p.name;$("key").value="";$("models").value="";$("private").checked=false;$("freeAccount").checked=false;$("auto").checked=false;$("access").value=p.name==="openrouter"?p.access:"fallback";};
+  const link=document.createElement("a");link.href=p.keys_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=" Official setup";
+  const docs=document.createElement("a");docs.href=p.docs_url;docs.target="_blank";docs.rel="noopener noreferrer";docs.textContent=" · terms/docs";
+  row.append(choose,document.createTextNode(p.credential_detected?" · key detected":" · no key detected"),link,docs);$("directory").append(row);
+ }
+}
 bind("providerRefresh",async()=>{await providers();status("Provider configuration checked.");});
-bind("setup",async()=>{try{await api("setup",{name:$("provider").value.trim(),key:$("key").value,models:$("models").value,url:$("url").value.trim(),key_env:$("keyEnv").value.trim(),confirm_free:$("freeAccount").checked,auto:$("auto").checked,private:$("private").checked});await providers();status("Provider settings saved. Entered key lasts until Studio exits.");}finally{$("key").value="";}});
+bind("publicCatalog",async()=>{const r=await api("public-catalog");$("catalogView").hidden=false;$("catalogView").textContent=r.note+"\n"+r.authentication+"\n"+r.models.map(m=>m.id).join("\n");status("Found "+r.models.length+" listed free models. No inference request.");});
+bind("connectKey",async()=>{try{await api("connect-key",{name:$("provider").value.trim(),key:$("key").value,remember:$("rememberKey").checked});await providers();status("Key connected. Save provider policy to authorize inference.");}finally{$("key").value="";}});
+bind("forgetKey",async()=>{if(!confirm("Remove the local key from memory and the supported vault? This does not revoke the provider's original key.")){status("Cancelled.");return;}await api("forget-key",{name:$("provider").value.trim(),confirm:true});await providers();status("Local key removed.");});
+bind("authorizeOR",async()=>{const r=await api("openrouter-authorize");$("authLink").href=r.url;$("authLink").hidden=false;status("Open the official authorization link, approve a key, and paste the one-time code below. No account password is handled here.");});
+bind("exchangeOR",async()=>{try{await api("openrouter-exchange",{code:$("authCode").value.trim(),remember:$("rememberKey").checked});await providers();status("OpenRouter connected with official authorization. Existing inference policy preserved.");}finally{$("authCode").value="";$("authLink").hidden=true;}});
+bind("directCatalog",async()=>{const r=await api("direct-catalog",{name:$("provider").value.trim(),account_id:$("cfAccount").value.trim()});$("availableModels").replaceChildren();for(const m of r.models){const o=document.createElement("option");o.value=m;o.textContent=m;$("availableModels").append(o);}status("Listed "+r.models.length+" direct model IDs. Confirm account eligibility before approving any model.");});
+bind("addModel",async()=>{const m=$("availableModels").value;if(!m)throw Error("Fetch the provider catalog first.");const ids=new Set($("models").value.split(",").map(x=>x.trim()).filter(Boolean));ids.add(m);$("models").value=Array.from(ids).join(", ");status("Model selected. Save to approve its use.");});
+bind("setup",async()=>{try{await api("setup",{name:$("provider").value.trim(),key:$("key").value,models:$("models").value,url:$("url").value.trim(),key_env:$("keyEnv").value.trim(),confirm_free:$("freeAccount").checked,auto:$("auto").checked,private:$("private").checked,remember:$("rememberKey").checked,access:$("access").value,account_id:$("cfAccount").value.trim()});await providers();status("Provider settings saved. Direct free accounts require confirmation; no paid fallback in Free mode.");}finally{$("key").value="";}});
 async function quota(action,data={}){const r=await api(action,data);$("quotaView").textContent=JSON.stringify(r,null,2);status("Quota reading displayed.");}
 bind("quota",()=>quota("quota"));bind("liveQuota",()=>quota("quota-refresh"));bind("manualQuota",()=>quota("quota-manual",{weekly:$("weekly").value,five_hour:$("fiveHour").value,days:$("days").value}));
 bind("grant",async()=>{const calls=Number($("calls").value);if(!confirm("Authorize "+calls+" premium invocations for this Studio process? API costs and subscription quotas may apply.")){status("Cancelled.");return;}const r=await api("grant",{calls,confirm:true});setBudget(r.premium);status("Premium allowance updated.");});
