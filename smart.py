@@ -26,7 +26,7 @@ PRESETS = {
     "local": ("http://127.0.0.1:11434/v1", "", "local"),
     "anthropic": ("https://api.anthropic.com/v1", "ANTHROPIC_API_KEY", "paid"),
 }
-MAX_CONTEXT = 48000
+MAX_CONTEXT = 110000
 MAX_OUTPUT = 4096
 MAX_ATTEMPTS = 5
 NAME = re.compile(r"^[A-Za-z0-9_-]{1,48}$")
@@ -390,18 +390,22 @@ class Router:
                     print("Discovery skipped: " + p.name + " (" + str(e) + ")", file=sys.stderr)
         return result
 
-    def run(self, prompt, validate=None, task_hint=None, output_tokens=MAX_OUTPUT, on_event=None, stream=False):
+    def run(self, prompt, validate=None, task_hint=None, output_tokens=MAX_OUTPUT, on_event=None, stream=False, fallback_prompt=None):
         if not prompt.strip() or len(prompt) > MAX_CONTEXT or not 1 <= output_tokens <= MAX_OUTPUT:
             raise ValueError("Empty or oversized task/output.")
         if economy.SECRET.search(prompt):
             raise ValueError("Possible secret detected; remove before routing.")
+        if fallback_prompt is not None and (not fallback_prompt.strip() or len(fallback_prompt)>MAX_CONTEXT or economy.SECRET.search(fallback_prompt)):
+            raise ValueError("Invalid reduced context.")
+        full_size = len(prompt.encode("utf-8"))
+        fallback_size = len(fallback_prompt.encode("utf-8")) if fallback_prompt else full_size
         hard = complexity(task_hint or prompt) == "hard"
         candidates = self.candidates()
         tried = set()
         failed_validation = False
         for attempt in range(self.attempts):
             choices = [c for c in candidates if c.id not in tried and eligible(
-                c, self.health, self.public, self.mode, self.premium_left, len(prompt.encode("utf-8")))]
+                c, self.health, self.public, self.mode, self.premium_left, min(full_size,fallback_size))]
             if not choices:
                 break
             free = [c for c in choices if not c.premium]
@@ -421,7 +425,10 @@ class Router:
             if on_event:
                 on_event("route", c.id)
             try:
-                request_prompt = prompt + ("\nPrevious candidate failed local validation. Produce a corrected result following the requested format." if failed_validation else "")
+                selected_prompt = fallback_prompt if fallback_prompt and c.context and c.context < full_size + MAX_OUTPUT else prompt
+                if selected_prompt is not prompt and on_event:
+                    on_event("context", "Reduced context to fit model")
+                request_prompt = selected_prompt + ("\nPrevious candidate failed local validation. Produce a corrected result following the requested format." if failed_validation else "")
                 if stream and on_event and validate is None and c.provider.billing != "subscription":
                     from streaming import stream_complete
                     answer = stream_complete(c, request_prompt, output_tokens, lambda text: on_event("delta", text))
