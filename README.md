@@ -1,168 +1,125 @@
-# Codex Economy
+# Codex Economy / Economy Studio
 
-**Free-first coding, intelligent model switching, and optional premium escalation.**
+**Free-first coding, smart model switching, and continuation of existing projects.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Codex Economy is an independent, local-first coding toolkit. Its **Economy Studio** terminal interface can run without Codex, OpenCode, a Google account, or an additional subscription. Configure the official providers you already have access to, then let the router select eligible models, recover from rate limits and validate proposed code changes.
+Version **0.3.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It adds a browser-based local UI, source/account conversation dropdown, read-only native history imports, persistent chat and project memory, and reviewed changes to existing project files.
 
-**Version 0.2.0 preview.** The router is implemented, not an unlimited inference service. Free access can end. No unofficial login bridge, shared keys, quota bypass or hidden paid fallback is included.
+## Start in minutes — no Codex required
 
-## Install
+You need Python 3.11+ (from https://www.python.org/downloads/). The portable UI has no mandatory third-party Python packages, Git, Docker, Node.js or server deployment.
 
-Python 3.11+ and Git are required. No runtime Python packages, database, daemon or GPU are required for cloud APIs.
+### Option A — portable ZIP (simplest)
 
-With [pipx](https://pipx.pypa.io/stable/installation/):
-
-```sh
-pipx install git+https://github.com/LordHoborg/codex-economy.git@v0.2-smart-router
-economy-studio --help
-```
-
-Without pipx:
+1. [Download the current preview ZIP](https://github.com/LordHoborg/codex-economy/archive/refs/heads/v0.3-workspace-history.zip).
+2. Extract it to a normal folder outside your private project.
+3. On Windows, double-click **Start Studio.cmd**. On macOS/Linux, open a terminal in the extracted folder and run:
 
 ```sh
-git clone --branch v0.2-smart-router https://github.com/LordHoborg/codex-economy.git
-cd codex-economy
-python -m unittest discover -s tests -v
-python studio.py --help
+python3 launch.py
 ```
 
-Use python3 or py -3 where appropriate. Substitute python /absolute/path/to/studio.py for economy-studio in the examples. The branch is a development preview; review the pull request before production use.
+On Windows you can also run py -3 launch.py. A browser opens on a private 127.0.0.1 URL. Keep the launcher terminal open. Ctrl+C stops the local service. If the browser does not open, use the exact private URL printed by the launcher. Do not share that URL or expose the loopback server publicly.
 
-## Start in two steps
+### Option B — install a reusable command
 
-1. Set at least one official API key in your local environment, or configure a trusted local inference server. Never paste API keys into the chat or repository. If OPENROUTER_API_KEY is already set, no further configuration is needed for its free catalog.
-2. Open the independent terminal chat:
+If you already use pipx and Git:
 
 ```sh
-economy-studio chat --public
+pipx install git+https://github.com/LordHoborg/codex-economy.git@v0.3-workspace-history
+economy-studio
 ```
 
-Only send public or synthetic material with --public. Omit it for private data: only explicitly trusted providers or a configured local server will be eligible. No free key? Use a real local model or obtain an independent official key for one provider. No charge or $10 credit purchase is required by this project. Provider-specific signup requirements still apply.
+The same command opens the interface; economy-studio --help lists CLI features. This preview is not published to PyPI.
 
-## Choose a mode
+## First use
 
-| Mode | Decision policy |
-|---|---|
-| free (default) | Free catalog, verified free-only direct accounts, or local inference. Never invokes a premium adapter. |
-| smart | Try free first. Escalate after one hard-task failure or two ordinary failures when premium invocations have been authorized. |
-| quality | Prefer an eligible premium model when authorized, then fall back to eligible free/local models. |
+1. Open **Providers and keys**. If OPENROUTER_API_KEY is already set in your environment, it works automatically. Otherwise choose a supported provider, enter its official independent API key in the password field, and save. Entered keys are held only in the running process; no password or account session cookie is required. Set the environment variable outside Studio for reuse on restart.
+2. In **Import existing conversations**, choose Codex files or Claude Code files. For Claude/ChatGPT web conversations, import an extracted official JSON export. Select an account label and the desired conversation in the grouped dropdown.
+3. Confirm the existing project directory and add any persistent project notes under **Project workspace and memory**.
+4. Choose Free only (default) or Smart. Private chats remain private by default; only explicitly trusted providers or a genuine local model may receive them. Mark a conversation public only when its history, notes, task and selected files can safely be shared.
+5. Send a message or choose **Suggest project files** and generate a reviewed edit plan. Approve the diff to apply changes to the existing project.
 
-```sh
-economy-studio chat --public --mode smart --premium-calls 2
-```
+You do not need to create a new project if you already have one. Importing history and opening the UI do not consume Codex model quota. Inference still requires at least one configured eligible provider or a real local model. Free access is subject to that provider's limits.
 
-The premium call allowance covers the entire command or interactive session, including failures and timeouts. Default: zero. It is not a dollar cap. Set hard spending limits at the provider before authorizing paid requests. Codex calls can include multiple internal model turns; the allowance counts CLI invocations, not internal requests. See [routing and safety](docs/architecture.md).
+## Conversation continuity
 
-## Connect more providers (optional, one-time)
+| Source | Import method | Continue inside Studio | Native resume |
+| --- | --- | --- | --- |
+| Codex | Local JSONL; optional official app-server list/read | Yes | Official CLI, when quota/auth allow |
+| Claude Code | Local JSONL sessions | Yes | Official CLI, when quota/auth allow |
+| Claude web | Official exported JSON | Yes | Not automatically |
+| ChatGPT web | Official exported JSON | Yes | Not automatically |
+| Other | Generic exported text JSON | Yes | Provider-specific; not implemented |
+| Studio | Persistent local conversations | Yes | Not applicable |
 
-| Provider | API key environment variable | Eligibility |
-|---|---|---|
-| OpenRouter | OPENROUTER_API_KEY | Discovers explicit :free models with zero advertised prices; requests zero prompt/completion pricing. |
-| Groq | GROQ_API_KEY | Official direct API; confirmed free-only account, approved models or opt-in catalog discovery, expiring attestation. |
-| NVIDIA hosted NIM | NVIDIA_API_KEY | Official direct API; confirmed free-only access, approved models, expiring attestation; prototype terms may restrict commercial usage. |
-| Local Ollama-compatible server | None | Explicit local model allowlist; trusted loopback service, cloud routing must be disabled. |
-| Codex | Existing official CLI authentication | Optional subscription bridge; manual fresh quota reading and premium authorization. |
-| Anthropic Claude API | ANTHROPIC_API_KEY | Explicit paid model allowlist, premium authorization. |
-| Other OpenAI-compatible APIs | User-defined | Explicit HTTPS endpoint, key variable, paid model allowlist and premium authorization. |
+The original transcript is never overwritten. Studio keeps a local snapshot and new Studio messages. For a supported native session it provides a resume command and copyable handoff. Refresh imports without losing your Studio turns. See [history guide](docs/history.md) for precise formats, bounds, remote-machine limitations and privacy.
 
-Direct APIs are independent of OpenRouter. Model discovery does not create accounts or assert that an arbitrary API is free. On direct APIs without machine-verifiable price metadata, free mode requires user-confirmed free-only access; recheck current terms and account status. New zero-price OpenRouter models are discovered automatically. On a confirmed free-only Groq account, optional account-level discovery also enables newly available chat models; it does not prove individual model pricing. NVIDIA and other unknown-price endpoints require explicit model approval.
+## Intelligent routing
 
-Examples, provider links and instructions: [provider setup](docs/providers.md).
+| Mode | Policy |
+| --- | --- |
+| Free (default) | Eligible free/local models only. Never invokes a premium adapter. |
+| Smart | Free first; eligible premium provider may be used after failed attempts if the user authorized a call allowance. |
+| Quality | Prefer an eligible authorized premium provider; otherwise use available free/local options. |
 
-## How routing works
+The local router ranks models by observed response success, validation, latency, quality prior and optional synthetic probes. It refreshes configured catalogs, observes rate-limit cooldowns, and tries other eligible candidates within a bounded attempt budget. No model is paid merely because it is listed in a catalog.
 
-```text
-User task -> local policy and difficulty hint
-          -> discover eligible catalogs concurrently
-          -> rank models using validation, reliability and latency
-          -> free/local candidate -> local validation -> result
-          -> on failure: cooldown, alternate candidate
-          -> optional authorized premium escalation
-          -> bounded failure: defer, no hidden spending
-```
+Use **Quota and premium permission** to authorize a bounded number of premium invocations in the current Studio process (default zero). This is not a monetary cap. Set hard spending limits at the provider before authorizing billing.
 
-```sh
-economy-studio providers
-economy-studio radar --public
-economy-studio health
-economy-studio probe --limit 3
-```
+## Providers
 
-Catalogs refresh on demand, with a 60-second in-session cache. Model history contains metadata only. Rate limits cool down the entire provider conservatively. Pricing changes and removed models are handled at catalog refresh; OpenRouter requests also include a zero-price filter. No repeated rapid retries to evade quotas.
+- OpenRouter: automatic zero-price :free catalog discovery. No credit purchase required by Studio.
+- Groq: official direct API, confirmed free-only account and optional account-level discovery.
+- NVIDIA NIM: official direct API, currently approved free-only models and expiring account attestation.
+- Ollama-compatible loopback inference: explicitly approved truly local models.
+- Codex: official installed CLI, optional subscription bridge with fresh quota snapshot.
+- Claude API: official native Messages API, explicitly authorized paid models.
+- Other OpenAI-compatible HTTPS endpoints: explicitly configured premium adapters.
 
-The score is based on observed performance and explicit quality priors, not fabricated coding benchmarks. The optional probe spends up to three free/local calls by default on a synthetic Python semantics check, not a standardized benchmark. Free-form chat has no automatic correctness test. Code tasks can have syntax checks and an optional independent acceptance test gate.
+See [provider setup](docs/providers.md). Free eligibility is not inferred from unknown price metadata. Groq/NVIDIA require confirmation that the account cannot incur charges. If all legitimate capacity is exhausted, Studio stops rather than evading limits.
 
-## Work on code without Codex
+## Work on an existing project
 
-From the target project directory, explicitly select up to five small UTF-8 files:
+The local file suggester uses Git when available or a bounded local directory scan; it ranks small text files by task terms. It never uploads files automatically. Select up to five files, optionally add explicit new filenames, and generate an edit plan. Python/JSON syntax is validated. An optional Docker gate can run unchanged trusted Python acceptance tests in a restricted container; the base application never installs Docker or pulls an image on its own.
 
-```sh
-economy-studio edit "Fix the calculation in this module" --file calculator.py --public
-```
+Review the diff, then apply. Stale source hashes and unauthorized paths are rejected. Saved plans are linked to conversations and can be reopened. Work on a Git branch and run your trusted project tests before committing. Studio does not run arbitrary model-generated shell commands or deploy code automatically.
 
-For a new file, explicitly use both --file and --new. The engine submits only approved file contents, validates structured edits and Python/JSON syntax, retries another eligible model if validation fails, and displays a unified diff. It saves a plan locally, but does not touch the project until approved.
+## Live quota and streaming
 
-After reviewing the diff, use the actual plan path printed by the tool:
+The optional **Read official Codex quota** action uses the installed app-server's read-only rate-limit RPC. You may opt into refreshing stale readings when eligible premium Codex routing is enabled. Unknown or unsupported quota schemas remain blocked; the manual reading is still available. No login/token scraping is used. Verify the official CLI is configured for the intended account and subscription. The bridge does not monitor every in-session quota change.
 
-```sh
-economy-studio apply /path/to/plan.json --root . --yes
-```
+Chat can show live SSE text for supported HTTP providers; disable streaming if an endpoint does not support it. Failed partial streams are not saved as final answers. Codex and validated code-edit plans use non-streaming completion in this preview.
 
-Stale file hashes, invalid targets, symlinks, likely secrets and unsupported file types are rejected. Work on a Git branch, review the diff and run trusted tests before committing. Do not select private files with --public.
-
-### Test-driven model switching (optional)
-
-For small self-contained Python tasks, install Docker separately and obtain a trusted local Python image (for example python:3.12-slim). Then:
-
-```sh
-economy-studio edit "Fix the calculation" --file calculator.py --test-file test_calculator.py --public --mode smart --premium-calls 1
-```
-
-The gate executes selected source and unchanged, trusted test files in a temporary container without network, credentials or a writable host mount. If a candidate fails, the router tries another eligible model within the attempt budget. Tests are never modified by the model. A passing test is not a security guarantee. Docker isolation and image trust have limits; use an appropriately isolated machine for untrusted code.
-
-The engine is deliberately constrained. It does not recursively scan a repository, execute model-generated shell commands, install dependencies, autonomously edit an entire project or run production deployment commands. Larger projects need explicit context and human review.
-
-## Continue using Codex (optional)
+## Existing Codex integration (optional)
 
 ```sh
 codex-economy install
 codex-economy doctor
 ```
 
-If Rust Token Killer (RTK) is installed from its official repository, enable supported Codex integration with codex-economy install --rtk after reviewing changes. This adds the upstream hook. Normal Codex chats use the local policy and RTK compression, not the independent Studio router.
+If official RTK is already installed, codex-economy install --rtk enables its supported hook after you review the change. This preserves existing Codex instructions. The separate Studio router is not injected into normal Codex desktop chats. See [Codex integration](docs/codex-integration.md).
 
-To authorize Codex as a premium candidate:
+## Verification
 
-```sh
-economy-studio setup codex --model default --allow-private
-codex-economy quota --weekly 80 --five-hour 95 --days 5
-economy-studio chat --mode smart --premium-calls 1
-```
-
-Example quota values are illustrative; enter actual percentages remaining and refresh the observation before using Codex. Its bridge uses the official read-only CLI with an empty temporary working directory and selected prompt content. It does not read authentication files or intercept the desktop app. Confirm that your CLI is using the intended subscription rather than a paid provider.
-
-See [legacy CLI and Codex integration](docs/codex-integration.md) and [installation with Codex](docs/install-with-codex.md).
-
-## Tests and measurement
+From an extracted checkout:
 
 ```sh
 python -m unittest discover -s tests -v
+python launch.py --help
 ```
 
-Offline tests mock providers. An optional Linux CI job exercises the Docker gate. Live API behavior, actual model quality and subscription savings require real-account testing. Do not confuse RTK tool-output compression with total subscription quota savings. See [measurement](docs/measurement.md).
+CI runs on Linux, Windows and macOS with Python 3.11 and 3.12, plus a Linux Docker acceptance job. Provider requests are mocked in tests; real API compatibility, savings, account terms and native CLI behavior require local verification. See [measurement](docs/measurement.md).
 
-## Privacy and limitations
+## Important limitations
 
-- Free-first is not infinite capacity; if all authorized models are unavailable, the task fails cleanly.
-- No Google login, Antigravity, OpenCode dependency, scraped session cookies or account credentials.
-- No hidden paid fallback; direct provider free eligibility depends on the account and confirmed terms. Premium call limits are not dollar limits.
-- Only explicitly approved files are read; secret detection is not comprehensive DLP.
-- Local inference requires a truly local backend. A loopback proxy can still forward requests to the cloud; configure and verify the backend yourself.
-- Local plans contain original and proposed source text. Keep CODEX_ECONOMY_HOME outside your Git repository and delete plans when finished. Do not publish them.
-- No streaming UI, full autonomous terminal agent, live Codex quota integration, automatic pricing verification for arbitrary providers, or desktop interception in this preview.
+- Early preview, not a full replacement for Codex or Claude Code. No autonomous general shell agent, fully automatic repository editing, complete cloud history sync, or cross-provider native transcript writing.
+- The browser is a local interface, not a public SaaS. Use it on the machine holding the code and history. No remote deployment by default.
+- Durable chat, source snapshots, notes and plans are local and unencrypted by this application. Read [SECURITY.md](SECURITY.md) before importing private history.
+- Actual quota and monetary savings have not been established. The premium allowance counts invocations, not money or internal Codex turns.
+- No Google login, Antigravity, OpenCode dependency, scraped credentials, account sharing or paid fallback in Free mode.
 
-More: [Architecture](docs/architecture.md) · [Providers](docs/providers.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md).
+[Architecture](docs/architecture.md) · [History](docs/history.md) · [Providers](docs/providers.md) · [Security](SECURITY.md) · [Install with Codex (optional)](docs/install-with-codex.md) · [Changelog](CHANGELOG.md)
 
-MIT-licensed. Independent project, not affiliated with OpenAI, Anthropic, NVIDIA, Groq, Google, RTK or OpenRouter.
+MIT-licensed independent project; not affiliated with OpenAI, Anthropic, NVIDIA, Groq, Google, RTK or OpenRouter.
