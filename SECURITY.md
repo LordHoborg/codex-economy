@@ -1,12 +1,29 @@
 # Security and privacy
 
-- This project does not request Google credentials, browser cookies, session tokens or your OpenAI password. It does not read Codex authentication files.
-- Keep provider API keys local. The optional OpenRouter adapter reads OPENROUTER_API_KEY from the environment, never saves it, and does not print it.
-- Only public or synthetic text explicitly approved for external processing may be sent to OpenRouter. The tool does not read repository files by itself. A basic secret-pattern check is defense in depth, NOT data loss prevention.
-- OpenRouter routes to third-party providers. A data_collection deny request is not a guarantee of zero retention or confidentiality. Read the current terms and provider policies.
-- Model outputs are untrusted text; the free adapter has no tools and does not execute suggestions. Review diffs and tests yourself.
-- The adapter only selects advertised free models or the documented free router and requests zero prompt/completion pricing. Use a separate zero-credit account/key with a zero spending limit where available. Provider rules can change; verify them before use. No paid fallback is implemented.
-- The Codex wrapper uses the installed official CLI and removes common API-key environment variables from its child environment. It does not inspect or override existing provider/billing configuration. Confirm the CLI uses your intended subscription before launching.
-- The quota guard uses manual observations; it cannot detect every quota change or stop an active session. It is not a security sandbox or a provider-enforced spending limit.
-- RTK is a separate dependency. Review its upstream instructions and hook changes before enabling it.
-- Report security issues through GitHub private vulnerability reporting if enabled. Do not include live credentials or sensitive project content in public issues.
+## Credentials and spending
+
+- Provider credentials are read from named environment variables. Keys typed into the local Studio UI are kept in process memory until exit, not saved to configuration or intentionally logged. Never enter account passwords, browser cookies or session tokens. No Google account or unofficial subscription proxy.
+- Free mode excludes premium adapters. Smart/quality require explicit bounded premium invocations. The allowance is not a dollar cap. Set provider-side spending limits separately.
+- OpenRouter discovery checks explicit free IDs and zero listed prices. Direct free-tier APIs lack universal machine-verifiable price metadata; confirm truly free-only access and permitted models. Stop using a provider if access terms change.
+- Codex uses the official installed CLI and optional app-server read methods. No auth-file scraping. Verify the CLI account/provider configuration; unknown quota blocks the guarded premium bridge. Native interactive resume uses its own quota and approval controls.
+- Only configure trusted official HTTPS endpoints or a truly local loopback model. Do not violate provider terms or use prototype-only resources for unauthorized commercial workloads.
+- API failures and partial streams do not silently trigger paid fallback in Free mode.
+
+## Local history and browser interface
+
+- History import is read-only and limited to recognized visible user/assistant text. Imported content may still contain secrets or confidential code.
+- Remote providers are public-only by default. Explicitly marking a task public authorizes its selected history, notes, prompt and files for eligible public providers. Trust a private provider only after reviewing its terms.
+- The local SQLite database and saved plans contain plaintext source and conversations. Keep CODEX_ECONOMY_HOME outside Git repositories. Use disk encryption and OS-level permissions if needed; Studio does not encrypt these files. Back them up responsibly and remove unneeded plans separately.
+- The browser server binds only to 127.0.0.1. The random fragment token, exact Host/Origin checks and token header protect ordinary local browser requests. Do not expose the port to the internet, embed it in another site or share the session URL. This is not a hardened multi-user server. It is not safe against malicious software already running as your OS user.
+- No third-party assets or HTML injection from conversation content. Private keys or unrelated files must not be imported or selected. The secret-pattern check is incomplete.
+- Model history statistics contain metadata, not prompts or completion text. Studio's local conversation store is intentionally different.
+
+## Code execution and review
+
+- Model output is untrusted. Plans only target explicitly selected small text files. Check paths, symlinks, likely secrets, syntax and stale hashes before applying.
+- Work in a trusted directory and Git branch. Path checks are not a complete race-proof sandbox; concurrent adversarial file changes are unsupported.
+- Optional Python acceptance tests run only on selected snapshots and unchanged trusted tests in a restricted container with no network, reduced privileges, read-only host mount and resource limits. A malicious program may exploit runtime vulnerabilities or fool tests; passing is not proof of security.
+- No arbitrary model-controlled shell commands, automatic dependency installation or deployment.
+- Native CLI resume is an explicit interactive operation. Studio does not inject arbitrary turns into the original provider database.
+
+Report vulnerabilities privately through GitHub if enabled. Never publish live secrets or confidential source in issues.

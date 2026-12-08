@@ -1,0 +1,71 @@
+"""Optional Docker-based acceptance gate for selected Python files."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import uuid
+
+import workspace
+
+class PythonGate:
+    def __init__(self, root, names, image="python:3.12-slim"):
+        self.root = Path(root).resolve(strict=True)
+        if not names or len(names) > workspace.MAX_FILES or not all(
+            Path(n).name.startswith("test_") and n.endswith(".py") for n in names
+        ):
+            raise ValueError("Select 1–5 trusted Python test_*.py files.")
+        self.tests = workspace.snapshot(self.root, names)
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,180}", image):
+            raise ValueError("Invalid local Docker image reference.")
+        self.image = image
+        self.docker = shutil.which("docker")
+        if not self.docker:
+            raise ValueError("Docker is not installed; use manual verification.")
+        result = subprocess.run([self.docker, "image", "inspect", image], capture_output=True, timeout=15)
+        if result.returncode:
+            raise ValueError("Required trusted image is not installed. No automatic pull.")
+
+    def check(self, edits, originals):
+        if set(self.tests) & set(originals):
+            raise ValueError("Acceptance tests cannot be edited by the model.")
+        # Copy only the approved source and test snapshots, never the repository or home directory.
+        with tempfile.TemporaryDirectory(prefix="economy-test-") as directory:
+            root = Path(directory).resolve()
+            root.chmod(0o755)
+            for name, record in {**originals, **self.tests}.items():
+                path = workspace.safe_path(root, name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(edits.get(name, record["content"]).encode("utf-8"))
+                path.chmod(0o644)
+            container = "economy-test-" + uuid.uuid4().hex
+            command = [self.docker, "run", "--rm", "--name", container, "--pull", "never",
+                       "--network", "none", "--read-only", "--cap-drop", "ALL",
+                       "--security-opt", "no-new-privileges", "--pids-limit", "64",
+                       "--memory", "512m", "--cpus", "1", "--user", "65534:65534",
+                       "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+                       "--mount", "type=bind,source=" + str(root) + ",target=/workspace,readonly",
+                       "--workdir", "/workspace", "--env", "PYTHONDONTWRITEBYTECODE=1",
+                       "--entrypoint", "python", self.image, "-m", "unittest",
+                       *[n[:-3].replace("/", ".") for n in self.tests]]
+            try:
+                # Keep test output local; only inspect its last 16 KB.
+                # Docker's log driver is disabled; the attached process emits only to local temp files.
+                command[2:2] = ["--log-driver", "none"]
+                with tempfile.TemporaryFile() as output:
+                    result = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=45)
+                    output.seek(0, os.SEEK_END)
+                    output.seek(max(0, output.tell() - 16000))
+                    report = output.read(16000).decode("utf-8", errors="replace")
+            except (OSError, subprocess.TimeoutExpired):
+                raise ValueError("Acceptance test timed out or Docker failed.") from None
+            finally:
+                try:
+                    subprocess.run([self.docker, "rm", "-f", container], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=10)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            if result.returncode != 0 or not re.search(r"\bRan [1-9]\d* tests?\b", report):
+                raise ValueError("Candidate failed the isolated acceptance tests.")
+            return edits

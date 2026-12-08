@@ -1,26 +1,48 @@
-# Architecture and roadmap
+# Architecture — 0.3.0 preview
 
-Current version: 0.1.0, early preview.
+## Components
 
-    User -> CLI task router -> public/simple -> OpenRouter free text advice
-                           -> private/complex -> quota guard -> official Codex CLI (read-only)
-                           -> insufficient quota -> defer
-    Normal Codex session -> global AGENTS.md policy -> targeted reads and RTK hook (optional)
+- launch.py / Start Studio.cmd / start-studio.sh: portable launch from an extracted ZIP.
+- studio.py: CLI and optional browser launcher; official native resume command.
+- desktop.py / ui_page.py: private loopback-only browser application, grouped history dropdown, provider setup, session premium permission, plan review and live preview.
+- history.py: SQLite local conversation snapshots, account/source grouping, durable Studio turns, workspace paths, notes, transcript import and native CLI command.
+- codex_reader.py: optional read-only official app-server list/read and rate-limit RPC client.
+- project_index.py: bounded local file suggestions without upload.
+- smart.py: provider registry, catalog discovery, health-aware ranking, cooldown, privacy filters, free-first or premium routing.
+- streaming.py: bounded SSE support for compatible HTTP providers.
+- workspace.py: explicit file selection, structured edit plans, diff, stale-file guards and saved-plan reopening.
+- verification.py: optional restricted Docker-based Python acceptance tests.
+- economy.py: reversible Codex policy, optional upstream RTK, manual quota guard and legacy compatibility commands.
 
-The router is deterministic, not an LLM classifier. The user supplies complexity and explicitly marks public/synthetic text. No external model gets workspace tools or executes code. Free advice remains available when the subscription quota is exhausted, subject to provider limits. Private/complex tasks never silently fall back to a third party.
+## Decision loop
 
-## Implemented
-- Install/uninstall a marked global AGENTS.md block while preserving existing instructions and backing up the original.
-- Optional upstream RTK integration when RTK is already installed.
-- Manual five-hour/weekly quota observations, freshness checks, weekly reserve, daily target and a guarded CLI launcher.
-- Independent OpenRouter text API adapter, free model discovery, explicit consent and fail-closed routing.
-- Doctor command, handoff template, offline unit tests and cross-platform CI.
+1. Load bounded recent conversation, locally ranked relevant older turns and user-maintained notes. Keep the complete supported local snapshot separately.
+2. Determine task difficulty using inspectable rules; discover eligible providers, using a short in-process cache.
+3. Filter credentials, current account attestation, privacy permission, mode, budget, context capacity and cooldown.
+4. Rank models using smoothed reliability and validation pass ratios, latency, configurable quality priors and optional synthetic probes.
+5. Smart tries free first, escalating sooner for hard tasks after failed attempts. Quality prioritizes authorized premium. Free never invokes premium.
+6. Reserve premium invocations before calling. Optionally refresh stale Codex quota via official read-only RPC; unknown readings block Codex routing.
+7. For compatible chat APIs, stream local preview. Reset preview when switching models. Save only accepted complete responses. For edit plans, validate syntax and optionally unchanged tests before accepting.
+8. Keep model identity on saved messages. Review and apply only explicitly selected file changes. Store plan and conversation locally so the work survives restart.
 
-## Not implemented yet
-- Live quota synchronization, in-session enforcement, accurate token billing telemetry, desktop request interception.
-- Full autonomous free coding agent, automatic patch application, MCP server, shared multi-agent sessions or graphical Studio.
-- Automatic free-tier key provisioning; this is intentionally a user action.
-- Native NVIDIA API and other adapters; add only after validating their official access terms and spending controls.
-- Measured quota savings on actual projects.
+## History boundaries
 
-Potential future work: official Codex App Server quota integration when supported; isolated free code-editing workspace with explicit consent and test gates; metadata-only usage history; additional official API adapters; optional unified frontend. Prioritize improvements that save more quota than they cost to maintain. Do not bypass provider limits or access controls.
+The Studio database is application-owned. Native Codex and Claude Code transcripts are read-only source snapshots. Reimport refreshes the source portion without modifying Studio turns. Native resume delegates to the original installed CLI; a user may copy a bounded Studio-only handoff into that conversation. Linked native snapshots can refresh on demand. A separately approved Codex queue operation can send the reviewed handoff through the official CLI, subject to quota guard and premium allowance; queue acceptance does not guarantee completion. Web account exports and arbitrary model APIs do not imply access to native chat history or the right to write into it.
+
+## Security and operations
+
+Browser requests bind to 127.0.0.1 on an ephemeral port. The private URL includes a random session token in its fragment; API calls require the correct Host, same Origin and token header. No CORS, external JavaScript, public listener or user-generated HTML rendering. This protects against ordinary cross-origin access but is not a hardened multi-user server; protect the URL and local machine.
+
+No model-controlled arbitrary shell commands. Selected source is validated, but model output and imported text remain untrusted. Docker isolation is defense in depth, not a security guarantee. Local files, history and plans are not encrypted by this app. Single interactive process is the supported operating mode.
+
+## Remaining work
+
+- Live-provider smoke tests and representative project benchmarks, including actual quota savings.
+- More stable official native-session adapters and richer local import support, no credential scraping. Codex list pagination, search and archive selection are supported on compatible installed CLI versions.
+- Task-specific performance learning, semantic retrieval and automatic summaries that retain provenance (local lexical recall is implemented).
+- Larger repository planning, dependency-aware context, resumable multi-step agent tasks and broader isolated test gates.
+- Verified financial spending caps and provider-side usage integrations. Current premium call limit is not a dollar cap.
+- More official free model adapters with machine-verifiable eligibility, not arbitrary assumed free endpoints.
+- Broader browser end-to-end usability tests beyond the initial Chromium import/continue/edit/reopen smoke scenario, accessibility improvements and signed distribution artifacts.
+
+Prioritize reliability, security, actual savings and simple installation over feature count.
