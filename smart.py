@@ -145,7 +145,7 @@ def transport(provider, endpoint, body=None):
             raise Unavailable("Missing API key", 300, True)
         headers["Authorization"] = "Bearer " + key
         if provider.name == "anthropic":
-            headers["anthropic-version"] = "2026-10-21"
+            headers["anthropic-version"] = "2023-06-01"
     data = None
     if body is not None:
         headers["Content-Type"] = "application/json"
@@ -342,6 +342,7 @@ class Router:
         self.premium_left = premium_calls if mode != "free" else 0
         self.health = load_health()
         self.catalog_cache = {}
+        self.last_model = ""
 
     def candidates(self):
         result = []
@@ -414,6 +415,7 @@ class Router:
                 print("Switch: response failed local validation", file=sys.stderr)
                 continue
             record(self.health, c, True, time.monotonic() - start, validated=validate is not None)
+            self.last_model = c.id
             return value
         raise ValueError("No eligible model completed the task within the attempt budget. No hidden fallback.")
 
