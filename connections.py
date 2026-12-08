@@ -249,16 +249,15 @@ def refresh_cloudflare_balance():
         raise ValueError("Invalid configured Cloudflare account ID.")
     now=dt.datetime.now(dt.timezone.utc)
     day=now.date().isoformat()
-    query="""query DailyWorkersAI($account: string!, $day: Date!) {
-      viewer { accounts(filter: {accountTag: $account}) {
-        aiInferenceAdaptiveGroups(limit: 1, filter: {date_geq: $day, date_leq: $day}) {
-          count
-          sum { totalNeurons totalInputTokens totalOutputTokens }
+    query="""query DailyWorkersAI {
+      viewer { accounts(filter: {accountTag: ACCOUNT_LITERAL}) {
+        aiInferenceAdaptiveGroups(limit: 1, filter: {date_geq: DAY_LITERAL, date_leq: DAY_LITERAL}) {
+          sum { totalNeurons }
         }
       } }
-    }"""
+    }""".replace("ACCOUNT_LITERAL",json.dumps(match.group(1))).replace("DAY_LITERAL",json.dumps(day))
     req=urllib.request.Request("https://api.cloudflare.com/client/v4/graphql",
-      data=json.dumps({"query":query,"variables":{"account":match.group(1),"day":day}}).encode(),
+      data=json.dumps({"query":query}).encode(),
       headers={"Authorization":"Bearer "+key,"Accept":"application/json","Content-Type":"application/json","User-Agent":"economy-studio/0.8"})
     try:
         with urllib.request.build_opener(economy.NoRedirect(),urllib.request.ProxyHandler({})).open(req,timeout=20) as response:
