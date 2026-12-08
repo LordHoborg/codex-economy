@@ -87,12 +87,13 @@ main{height:calc(100dvh - 92px)}
 .nav button{justify-content:flex-start;text-align:left;width:100%;padding-left:12px}.nav button svg{margin:0;flex-shrink:0}.native-catalog-list{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:8px}.native-catalog-list select{margin:8px 0}.key-persistence{margin:10px 0;color:var(--sub);font-size:12px}.key-persistence.ready{color:var(--green)}
 #chatError{padding:10px 12px;border:1px solid #d36d69;border-radius:8px;color:var(--fg);background:#bd4b4b12;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font-size:12px}.messageTools{display:flex;gap:6px;margin-top:8px}.messageTools button{min-height:26px;padding:3px 8px;font-size:11px}.attachmentChip{display:inline-flex;gap:8px;align-items:center;margin:3px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;font-size:12px}.attachmentChip button{min-height:20px;padding:1px 5px}.chatConsent{font-size:11px!important}.composer textarea{max-height:30vh}.composer{flex-shrink:0} #livePreview{white-space:pre-wrap;overflow-wrap:anywhere} #messageLength{font-variant-numeric:tabular-nums}
 #integrationCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:14px 0}.integrationCard{border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--base)}.integrationCard strong{display:block;margin-bottom:4px}#nativeResult{max-height:180px;overflow:auto;white-space:pre-wrap}#nativeStop{color:#d66b65}
+#historyBar{padding:7px 14px;border-bottom:1px solid var(--line);font-size:11px;flex-shrink:0}#historyBar button{min-height:25px;padding:3px 8px;font-size:11px}
 </style></head>
-<body><header><button id="mobileMenu" aria-label="Toggle navigation">☰</button><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="#26395b"/><path d="M9 8h13v3.4H12.4v3h6.9v3.4h-6.9v3H22V24H9z" fill="#dde7ff"/><rect x="22" y="14.4" width="3.7" height="3.7" rx="1" fill="#69e2b0"/></svg></span><span class="brand">Economy Studio</span><span class="muted">0.11 preview</span><span class="spacer"></span><span id="budget" class="muted"></span><button id="nativeStop" hidden>Stop native turn</button><button class="ghost" id="theme" aria-label="Toggle theme">◐ Theme</button></header>
+<body><header><button id="mobileMenu" aria-label="Toggle navigation">☰</button><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="#26395b"/><path d="M9 8h13v3.4H12.4v3h6.9v3.4h-6.9v3H22V24H9z" fill="#dde7ff"/><rect x="22" y="14.4" width="3.7" height="3.7" rx="1" fill="#69e2b0"/></svg></span><span class="brand">Economy Studio</span><span class="muted">0.12 preview</span><span class="spacer"></span><span id="budget" class="muted"></span><button id="nativeStop" hidden>Stop native turn</button><button class="ghost" id="theme" aria-label="Toggle theme">◐ Theme</button></header>
 <main><aside id="sidebar"><button class="primary" id="new">＋ New conversation</button><nav class="nav" aria-label="Workspace navigation"><button data-page="chat" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</button><button data-page="projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>Project & changes</button><button data-page="imports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Import history</button><button data-page="providers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5m8-5v5M6 8h12v4a6 6 0 0 1-12 0zm6 10v3"/></svg>Providers</button><button data-page="integrations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v5m10-5v5M5 8h14v4a7 7 0 0 1-7 7v3"/></svg>Integrations</button><button data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--panel)"/><circle cx="15" cy="17" r="2" fill="var(--panel)"/></svg>Settings & quota</button></nav>
-<div class="sideheading">Conversations <span id="chatCount"></span></div><input id="chatSearch" placeholder="Search conversations" aria-label="Search conversations"><select id="conversation" aria-label="Choose source / account / conversation"></select><div id="chatList"></div><div class="row"><button id="refresh">Refresh</button><button class="ghost danger" id="remove">Delete local</button></div><p class="muted">Local workspace · Free-first</p></aside>
+<div class="sideheading">Conversations <span id="chatCount"></span></div><input id="chatSearch" placeholder="Search conversations" aria-label="Search conversations"><select id="conversation" aria-label="Choose source / account / conversation"></select><label class="muted" style="font-size:11px"><input id="showBranches" type="checkbox"> Show edited branches</label><div id="chatList"></div><div class="row"><button id="refresh">Refresh</button><button class="ghost danger" id="remove">Delete local</button></div><p class="muted">Local workspace · Free-first</p></aside>
 <section><div class="workspace-head"><div><h2 id="title">Welcome to Economy Studio</h2><p id="origin" class="muted"></p></div><span class="spacer"></span><span id="routeLabel" class="muted">Free only</span></div><div id="status" role="status">Ready. Import or create a conversation.</div>
-<div id="chatPane" data-pane="chat"><div id="welcome" class="welcome"><p class="muted">YOUR AI WORKSPACE</p><h2>Start where you left off.</h2><p>Connect an existing provider, recover your previous conversations, and continue working on your code. No Codex quota needed.</p><div class="welcome-grid"><button id="welcomeProviders"><strong>Connect a model</strong><span>Use an existing API key or connect a free provider.</span></button><button id="welcomeImport"><strong>Import previous chats</strong><span>Codex, Claude Code and supported exports.</span></button><button id="welcomeNew"><strong>New conversation</strong><span>Start with a clean workspace.</span></button><button id="welcomeProject"><strong>Work on a project</strong><span>Select files and review code changes.</span></button></div><p id="setupHint" class="muted">Checking configured providers…</p></div><div id="transcript" aria-live="polite" hidden></div><pre id="livePreview" hidden></pre><div id="composer" class="composer" hidden><textarea id="task" rows="3" aria-label="Message or coding task" placeholder="Ask a question or describe a coding task…"></textarea><div id="chatError" role="alert" hidden></div><pre id="nativeResult" hidden></pre><div id="attachmentList"></div><div class="row"><select id="mode" aria-label="Routing mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select><button id="suggest">Project files</button><button id="openTools">Agent tools</button><button id="attach" type="button">＋ Attach</button><input id="attachmentInput" type="file" multiple accept=".txt,.md,.csv,.json,.py,.js,.ts,.html,.css,.xml,.log,.yaml,.yml,.sql,.sh,.png,.jpg,.jpeg" hidden><span class="spacer"></span><button id="retryMessage" hidden>Retry last</button><button id="sendNative" hidden title="Uses the original native Codex thread and its quota">Send via Codex</button><button class="primary" id="send">Send ↑</button></div><label class="chatConsent"><input id="chatPublic" type="checkbox"> I approve sending the selected history, task, notes and attachments to eligible cloud providers as public/synthetic data.</label><p class="muted" id="messageLength">0 / 80,000 characters · Ctrl / Cmd + Enter to send</p><p class="muted">Private projects: explicitly trust your provider in Providers; do not mark confidential data public. <button id="refreshChatHistory" class="ghost" hidden>Refresh original history</button></p></div></div>
+<div id="chatPane" data-pane="chat"><div id="welcome" class="welcome"><p class="muted">YOUR AI WORKSPACE</p><h2>Start where you left off.</h2><p>Connect an existing provider, recover your previous conversations, and continue working on your code. No Codex quota needed.</p><div class="welcome-grid"><button id="welcomeProviders"><strong>Connect a model</strong><span>Use an existing API key or connect a free provider.</span></button><button id="welcomeImport"><strong>Import previous chats</strong><span>Codex, Claude Code and supported exports.</span></button><button id="welcomeNew"><strong>New conversation</strong><span>Start with a clean workspace.</span></button><button id="welcomeProject"><strong>Work on a project</strong><span>Select files and review code changes.</span></button></div><p id="setupHint" class="muted">Checking configured providers…</p></div><div id="historyBar" class="row" hidden><span id="historyCoverage" class="muted"></span><span class="spacer"></span><button id="olderMessages" hidden>Load earlier messages</button><button id="latestMessages">Latest</button></div><div id="transcript" aria-live="polite" hidden></div><pre id="livePreview" hidden></pre><div id="composer" class="composer" hidden><textarea id="task" rows="3" aria-label="Message or coding task" placeholder="Ask a question or describe a coding task…"></textarea><div id="chatError" role="alert" hidden></div><pre id="nativeResult" hidden></pre><div id="attachmentList"></div><div class="row"><select id="mode" aria-label="Routing mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select><button id="suggest">Project files</button><button id="openTools">Agent tools</button><button id="attach" type="button">＋ Attach</button><input id="attachmentInput" type="file" multiple accept=".txt,.md,.csv,.json,.py,.js,.ts,.html,.css,.xml,.log,.yaml,.yml,.sql,.sh,.png,.jpg,.jpeg" hidden><span class="spacer"></span><button id="retryMessage" hidden>Retry last</button><button id="sendNative" hidden title="Uses the original native Codex thread and its quota">Send via Codex</button><button class="primary" id="send">Send ↑</button></div><label class="chatConsent"><input id="chatPublic" type="checkbox"> I approve sending the selected history, task, notes and attachments to eligible cloud providers as public/synthetic data.</label><p class="muted" id="messageLength">0 / 80,000 characters · Ctrl / Cmd + Enter to send</p><p class="muted">Private projects: explicitly trust your provider in Providers; do not mark confidential data public. <button id="refreshChatHistory" class="ghost" hidden>Refresh original history</button></p></div></div>
 <div class="page" data-pane="projects" hidden><div class="page-inner"><h2>Project & changes</h2><p class="page-intro">Link your existing workspace, select relevant files and approve changes before they are written.</p><div class="panel"><label for="projectTask">Coding task</label><textarea id="projectTask" maxlength="12000" placeholder="Describe the change you want to make"></textarea><button id="projectSuggest">Find relevant files</button></div><details open class="panel"><summary>Project workspace and memory</summary>
 <label>Existing project directory on this computer</label><input id="root" placeholder="/path/to/your/existing/project">
 <label>Persistent project notes / handoff (up to 6000 characters)</label><textarea id="notes" maxlength="6000"></textarea>
@@ -155,11 +156,15 @@ const token=location.hash.slice(1);
 let selected="", plan="", busy=false, nativeCursor=null, nativeQuery=null, chats=[], page="chat", chatTitle="Welcome to Economy Studio", chatOrigin="", providerConfigs=new Map();
 function updateHeader(){const titles={projects:"Project & changes",imports:"Import history",providers:"Model providers",integrations:"Integrations",settings:"Settings & quota"};$("title").textContent=page==="chat"?chatTitle:titles[page];$("origin").textContent=page==="chat"?chatOrigin:"";}
 function navigate(name){if(name==="projects"&&page==="chat")$("projectTask").value=$("task").value;if(name==="chat"&&page==="projects"&&$("projectTask").value)$("task").value=$("projectTask").value;page=name;updateHeader();if(name==="integrations"&&!busy){scanIntegrations().catch(e=>{$("integrationNotice").textContent=e.message;});}document.querySelectorAll("[data-pane]").forEach(el=>el.hidden=el.dataset.pane!==name);document.querySelectorAll("[data-page]").forEach(el=>{if(el.dataset.page===name)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});$("sidebar").classList.remove("mobile-open");}
+function isBranch(c){return c.source==="Studio"&&/\(edited\)\s*$/i.test(c.title);}
+function displayTitle(c){const base=c.title.replace(/(?:\s*\(edited\))+\s*$/i,"");return isBranch(c)?base+" · Edited branch · "+c.id.slice(0,5):c.title;}
+function visibleChat(c){return !isBranch(c)||$("showBranches").checked||c.id===selected;}
 function renderChats(){
- const list=$("chatList");list.replaceChildren();$("chatCount").textContent="("+chats.length+")";const q=$("chatSearch").value.toLowerCase();const groups=new Map();
+ const list=$("chatList");list.replaceChildren();$("chatCount").textContent="("+chats.filter(c=>!isBranch(c)).length+" + "+chats.filter(isBranch).length+" branches)";const q=$("chatSearch").value.toLowerCase();const groups=new Map();
  for(const c of chats){
+  if(!visibleChat(c))continue;
   if(![c.title,c.source,c.account,c.root].join(" ").toLowerCase().includes(q))continue;
-  const key=c.source+" / "+c.account;
+  const key=isBranch(c)?"Edited branches":c.source+" / "+c.account;
   if(!groups.has(key))groups.set(key,new Map());
   const projects=groups.get(key),root=c.root||"No workspace";
   if(!projects.has(root))projects.set(root,[]);projects.get(root).push(c);
@@ -171,7 +176,7 @@ function renderChats(){
    for(const c of items){
     const b=document.createElement("button");b.className="chatitem"+(c.id===selected?" active":"");b.title=c.title;
     const dot=document.createElement("span");dot.className="chatdot";dot.textContent="◌";
-    const text=document.createElement("span");text.className="chattext";text.dir="auto";text.textContent=c.title;b.append(dot,text);
+    const text=document.createElement("span");text.className="chattext";text.dir="auto";text.textContent=displayTitle(c);b.append(dot,text);
     b.onclick=async()=>{if(busy)return;try{$("conversation").value=c.id;await load(c.id);navigate("chat");status("Ready.");}catch(e){status(e.message);}};list.append(b);
    }
   }
@@ -179,7 +184,7 @@ function renderChats(){
 }
 function showDiff(diff){const el=$("diff");el.replaceChildren();for(const line of diff.split("\n")){const span=document.createElement("span");span.className=line.startsWith("+++")||line.startsWith("---")?"":line.startsWith("+")?"diff-add":line.startsWith("-")?"diff-del":line.startsWith("@@")?"diff-hunk":"";span.textContent=line||" ";el.append(span);}}
 document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>navigate(b.dataset.page));
-$("chatSearch").oninput=renderChats;$("mobileMenu").onclick=()=>$("sidebar").classList.toggle("mobile-open");
+$("chatSearch").oninput=renderChats;$("showBranches").onchange=()=>{fillConversationSelect(selected);renderChats();};$("mobileMenu").onclick=()=>$("sidebar").classList.toggle("mobile-open");
 let profileRows=[], vaultReady=false, providerDirectory=new Map();
 let preferenceQueue=Promise.resolve();
 function persist(values){preferenceQueue=preferenceQueue.then(()=>api("save-preferences",{values})).catch(e=>{status("Preferences not saved: "+e.message);});return preferenceQueue;}
@@ -206,21 +211,25 @@ async function api(action,data={}){
  const value=await response.json();if(!response.ok)throw Error(value.error||"Request failed");return value;
 }
 function setBudget(n){$("budget").textContent="Premium calls: "+n;}
-async function refresh(preferred=selected){
- const result=await api("list");setBudget(result.premium);chats=result.chats;
+function fillConversationSelect(preferred=selected){
  const select=$("conversation");select.replaceChildren();
  const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Select a conversation";select.append(placeholder);
  const groups=new Map();
- for(const chat of result.chats){
-  const key=chat.source+" / "+chat.account;
+ for(const chat of chats){
+  if(!visibleChat(chat)&&chat.id!==preferred)continue;
+  const key=isBranch(chat)?"Edited branches":chat.source+" / "+chat.account;
   if(!groups.has(key)){const group=document.createElement("optgroup");group.label=key;groups.set(key,group);select.append(group);}
-  const opt=document.createElement("option");opt.value=chat.id;opt.textContent=chat.title;groups.get(key).append(opt);
+  const opt=document.createElement("option");opt.value=chat.id;const title=displayTitle(chat);opt.textContent=title.length>85?title.slice(0,82)+"…":title;opt.title=title;groups.get(key).append(opt);
  }
- select.value=preferred;selected=select.value;
+ select.value=preferred;
+}
+async function refresh(preferred=selected){
+ const result=await api("list");setBudget(result.premium);chats=result.chats;selected=preferred;
+ fillConversationSelect(preferred);selected=$("conversation").value;
  if(selected)await load(selected,false);else {clearChat();await persist({last_chat:""});}renderChats();
 }
 function clearChat(){
- selected="";plan="";$("welcome").hidden=false;$("transcript").hidden=true;$("composer").hidden=true;chatTitle="Welcome to Economy Studio";chatOrigin="";updateHeader();
+ selected="";plan="";$("historyBar").hidden=true;$("welcome").hidden=false;$("transcript").hidden=true;$("composer").hidden=true;chatTitle="Welcome to Economy Studio";chatOrigin="";updateHeader();
  $("root").value="";$("notes").value="";$("transcript").replaceChildren();$("public").checked=false;
  $("diff").hidden=true;$("apply").hidden=true;$("nativeInfo").textContent="";$("handoff").hidden=true;$("copyHandoff").hidden=true;$("queueHandoff").hidden=true;$("savedPlans").replaceChildren();
 }
@@ -233,16 +242,29 @@ function showMessage(m,source,index){
  if(m.role==="user"&&Number.isInteger(index)){const edit=document.createElement("button");edit.className="ghost";edit.textContent="Edit · branch";edit.onclick=async()=>{if(busy||!confirm("Create an edited branch? The original conversation remains unchanged."))return;try{const r=await api("fork-message",{id:current(),index});await refresh(r.id);await load(r.id);$("task").value=m.text;updateLength();navigate("chat");$("task").focus();status("Edited branch created. Review and send your revised message.");}catch(e){status(e.message);}};tools.append(edit);}
  div.append(tools);$("transcript").append(div);
 }
+let historyBefore=null,historyTotal=0,historyShown=0,loadGeneration=0;
+function coverage(c){
+ historyBefore=c.before;historyTotal=c.total;
+ $("historyCoverage").textContent=historyShown+" / "+historyTotal+" locally retained messages · "+c.native_count+" native · "+c.studio_count+" Studio"+(c.partial?" · Partial source history":"");
+ $("olderMessages").hidden=historyBefore===null;
+}
 async function load(id,reset=true){
- const c=await api("get",{id});selected=id;$("welcome").hidden=true;$("transcript").hidden=false;$("composer").hidden=false;renderChats();
- chatTitle=c.title;chatOrigin=c.source+" / "+c.account+(c.partial?" · Partial import":"")+" · New messages stay in Studio";updateHeader();
+ const gen=++loadGeneration;
+ const c=await api("get-page",{id});
+ if(gen!==loadGeneration)return;
+selected=id;$("welcome").hidden=true;$("transcript").hidden=false;$("composer").hidden=false;renderChats();
+ chatTitle=displayTitle(c);chatOrigin=(isBranch(c)?"Edited snapshot · not linked to live Codex":c.source+" / "+c.account)+(c.partial?" · Partial import":"")+" · New messages stay in Studio";updateHeader();
  $("root").value=c.root;$("notes").value=c.notes;
  $("sendNative").hidden=c.source!=="Codex";if(reset){$("nativeResult").hidden=true;$("memoryPreview").value="";$("nativeMCPView").hidden=true;$("nativeMCPView").textContent="";$("toolOutput").value="";$("toolTask").value="";toolNonce="";toolPlanChat="";$("queueHandoff").hidden=true;$("public").checked=false;$("chatPublic").checked=false;attachments=[];renderAttachments();$("chatError").hidden=true;$("task").value="";$("projectTask").value="";$("files").value="";$("newFiles").value="";$("tests").value="";$("suggestions").replaceChildren();$("filePreview").hidden=true;$("filePreview").textContent="";$("nativeInfo").textContent="";$("handoff").hidden=true;$("copyHandoff").hidden=true;plan="";$("diff").hidden=true;$("apply").hidden=true;}
- $("transcript").replaceChildren();[...c.imported,...c.messages].forEach((m,i)=>showMessage(m,i<c.imported.length?"Imported "+c.source:"Studio",i));
- pendingTask=c.messages.length&&c.messages.at(-1).role==="user"?c.messages.at(-1).text:"";$("retryMessage").hidden=!pendingTask;$("refreshChatHistory").hidden=!["Codex","Claude Code"].includes(c.source);updateLength();
+  $("historyBar").hidden=false;$("transcript").replaceChildren();for(const m of c.items)showMessage(m,m.origin,m.index);historyShown=c.items.length;coverage(c);
+ pendingTask=c.pending||"";$("retryMessage").hidden=!pendingTask;$("refreshChatHistory").hidden=!["Codex","Claude Code"].includes(c.source);updateLength();
  $("transcript").scrollTop=$("transcript").scrollHeight;
  const plans=await api("plans",{id});$("savedPlans").replaceChildren();for(const p of plans.plans){const opt=document.createElement("option");opt.value=p.id;opt.textContent=(p.applied?"Applied · ":"Pending · ")+p.files.join(", ");$("savedPlans").append(opt);}
  await persist({last_chat:id});
+ if(reset&&c.source==="Codex"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(c.native_id)&&!busy){
+  $("historyCoverage").textContent+=" · checking original…";
+  try{const r=await api("refresh-native",{id,official:true});if(gen===loadGeneration&&selected===id){await load(id,false);$("historyCoverage").textContent+=" · "+r.source;}}catch(e){if(gen===loadGeneration&&selected===id)$("historyCoverage").textContent+=" · refresh unavailable (cached)";}
+ }
 }
 function current(){if(!selected)throw Error("Create or select a conversation on the left first.");return selected;}
 $("chatPublic").onchange=()=>{$("public").checked=$("chatPublic").checked;};$("public").onchange=()=>{$("chatPublic").checked=$("public").checked;};
@@ -504,7 +526,9 @@ $("nativeStop").onclick=async()=>{try{const r=await api("native-stop");status(r.
 bind("sendNative",sendNative);
 bind("send",()=>sendMessage(false));
 bind("retryMessage",()=>sendMessage(true));
-bind("refreshChatHistory",async()=>{const r=await api("refresh-native",{id:current()});await load(current(),false);status("Original refreshed: "+r.imported+" source messages.");});
+bind("refreshChatHistory",async()=>{const id=current(),r=await api("refresh-native",{id,official:true});await load(id,false);$("historyCoverage").textContent+=" · "+r.source;status("Original refreshed: "+r.imported+" source messages · "+r.source+(r.partial?" · partial":""));});
+bind("latestMessages",async()=>{await load(current(),false);status("Latest locally retained messages.");});
+bind("olderMessages",async()=>{const id=current(),before=historyBefore;if(before===null)return;const c=await api("get-page",{id,before});if(current()!==id)return;const tr=$("transcript"),existing=Array.from(tr.children),height=tr.scrollHeight,scroll=tr.scrollTop;for(const m of c.items)showMessage(m,m.origin,m.index);for(const node of existing)tr.append(node);historyShown+=c.items.length;coverage(c);tr.scrollTop=scroll+tr.scrollHeight-height;status("Earlier messages loaded.");});
 $("projectSuggest").onclick=()=>{$("task").value=$("projectTask").value;$("suggest").click();};
 bind("suggest",async()=>{const r=await api("suggest",{id:current(),task:page==="projects"?$("projectTask").value:$("task").value});$("suggestions").replaceChildren();for(const f of r.files){const label=document.createElement("label");const box=document.createElement("input");box.type="checkbox";box.addEventListener("change",()=>{const chosen=new Set(lines("files"));if(box.checked)chosen.add(f.path);else chosen.delete(f.path);$("files").value=Array.from(chosen).join("\n");});const view=document.createElement("button");view.type="button";view.textContent="View";view.onclick=async()=>{if(busy)return;try{const r=await api("preview-file",{id:current(),path:f.path});$("filePreview").hidden=false;$("filePreview").textContent=r.path+"\n\n"+r.text.split("\n").map((l,i)=>String(i+1).padStart(4," ")+"  "+l).join("\n");}catch(e){status(e.message);}};label.append(box,document.createTextNode(f.path+" ("+f.bytes+" B)"),view);$("suggestions").append(label);}$("editPanel").open=true;navigate("projects");status("Suggested "+r.files.length+" files locally. Confirm which files may be read.");});
 bind("plan",async()=>{const id=current();plan="";$("apply").hidden=true;$("diff").hidden=true;
