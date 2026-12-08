@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0 — History visibility and provider recovery
+
+- Separate edited snapshots from original conversations, hide branches by default, shorten dropdown labels, and stop repeated edited suffixes without deleting user data.
+- Paginate displayed local history independently of model context, increase retained native history limits, and prefer newest-first official Codex item reads when available.
+- Preserve verified overlapping native history; show partial/cached source status and refresh linked threads on open.
+- Exclude documented paid-only Cloudflare models and limit automatic free discovery to documented candidates. Classify model-specific 403, display cooldown reasons and expiry, retain real quota backoff, and avoid repeated oversized Groq requests.
+- Include previous runtime preview and regression tests; real local account connectivity remains unverified.
+
 ## 0.11.0 — Native runtime and integrations preview
 
 - Discover existing Codex executables, local memory/instructions, MCP and plugin names, skills, installed CLIs, SSH config aliases and recognizable historical SSH targets without inference or credential export.
