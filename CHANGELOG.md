@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0 — Minimal chat
+
+- Consolidate conversation header; move detailed history and refresh actions into a three-dot menu.
+- Move status into the existing footer with expandable full details; keep inline request errors.
+- Remove repetitive composer explanations and checkbox; show length counter near its limit.
+- Persist explicit optional public-only routing permission in Settings, default off and revocable. Keep individual provider trust and billing permissions unchanged.
+- Extend browser regression for settings persistence and minimal chat layout.
+
 ## 0.14.0 — Chat presentation
 
 - Refine conversation header, assistant and user cards, model labels, composer and footer in both themes.
