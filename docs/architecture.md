@@ -1,47 +1,48 @@
-# Architecture and roadmap — 0.2.0 preview
-
-Economy Studio is a separate terminal interface, not a replacement backend injected into Codex. The original quota and RTK tooling remains available.
+# Architecture — 0.3.0 preview
 
 ## Components
 
-- economy.py: reversible Codex policy, manual quota guard, compatibility commands.
-- smart.py: provider registry, catalog discovery, request adapters, model ranking, health metadata, circuit breakers, explicit premium budget.
-- studio.py: provider setup, discovery, chat, one-shot tasks, code plan and application.
-- workspace.py: explicit file selection, bounded UTF-8 snapshots, structured edits, syntax checks, diff, locally saved plan, stale-file detection.
+- launch.py / Start Studio.cmd / start-studio.sh: portable launch from an extracted ZIP.
+- studio.py: CLI and optional browser launcher; official native resume command.
+- desktop.py / ui_page.py: private loopback-only browser application, grouped history dropdown, provider setup, session premium permission, plan review and live preview.
+- history.py: SQLite local conversation snapshots, account/source grouping, durable Studio turns, workspace paths, notes, transcript import and native CLI command.
+- codex_reader.py: optional read-only official app-server list/read and rate-limit RPC client.
+- project_index.py: bounded local file suggestions without upload.
+- smart.py: provider registry, catalog discovery, health-aware ranking, cooldown, privacy filters, free-first or premium routing.
+- streaming.py: bounded SSE support for compatible HTTP providers.
+- workspace.py: explicit file selection, structured edit plans, diff, stale-file guards and saved-plan reopening.
 - verification.py: optional restricted Docker-based Python acceptance tests.
+- economy.py: reversible Codex policy, optional upstream RTK, manual quota guard and legacy compatibility commands.
 
 ## Decision loop
 
-1. Filter providers by credentials, account attestation, privacy permission, mode, remaining premium calls and observed cooldown.
-2. Discover eligible model catalogs concurrently; use a 60-second in-session cache. Explicit zero-price metadata is required for automatic OpenRouter discovery. Confirmed non-billable Groq accounts can opt into catalog discovery subject to account-level attestation.
-3. Filter known context capacities with a conservative UTF-8 byte upper-bound heuristic and output allowance. Unknown capacity is not proof of suitability.
-4. Rank by Bayesian-smoothed response success, validation pass ratio, latency and configurable quality prior. An optional bounded synthetic probe provides another small ranking signal. These statistics are local observations, not standardized coding benchmark scores.
-5. In smart mode, try free first. The local complexity heuristic accelerates escalation after one failure on hard tasks; ordinary tasks allow two failures. Quality mode prioritizes authorized premium providers.
-6. Reserve premium invocations before calling. A failed or timed-out call may still cost money. A Codex invocation can use several internal requests.
-7. Validate structured responses, syntax and optional trusted acceptance tests. Switch models when validation fails. A free-form answer cannot be automatically guaranteed correct.
-8. Stop after the configured attempt limit. Never retry rapidly to circumvent provider quotas. Provider-wide cooldowns are intentionally conservative.
-9. Present a reviewable diff; apply only after explicit approval and matching file hashes.
+1. Load bounded recent conversation and user-maintained notes. Keep the complete supported local snapshot separately.
+2. Determine task difficulty using inspectable rules; discover eligible providers, using a short in-process cache.
+3. Filter credentials, current account attestation, privacy permission, mode, budget, context capacity and cooldown.
+4. Rank models using smoothed reliability and validation pass ratios, latency, configurable quality priors and optional synthetic probes.
+5. Smart tries free first, escalating sooner for hard tasks after failed attempts. Quality prioritizes authorized premium. Free never invokes premium.
+6. Reserve premium invocations before calling. Optionally refresh stale Codex quota via official read-only RPC; unknown readings block Codex routing.
+7. For compatible chat APIs, stream local preview. Reset preview when switching models. Save only accepted complete responses. For edit plans, validate syntax and optionally unchanged tests before accepting.
+8. Keep model identity on saved messages. Review and apply only explicitly selected file changes. Store plan and conversation locally so the work survives restart.
 
-## Operational constraints
+## History boundaries
 
-- Default mode is free and default premium allowance is zero.
-- Direct free-account attestations are time limited, not a machine-verifiable billing guarantee. No hidden fallback to arbitrary endpoints.
-- Rate-limit handling is reactive, not a complete cross-provider remaining-quota forecast. Retry-After is respected when parseable; unavailable providers are skipped.
-- Catalog discovery is bounded but network latency and provider outages can slow responses.
-- Model history is metadata-only. It is not a learned general intelligence system; routing heuristics and observations are inspectable.
-- Chat holds a small in-memory conversation window; no durable automatic conversation resume.
-- Workspace editing covers up to five explicitly selected files and optional explicit new files. It does not recursively discover project dependencies.
-- Tests use separately selected unchanged Python files and an already-installed trusted image. Docker isolation is defense in depth, not a proof of safety.
-- No arbitrary model-controlled shell commands, package installs or deployment actions.
-- Local saved plans contain source text and must remain private. Single-process operation is supported; concurrent edits and metadata writes are not fully synchronized.
-- Real-world provider access, quality, latency and Codex quota savings are not established by mocked unit tests.
+The Studio database is application-owned. Native Codex and Claude Code transcripts are read-only source snapshots. Reimport refreshes the source portion without modifying Studio turns. Native resume delegates to the original installed CLI; a user may copy a bounded handoff into that conversation. Web account exports and arbitrary model APIs do not imply access to native chat history or the right to write into it.
 
-## Future work
+## Security and operations
 
-1. Provider-side verified usage and cost limits, richer capability/price feeds and additional official adapters.
-2. Task-category-specific learning, synthetic benchmark suites and measured quality escalation.
-3. Repository-aware context selection, resumable task checkpoints, isolated worktrees, broader acceptance-test runners and explicit shell permissions.
-4. Streaming responses and a unified graphical client.
-5. Official live Codex quota integration where supported; no credential interception.
+Browser requests bind to 127.0.0.1 on an ephemeral port. The private URL includes a random session token in its fragment; API calls require the correct Host, same Origin and token header. No CORS, external JavaScript, public listener or user-generated HTML rendering. This protects against ordinary cross-origin access but is not a hardened multi-user server; protect the URL and local machine.
 
-Prioritize reliability, verifiable savings, data protection and simple installation over feature count.
+No model-controlled arbitrary shell commands. Selected source is validated, but model output and imported text remain untrusted. Docker isolation is defense in depth, not a security guarantee. Local files, history and plans are not encrypted by this app. Single interactive process is the supported operating mode.
+
+## Remaining work
+
+- Live-provider smoke tests and representative project benchmarks, including actual quota savings.
+- More stable official native-session adapters and pagination; richer local import support, no credential scraping.
+- Task-specific performance learning and automatic summaries that retain provenance.
+- Larger repository planning, dependency-aware context, resumable multi-step agent tasks and broader isolated test gates.
+- Verified financial spending caps and provider-side usage integrations. Current premium call limit is not a dollar cap.
+- More official free model adapters with machine-verifiable eligibility, not arbitrary assumed free endpoints.
+- Browser end-to-end usability tests, accessibility improvements and signed distribution artifacts.
+
+Prioritize reliability, security, actual savings and simple installation over feature count.
