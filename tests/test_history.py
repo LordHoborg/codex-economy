@@ -88,6 +88,40 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             history.parse_codex(path)
 
+    def test_native_scan_all_pages_including_old_and_archived(self):
+        home=self.root/"codex"
+        active=home/"sessions"
+        archived=home/"archived_sessions"
+        active.mkdir(parents=True)
+        archived.mkdir()
+        for i in range(75):
+            target=(archived if i<10 else active)/("rollout-"+str(i)+".jsonl")
+            rows=[{"type":"session_meta","payload":{"id":"session-"+str(i),"cwd":str(self.root)}},
+                  {"type":"event_msg","payload":{"type":"user_message","message":"Actual task "+str(i)}}]
+            target.write_text("\n".join(json.dumps(r) for r in rows),encoding="utf-8")
+            os.utime(target,(100000+i,100000+i))
+        (active/"invalid.jsonl").write_text("{}",encoding="utf-8")
+        with patch.dict(os.environ,{"CODEX_HOME":str(home)}):
+            first=history.scan_native("Codex",limit=60)
+            self.assertEqual(first["total"],76)
+            self.assertEqual(first["next_offset"],60)
+            self.assertEqual(first["reasons"],{"unsupported metadata":1})
+            second=history.scan_native("Codex",limit=60,offset=first["next_offset"])
+            self.assertIsNone(second["next_offset"])
+        self.assertEqual(len(history.list_chats()),75)
+        self.assertTrue(any(x["native_id"]=="session-0" for x in history.list_chats()))
+
+    def test_codex_oversized_tool_record_does_not_discard_whole_chat(self):
+        path=self.jsonl("large.jsonl",[
+            {"type":"session_meta","payload":{"id":"large"}},
+            {"type":"event_msg","payload":{"type":"user_message","message":"Original task"}},
+            {"type":"response_item","payload":{"type":"function_call_output","output":"x"*4000}},
+            {"type":"event_msg","payload":{"type":"agent_message","message":"Actual answer"}}])
+        with patch.object(history,"MAX_LINE",1024):
+            record=history.parse_codex(path)
+        self.assertTrue(record["partial"])
+        self.assertEqual([x["text"] for x in record["messages"]],["Original task","Actual answer"])
+
     def test_account_separation(self):
         record = history.parse_codex(self.codex())
         self.assertNotEqual(history.store_import(record, "A"), history.store_import(record, "B"))

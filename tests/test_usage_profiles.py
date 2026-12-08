@@ -160,6 +160,26 @@ class UsageProfileTests(unittest.TestCase):
         self.assertEqual(report["balances"][0]["used"],37)
         self.assertNotIn("never-store-this",json.dumps(report))
 
+    def test_cloudflare_analytics_snapshot_before_first_inference(self):
+        account="a"*32
+        smart.configure("cloudflare",[],str(dt.date.today()),auto_discover=True,account_id=account)
+        response=MagicMock()
+        response.read.return_value=b'{"data":{"viewer":{"accounts":[{"aiInferenceAdaptiveGroups":[{"sum":{"totalNeurons":123.5}}]}]}}}'
+        with patch.dict(os.environ,{"CLOUDFLARE_API_TOKEN":"fixture-cf-key"}),patch.object(connections.urllib.request,"build_opener") as build:
+            build.return_value.open.return_value.__enter__.return_value=response
+            result=connections.refresh_cloudflare_balance()
+            self.assertEqual(result["remaining"],9876.5)
+            request=build.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url,"https://api.cloudflare.com/client/v4/graphql")
+            self.assertIn("totalNeurons",json.loads(request.data)["query"])
+            report=usage.report()
+            self.assertEqual(report["requests"],0)
+            self.assertEqual(report["balances"][0]["unit"],"neurons")
+            response.read.return_value=b'{"data":{"viewer":{"accounts":[{"aiInferenceAdaptiveGroups":[]}]}}}'
+            with self.assertRaises(ValueError):
+                connections.refresh_cloudflare_balance()
+            self.assertEqual(usage.report()["balances"][0]["remaining"],9876.5)
+
     def test_icon_contains_multiple_valid_png_sizes(self):
         data=app_icon.ico()
         zero,kind,n=struct.unpack_from("<HHH",data)

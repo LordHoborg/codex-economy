@@ -11,6 +11,8 @@ from playwright.sync_api import sync_playwright, expect
 import desktop
 import history
 import usage
+import smart
+import datetime as dt
 
 class BrowserSmoke(unittest.TestCase):
     def test_import_continue_edit_reopen(self):
@@ -40,6 +42,8 @@ class BrowserSmoke(unittest.TestCase):
                 return "Continuation using existing context"
             with patch.dict(os.environ, {"CODEX_ECONOMY_HOME": str(root / "state")}), \
                     patch("smart.Router.run", autospec=True, side_effect=fake_run):
+                smart.configure("cloudflare",[],str(dt.date.today()),auto_discover=True,account_id="a"*32)
+                os.environ["CLOUDFLARE_API_TOKEN"]="fixture-cf-key"
                 server = desktop.make_server()
                 worker = threading.Thread(target=server.serve_forever, daemon=True)
                 worker.start()
@@ -55,6 +59,11 @@ class BrowserSmoke(unittest.TestCase):
                         expect(page.locator("#status")).to_contain_text("Ready. Import")
                         expect(page.locator("#welcome")).to_be_visible()
                         expect(page.locator("#composer")).to_be_hidden()
+                        page.locator("#usageToggle").click()
+                        expect(page.locator("#usageCards")).to_contain_text("10,000 Neurons/day free allocation")
+                        expect(page.locator("#usageCards")).to_contain_text("remaining unknown")
+                        expect(page.locator("#usageCards")).to_contain_text("Codex")
+                        page.locator("#usageClose").click()
                         page.locator("#theme").click()
                         expect(page.locator("html")).to_have_attribute("data-theme","light")
                         page.locator("#welcomeProviders").click()
@@ -77,6 +86,8 @@ class BrowserSmoke(unittest.TestCase):
                         page.locator("#scanPath").fill(str(logs))
                         page.locator("#scanCodex").click()
                         expect(page.locator("#status")).to_contain_text("Imported/refreshed 1")
+                        expect(page.locator("#scanReport")).to_contain_text("Checked 1 / 1 files")
+                        expect(page.locator("#chatCount")).to_have_text("(1)")
                         page.locator("#repairHistory").click()
                         expect(page.locator("#status")).to_contain_text("Repaired 1 original chats")
                         chat_id = history.list_chats()[0]["id"]

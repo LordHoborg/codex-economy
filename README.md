@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.7.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.8.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -40,13 +40,19 @@ python3 launch.py
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
 
+## Version 0.8 — complete local scan and capacity dashboard
+
+Open **Import history → Codex files · scan all** after upgrading. The UI follows all available local scan pages (60 files per batch), including archived sessions, and reports total files examined, partial imports and grouped skip reasons. Long Codex rollouts up to 256 MiB are read with bounded retained text; oversized individual records are omitted and flagged as partial. No native file is modified. Enumeration is bounded to 15,000 entries per root and the sidebar lists at most 3,000 imported conversations; the scan is best effort, not cloud history sync. Close or pause active native sessions during the scan to avoid changing file order.
+
+The usage drawer shows configured account cards before the first inference. OpenRouter, Cloudflare and Codex refresh buttons request account metadata only; they do not generate model output. Cloudflare account-level Neuron usage is read through the GraphQL Analytics API (requires Account Analytics: Read). The free allowance is 10,000 Neurons/day with reset at 00:00 UTC. Missing, denied or empty analytics remain unknown. Reported usage may lag and is not an authoritative live billing meter. Previous-day readings are labeled rather than displayed as current capacity.
+
 ## Version 0.7 — icon, preferences and usage
 
 The Windows installer generates and assigns a multi-resolution custom icon to the Desktop and Start menu shortcuts. The native window also attempts to apply it to the title bar on Windows; OS caching and native rendering may vary. The app remembers theme, context mode, routing mode, streaming, optional automatic quota refresh, last conversation and usage-drawer state in local ui-preferences.json, independent of the private webview. Premium authorization and per-conversation public-data consent are deliberately not restored.
 
 In **Providers**, use **API connections → Add another key** to register named connections for OpenRouter, Groq, NVIDIA, Cloudflare and Anthropic. Each profile has its own model selection, account ID (where required), free-account verification and private-data permission. Select the connection explicitly and configure it before use. The original default environment/vault key is preserved. Opt into the OS vault to keep a named key after restarting; otherwise it is session-only. Multiple keys are not necessarily multiple independent allowances. The router automatically fails over across eligible providers, not between accounts of the same provider to bypass rate limits. A provider-wide cooldown remains in force when selecting another key.
 
-The bottom **Usage & limits** panel shows Studio inference attempts for the current UTC day, per provider/connection/model, response token counts when reported, errors, and last reported Groq/Anthropic rate-limit snapshots. Codex percentages come from the existing quota guard. A snapshot is not a live balance, and quotas shared by an account/organization are never added together. Use **Read OpenRouter balance** in the usage drawer to query the selected connection's official free daily requests used/remaining (when its API reports them); this is metadata only. NVIDIA capacity, Cloudflare Neuron balance and other unreported balances are unknown in this preview. Cloudflare daily allocation exhaustion (error 3036) waits until the next UTC day. Catalog reads are not inference attempts. Usage from other apps is not included in local counts. See [provider guide](docs/providers.md).
+The bottom **Usage & limits** panel shows Studio inference attempts for the current UTC day, per provider/connection/model, response token counts when reported, errors, and last reported Groq/Anthropic rate-limit snapshots. Codex percentages come from the existing quota guard. A snapshot is not a live balance, and quotas shared by an account/organization are never added together. Use **OpenRouter ↻** in the usage drawer to query the selected connection's official free daily requests used/remaining (when its API reports them); this is metadata only. NVIDIA capacity and other unreported balances remain unknown. Cloudflare analytics is available as described above. Cloudflare daily allocation exhaustion (error 3036) waits until the next UTC day. Catalog reads are not inference attempts. Usage from other apps is not included in local counts. See [provider guide](docs/providers.md).
 
 ## Upgrade from 0.5 — repair history
 

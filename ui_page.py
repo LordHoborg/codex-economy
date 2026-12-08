@@ -83,10 +83,11 @@ main{height:calc(100dvh - 92px)}
 .usageNote{padding-top:10px}.connection-box{border:1px solid var(--line);background:var(--base);border-radius:10px;padding:12px;margin:12px 0}
 .connection-box h3{margin-bottom:4px}.connection-box details{padding-bottom:0!important}
 @media(max-width:760px){main{height:calc(100dvh - 88px)}#usageDrawer{left:0;padding:14px}#quotaSummary{display:none}#usageBar{gap:6px}}
+#usageDrawer{max-height:min(70vh,620px)} #usageCards{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))} .usageCard progress{width:100%;height:8px;accent-color:var(--accent);margin:7px 0} .usageCard .muted{margin:4px 0} #chatCount{font-variant-numeric:tabular-nums} #usageNotice{margin:6px 0}
 </style></head>
-<body><header><button id="mobileMenu" aria-label="Toggle navigation">☰</button><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="#26395b"/><path d="M9 8h13v3.4H12.4v3h6.9v3.4h-6.9v3H22V24H9z" fill="#dde7ff"/><rect x="22" y="14.4" width="3.7" height="3.7" rx="1" fill="#69e2b0"/></svg></span><span class="brand">Economy Studio</span><span class="muted">0.7 preview</span><span class="spacer"></span><span id="budget" class="muted"></span><button class="ghost" id="theme" aria-label="Toggle theme">◐ Theme</button></header>
+<body><header><button id="mobileMenu" aria-label="Toggle navigation">☰</button><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="#26395b"/><path d="M9 8h13v3.4H12.4v3h6.9v3.4h-6.9v3H22V24H9z" fill="#dde7ff"/><rect x="22" y="14.4" width="3.7" height="3.7" rx="1" fill="#69e2b0"/></svg></span><span class="brand">Economy Studio</span><span class="muted">0.8 preview</span><span class="spacer"></span><span id="budget" class="muted"></span><button class="ghost" id="theme" aria-label="Toggle theme">◐ Theme</button></header>
 <main><aside id="sidebar"><button class="primary" id="new">＋ New conversation</button><nav class="nav" aria-label="Workspace navigation"><button data-page="chat" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</button><button data-page="projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>Project & changes</button><button data-page="imports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Import history</button><button data-page="providers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5m8-5v5M6 8h12v4a6 6 0 0 1-12 0zm6 10v3"/></svg>Providers</button><button data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--panel)"/><circle cx="15" cy="17" r="2" fill="var(--panel)"/></svg>Settings & quota</button></nav>
-<div class="sideheading">Conversations</div><input id="chatSearch" placeholder="Search conversations" aria-label="Search conversations"><select id="conversation" aria-label="Choose source / account / conversation"></select><div id="chatList"></div><div class="row"><button id="refresh">Refresh</button><button class="ghost danger" id="remove">Delete local</button></div><p class="muted">Local workspace · Free-first</p></aside>
+<div class="sideheading">Conversations <span id="chatCount"></span></div><input id="chatSearch" placeholder="Search conversations" aria-label="Search conversations"><select id="conversation" aria-label="Choose source / account / conversation"></select><div id="chatList"></div><div class="row"><button id="refresh">Refresh</button><button class="ghost danger" id="remove">Delete local</button></div><p class="muted">Local workspace · Free-first</p></aside>
 <section><div class="workspace-head"><div><h2 id="title">Welcome to Economy Studio</h2><p id="origin" class="muted"></p></div><span class="spacer"></span><span id="routeLabel" class="muted">Free only</span></div><div id="status" role="status">Ready. Import or create a conversation.</div>
 <div id="chatPane" data-pane="chat"><div id="welcome" class="welcome"><p class="muted">YOUR AI WORKSPACE</p><h2>Start where you left off.</h2><p>Connect an existing provider, recover your previous conversations, and continue working on your code. No Codex quota needed.</p><div class="welcome-grid"><button id="welcomeProviders"><strong>Connect a model</strong><span>Use an existing API key or connect a free provider.</span></button><button id="welcomeImport"><strong>Import previous chats</strong><span>Codex, Claude Code and supported exports.</span></button><button id="welcomeNew"><strong>New conversation</strong><span>Start with a clean workspace.</span></button><button id="welcomeProject"><strong>Work on a project</strong><span>Select files and review code changes.</span></button></div><p id="setupHint" class="muted">Checking configured providers…</p></div><div id="transcript" aria-live="polite" hidden></div><pre id="livePreview" hidden></pre><div id="composer" class="composer" hidden><textarea id="task" maxlength="12000" rows="3" aria-label="Message or coding task" placeholder="Ask a question or describe a coding task…"></textarea><div class="row"><select id="mode" aria-label="Routing mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select><button id="suggest">Project files</button><span class="spacer"></span><button class="primary" id="send">Send ↑</button></div><p class="muted">Ctrl / Cmd + Enter to send · Private by default. Change provider trust in Settings / Providers.</p></div></div>
 <div class="page" data-pane="projects" hidden><div class="page-inner"><h2>Project & changes</h2><p class="page-intro">Link your existing workspace, select relevant files and approve changes before they are written.</p><div class="panel"><label for="projectTask">Coding task</label><textarea id="projectTask" maxlength="12000" placeholder="Describe the change you want to make"></textarea><button id="projectSuggest">Find relevant files</button></div><details open class="panel"><summary>Project workspace and memory</summary>
@@ -105,7 +106,7 @@ main{height:calc(100dvh - 92px)}
 <div class="page" data-pane="imports" hidden><div class="page-inner"><h2>Import history</h2><p class="page-intro">Start with local Codex or Claude Code files. An official CLI is optional for local import. Nothing in the original history is overwritten.</p><div class="panel"><h3>Repair previously imported Codex chats</h3><p class="muted">Restore native titles and remove internal context messages from existing local copies. Your Studio continuation and project notes stay intact.</p><button id="repairHistory">Repair imported history</button></div><details open class="panel"><summary>Import existing conversations</summary>
 <label>Account label (your own name, not a login)</label><input id="account" value="Local" maxlength="80">
 <label>Optional local sessions directory</label><input id="scanPath" placeholder="Leave empty for default locations">
-<div class="row"><button class="primary" id="scanCodex">Codex files</button><button id="scanClaude">Claude Code files</button></div>
+<div class="row"><button class="primary" id="scanCodex">Codex files · scan all</button><button id="scanClaude">Claude Code files · scan all</button></div><p class="muted" id="scanReport" role="status">Searches active and archived local Codex sessions, including older files. Original files are read-only.</p>
 <label>Search native Codex history (optional)</label><input id="nativeSearch" maxlength="200" placeholder="Project or conversation title"><label><input type="checkbox" id="archived"> Archived threads</label><div class="row"><button id="officialList">List via official Codex CLI</button><button id="nativeMore" disabled>Load more</button></div>
 <select id="nativeList" aria-label="Official Codex threads"></select><button id="officialImport">Import selected thread</button>
 <p class="muted">Imports are read-only snapshots, grouped by source and your account label.</p>
@@ -136,7 +137,7 @@ main{height:calc(100dvh - 92px)}
 <label>Premium invocations allowed in this Studio process (0–5)</label><input id="calls" type="number" value="0" min="0" max="5">
 <button id="grant">Authorize allowance</button><p class="muted">Call count is not a dollar cap. Configure provider spending limits separately. Free mode never uses premium calls.</p></details>
 </div></div>
-</section></main><footer id="usageBar"><button id="usageToggle" aria-expanded="false">◫ Usage & limits</button><span id="usageSummary" class="muted">Today (UTC) · no usage loaded</span><span class="spacer"></span><span id="quotaSummary" class="muted"></span><button class="ghost" id="usageRefresh">Refresh</button></footer><section id="usageDrawer" aria-label="Usage and rate limits" hidden><div class="usageHead"><div><h2>Usage & limits</h2><p class="muted">Measured by Studio · UTC day · provider snapshots may be stale</p></div><div class="row"><button id="readORBalance">Read OpenRouter balance</button><button id="usageClose" class="ghost">Close ×</button></div></div><div id="usageCards"></div><div class="usageTableWrap"><table id="usageTable"><thead><tr><th>Provider / connection</th><th>Model</th><th>Calls</th><th>Reported input / output</th><th>Remaining / reset (last report)</th></tr></thead><tbody id="usageRows"></tbody></table></div><p class="muted usageNote">Calls are local attempts, not account-wide usage. Tokens are only those reported by the provider. Shared quotas are not summed. No reported balance means unknown, not unlimited.</p></section>
+</section></main><footer id="usageBar"><button id="usageToggle" aria-expanded="false">◫ Usage & limits</button><span id="usageSummary" class="muted">Today (UTC) · no usage loaded</span><span class="spacer"></span><span id="quotaSummary" class="muted"></span><button class="ghost" id="usageRefresh">Refresh</button></footer><section id="usageDrawer" aria-label="Usage and rate limits" hidden><div class="usageHead"><div><h2>Usage & limits</h2><p class="muted">Account capacity and local inference attempts · UTC day · snapshots may lag</p></div><div class="row"><button id="readORBalance">OpenRouter ↻</button><button id="readCFBalance">Cloudflare ↻</button><button id="readCodexBalance">Codex ↻</button><button id="usageClose" class="ghost">Close ×</button></div></div><div id="usageCards"></div><p id="usageNotice" class="muted" role="status"></p><div class="usageTableWrap"><table id="usageTable"><thead><tr><th>Provider / connection</th><th>Model</th><th>Calls</th><th>Reported input / output</th><th>Remaining / reset (last report)</th></tr></thead><tbody id="usageRows"></tbody></table></div><p class="muted usageNote">Calls are local attempts, not account-wide usage. Tokens are only those reported by the provider. Shared quotas are not summed. No reported balance means unknown, not unlimited.</p></section>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -145,7 +146,7 @@ let selected="", plan="", busy=false, nativeCursor=null, nativeQuery=null, chats
 function updateHeader(){const titles={projects:"Project & changes",imports:"Import history",providers:"Model providers",settings:"Settings & quota"};$("title").textContent=page==="chat"?chatTitle:titles[page];$("origin").textContent=page==="chat"?chatOrigin:"";}
 function navigate(name){if(name==="projects"&&page==="chat")$("projectTask").value=$("task").value;if(name==="chat"&&page==="projects"&&$("projectTask").value)$("task").value=$("projectTask").value;page=name;updateHeader();document.querySelectorAll("[data-pane]").forEach(el=>el.hidden=el.dataset.pane!==name);document.querySelectorAll("[data-page]").forEach(el=>{if(el.dataset.page===name)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});$("sidebar").classList.remove("mobile-open");}
 function renderChats(){
- const list=$("chatList");list.replaceChildren();const q=$("chatSearch").value.toLowerCase();const groups=new Map();
+ const list=$("chatList");list.replaceChildren();$("chatCount").textContent="("+chats.length+")";const q=$("chatSearch").value.toLowerCase();const groups=new Map();
  for(const c of chats){
   if(![c.title,c.source,c.account,c.root].join(" ").toLowerCase().includes(q))continue;
   const key=c.source+" / "+c.account;
@@ -234,7 +235,22 @@ $("conversation").addEventListener("change",async()=>{if(busy){$("conversation")
 bind("new",async()=>{const title=prompt("Conversation title","New conversation");if(title===null){status("Cancelled.");return;}const r=await api("new",{title});await refresh(r.id);await load(r.id);navigate("chat");status("New conversation ready.");});
 bind("refresh",async()=>{await refresh();status("Conversation list refreshed.");});
 bind("remove",async()=>{const id=current();if(!confirm("Delete only this local Studio copy and its new messages? Original provider history is untouched.")){status("Cancelled.");return;}await api("delete",{id,confirm:true});await refresh("");status("Local copy deleted.");});
-async function scan(source){const r=await api("scan",{source,account:$("account").value,directory:$("scanPath").value});await refresh();status(r.imported?"Imported/refreshed "+r.imported+" sessions; skipped "+r.skipped+". Select a conversation on the left.":"No supported local sessions found. Check the original app on this computer or enter its sessions directory. No CLI is required for file import.");}
+async function scan(source){
+ const account=$("account").value,directory=$("scanPath").value, reasons={};
+ let offset=0, imported=0, skipped=0, partial=0, checked=0,total=0,indexed=0,capped=false;
+ do {
+  const r=await api("scan",{source,account,directory,offset,limit:60});
+  imported+=r.imported;skipped+=r.skipped;partial+=r.partial||0;checked+=r.selected;total=r.total;indexed=r.indexed||0;capped=capped||r.scan_capped;
+  for(const [k,v] of Object.entries(r.reasons||{}))reasons[k]=(reasons[k]||0)+v;
+  offset=r.next_offset;
+  $("scanReport").textContent=checked+" / "+total+" files checked · "+imported+" imported/refreshed · "+skipped+" skipped";
+  status("Scanning "+source+" history: "+checked+" / "+total+" files");
+ }while(offset!==null&&offset!==undefined);
+ await refresh();
+ const summary="Imported/refreshed "+imported+" sessions; skipped "+skipped+". Checked "+checked+" / "+total+" files. "+partial+" partial transcripts."+(source==="Codex"?" Native title index: "+indexed+" entries.":"")+(capped?" Safety enumeration limit reached.":"");
+ $("scanReport").textContent=summary+(skipped?" Reasons: "+Object.entries(reasons).map(([k,v])=>k+": "+v).join("; ")+".":"")+" Local chat list: "+chats.length+". Rescan if native files changed during import.";
+ status(summary+(imported?" Select a conversation on the left.":" Check the original app or sessions directory; local files are required."));
+}
 bind("repairHistory",async()=>{const r=await api("repair-history");await refresh();status("Repaired "+r.repaired+" original chats; "+r.cached_only+" cached-only. Studio messages and notes preserved.");});
 bind("scanCodex",()=>scan("Codex"));bind("scanClaude",()=>scan("Claude Code"));
 async function nativePage(more){
@@ -302,17 +318,44 @@ async function refreshUsage(){
   $("usageSummary").textContent="Today: "+num(r.requests)+" calls · "+(r.token_reported?num(r.reported_input+r.reported_output)+" reported tokens ("+r.token_reported+"/"+r.requests+" calls)":"tokens unreported");
   $("quotaSummary").textContent=r.codex.weekly_remaining===undefined?"Codex: unknown":"Codex: "+r.codex.weekly_remaining+"% weekly · "+r.codex.five_hour_remaining+"% / 5h";
   $("usageCards").replaceChildren();
-  const grouped=new Map();
-  for(const p of r.profiles){if(p.ready)grouped.set(p.provider,{calls:0,keys:0});}
-  for(const p of r.profiles){if(p.ready)grouped.get(p.provider).keys++;}
-  for(const row of r.rows){if(!grouped.has(row.provider))grouped.set(row.provider,{calls:0,keys:0});grouped.get(row.provider).calls+=row.requests;}
-  for(const [provider,v] of grouped){
-   const card=document.createElement("div");card.className="usageCard";const title=document.createElement("strong");title.textContent=provider;const note=document.createElement("div");note.className="muted";
-   const until=r.cooldowns[provider];note.textContent=num(v.calls)+" attempts today · "+v.keys+" available key(s)"+(until>Date.now()/1000?" · cooldown until "+new Date(until*1000).toLocaleTimeString():"");card.append(title,note);$("usageCards").append(card);
+  const configured=new Map((r.providers||[]).map(p=>[p.name+"/"+p.profile,p]));
+  const keys=new Map(r.profiles.map(p=>[p.provider+"/"+p.id,p]));
+  const identities=new Set([...configured.keys(),...r.profiles.filter(p=>p.ready||p.id!=="default").map(p=>p.provider+"/"+p.id),...r.rows.map(p=>p.provider+"/"+p.profile)]);
+  const balances=new Map((r.balances||[]).map(p=>[p.provider+"/"+p.profile,p]));
+  function card(title,lines,ratio){
+   const el=document.createElement("div");el.className="usageCard";const name=document.createElement("strong");name.textContent=title;el.append(name);
+   if(ratio!==undefined){const meter=document.createElement("progress");meter.max=100;meter.value=Math.max(0,Math.min(100,ratio));meter.setAttribute("aria-label",title+" remaining");el.append(meter);}
+   for(const line of lines){const p=document.createElement("div");p.className="muted";p.textContent=line;el.append(p);}
+   $("usageCards").append(el);
   }
-  for(const balance of r.balances||[]){
-   const card=document.createElement("div");card.className="usageCard";const title=document.createElement("strong");title.textContent="OpenRouter · "+(labels.get("openrouter/"+balance.profile)||balance.profile);const info=document.createElement("div");info.textContent=num(balance.remaining)+" / "+num(balance.limit)+" daily free requests remaining";const note=document.createElement("div");note.className="muted";note.textContent=num(balance.used)+" used · provider report "+new Date(balance.observed_at*1000).toLocaleString()+" · may be shared";card.append(title,info,note);$("usageCards").append(card);
+  for(const identity of identities){
+   const [provider,profile]=identity.split("/"),p=configured.get(identity),k=keys.get(identity),balance=balances.get(identity);
+   if(provider==="codex")continue;
+   if(!p?.ready&&!k?.ready&&profile==="default"&&!r.rows.some(x=>x.provider===provider&&x.profile===profile))continue;
+   const rows=r.rows.filter(x=>x.provider===provider&&x.profile===profile);
+   const attempts=rows.reduce((n,x)=>n+x.requests,0), tokens=rows.reduce((n,x)=>n+(x.input_tokens||0)+(x.output_tokens||0),0), reported=rows.reduce((n,x)=>n+x.token_reported,0);
+   const lines=[p?.ready?"Active · configured (not a live connection test)":k?.ready?"Key available · not active/configured":"Key unavailable",num(attempts)+" local attempts · "+(reported?num(tokens)+" reported tokens":"tokens unreported")];
+   const until=r.cooldowns[provider];if(until>Date.now()/1000)lines.push("Cooldown until "+new Date(until*1000).toLocaleString());
+   let ratio;
+   if(balance){
+    const stale=balance.day&&balance.day!==r.day||!balance.day&&new Date(balance.observed_at*1000).toISOString().slice(0,10)!==r.day;
+    const unit=provider==="cloudflare"?"Neurons":"daily free requests";
+    lines.push((stale?"Previous-day snapshot: ":"")+num(balance.remaining)+" / "+num(balance.limit)+" "+unit+" remaining",num(balance.used)+" used · "+(provider==="cloudflare"?"account analytics, may lag":"provider metadata")+" · "+new Date(balance.observed_at*1000).toLocaleString());
+    if(balance.reset_at)lines.push("Reset: "+new Date(balance.reset_at).toLocaleString());
+    if(!stale&&balance.limit>0)ratio=100*balance.remaining/balance.limit;
+   }else if(provider==="cloudflare"){
+    lines.push("10,000 Neurons/day free allocation · remaining unknown","Reset 00:00 UTC · click Cloudflare ↻ to read account analytics");
+   }else if(provider==="openrouter"){
+    lines.push("Daily free requests remaining unknown · click OpenRouter ↻");
+   }else if(provider==="groq"||provider==="anthropic"){
+    const observed=rows.filter(x=>x.observed_at).sort((a,b)=>b.observed_at-a.observed_at)[0];
+    if(observed){for(const v of Object.values(observed.limits||{}))lines.push("Last report: "+num(v.remaining)+" / "+num(v.limit)+" "+v.unit);lines.push("Observed "+new Date(observed.observed_at*1000).toLocaleString());}
+    else lines.push("Remaining unknown · reported after an inference response");
+   }else if(provider==="local")lines.push("No hosted API allowance");
+   else lines.push("Remaining quota unknown");
+   card(provider+" · "+(labels.get(identity)||profile),lines,ratio);
   }
+  card("Codex",r.codex.weekly_remaining===undefined?["Remaining unknown · click Codex ↻","Official CLI or a manual quota reading is required."]:[r.codex.weekly_remaining+"% weekly remaining",r.codex.five_hour_remaining+"% / 5h remaining","Observed "+r.codex.age_minutes+" minutes ago"],r.codex.weekly_remaining);
   $("usageRows").replaceChildren();
   for(const item of r.rows){
    const tr=document.createElement("tr");td(tr,item.provider+" / "+(labels.get(item.provider+"/"+item.profile)||item.profile));td(tr,item.model);td(tr,num(item.requests)+" ("+num(item.errors)+" errors)");
@@ -325,7 +368,14 @@ async function refreshUsage(){
  }catch(e){$("usageSummary").textContent="Usage unavailable · "+e.message;}
 }
 $("usageRefresh").onclick=refreshUsage;
-bind("readORBalance",async()=>{await api("openrouter-balance");await refreshUsage();status("Official OpenRouter daily request balance refreshed; no inference used.");});
+async function readBalance(action){
+ $("usageNotice").textContent="Reading account metadata…";
+ try{await api(action);await refreshUsage();$("usageNotice").textContent="Account snapshot refreshed. No inference requested.";}
+ catch(e){$("usageNotice").textContent=e.message;throw e;}
+}
+bind("readORBalance",()=>readBalance("openrouter-balance"));
+bind("readCFBalance",()=>readBalance("cloudflare-balance"));
+bind("readCodexBalance",()=>readBalance("quota-refresh"));
 bind("providerRefresh",async()=>{await providers();status("Provider configuration checked.");});
 bind("publicCatalog",async()=>{const r=await api("public-catalog");$("catalogView").hidden=false;$("catalogView").textContent=r.note+"\n"+r.authentication+"\n"+r.models.map(m=>m.id).join("\n");status("Found "+r.models.length+" listed free models. No inference request.");});
 bind("connectKey",async()=>{try{await api("connect-key",{name:$("provider").value.trim(),key:$("key").value,remember:$("rememberKey").checked});await providers();status("Key connected. Save provider policy to authorize inference.");}finally{$("key").value="";}});
