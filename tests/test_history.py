@@ -108,6 +108,19 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(files[0]["path"], "calculator.py")
         self.assertNotIn(".env", [f["path"] for f in files])
 
+    def test_native_list_pagination_and_account_scope(self):
+        with patch.object(codex_reader, "Reader") as reader:
+            rpc = reader.return_value.__enter__.return_value
+            rpc.call.return_value = {"data":[{"id":"thread-a","name":"Existing","cwd":"/project"}],"nextCursor":"page2"}
+            first = codex_reader.list_threads(search="Existing", archived=True)
+            self.assertEqual(first["next_cursor"], "page2")
+            self.assertEqual(first["threads"][0]["id"], "thread-a")
+            self.assertTrue(rpc.call.call_args.args[1]["currentAccountOnly"])
+            self.assertTrue(rpc.call.call_args.args[1]["archived"])
+            self.assertEqual(rpc.call.call_args.args[1]["searchTerm"],"Existing")
+            rpc.call.return_value = {"data":[],"nextCursor":"page2"}
+            self.assertIsNone(codex_reader.list_threads(cursor="page2")["next_cursor"])
+
     def test_live_quota_parser(self):
         sample = {"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":300,"resetsAt":1200},
                                 "secondary":{"usedPercent":40,"windowDurationMins":10080,"resetsAt":1000+86400*3}}}
