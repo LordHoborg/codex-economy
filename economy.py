@@ -155,7 +155,7 @@ def request_json(endpoint, body=None, key=None):
         headers["Authorization"] = "Bearer " + key
     req = urllib.request.Request(BASE + endpoint, data=payload, headers=headers)
     try:
-        with urllib.request.build_opener(NoRedirect()).open(req, timeout=60) as response:
+        with urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({})).open(req, timeout=60) as response:
             raw = response.read(MAX_RESPONSE + 1)
         if len(raw) > MAX_RESPONSE:
             raise ValueError("Provider response exceeded size limit.")
@@ -189,6 +189,11 @@ def validate_prompt(prompt, public):
 
 def ask(prompt, model, public, max_tokens=1024):
     validate_prompt(prompt, public)
+    # Legacy explicit OpenRouter helper must respect the Studio discovery-only policy.
+    import smart
+    provider = next((p for p in smart.providers() if p.name == "openrouter"), None)
+    if provider is None or provider.access == "discovery":
+        raise ValueError("OpenRouter inference is disabled; use a configured direct provider in Studio.")
     if not 1 <= max_tokens <= 2048:
         raise ValueError("Output limit must be 1–2048 tokens.")
     if model != "openrouter/free" and not model.endswith(":free"):
