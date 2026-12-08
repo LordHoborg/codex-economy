@@ -200,3 +200,30 @@ class OpenRouterAuthorization:
             raise ValueError("OpenRouter authorization failed; start again. No credentials were logged.") from None
         save_key("openrouter",key,remember)
         return {"connected":True}
+
+
+def refresh_openrouter_balance():
+    """Official current-key metadata endpoint; no inference or additional credentials."""
+    import usage
+    identifier=profiles.active_id("openrouter")
+    key=profiles.get_key("openrouter","OPENROUTER_API_KEY",identifier)
+    if not key:
+        raise ValueError("Connect an OpenRouter key first.")
+    req=urllib.request.Request("https://openrouter.ai/api/v1/key",
+        headers={"Authorization":"Bearer "+key,"Accept":"application/json","User-Agent":"economy-studio/0.7"})
+    try:
+        with urllib.request.build_opener(economy.NoRedirect(),urllib.request.ProxyHandler({})).open(req,timeout=15) as response:
+            raw=response.read(262145)
+        if len(raw)>262144:
+            raise ValueError("Oversized metadata.")
+        reply=json.loads(raw)
+        data=reply.get("data",{}).get("free_model_daily_requests")
+    except (OSError,ValueError,TypeError,AttributeError):
+        raise ValueError("OpenRouter quota metadata is unavailable. No inference was attempted.") from None
+    if not isinstance(data,dict):
+        raise ValueError("This OpenRouter key did not report a free daily request balance.")
+    values={field:usage.count(data.get(field)) for field in ("limit","used","remaining")}
+    if any(v is None for v in values.values()):
+        raise ValueError("OpenRouter returned an unsupported daily quota schema.")
+    usage.save_balance("openrouter",identifier,values)
+    return {"profile":identifier,**values}
