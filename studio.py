@@ -13,6 +13,7 @@ import workspace
 import verification
 import history
 import codex_reader
+import connections
 
 def options(p):
     p.add_argument("--mode", choices=["free", "smart", "quality"], default="free")
@@ -33,6 +34,7 @@ def safe_print(text):
     print("".join(c for c in text if c in "\n\t" or ord(c) >= 32 and ord(c) != 127))
 
 def main(argv=None):
+    connections.load_saved_keys()
     if argv is None:
         argv = sys.argv[1:]
     if not argv:
@@ -65,6 +67,8 @@ def main(argv=None):
     setup.add_argument("--allow-private", action="store_true", help="Explicitly trust provider for private text")
     setup.add_argument("--quality-prior", type=float, default=0.5)
     ls = sub.add_parser("providers")
+    sub.add_parser("catalog", help="Read OpenRouter free model metadata without inference")
+    sub.add_parser("connections", help="List official provider connection links and credential readiness")
     radar = sub.add_parser("radar", help="Refresh configured model catalogs without generating completions")
     radar.add_argument("--public", action="store_true")
     radar.add_argument("--include-premium", action="store_true")
@@ -110,6 +114,10 @@ def main(argv=None):
             for provider in smart.providers():
                 print(provider.name, provider.billing, provider.access, "ready" if provider.enabled() else "disabled/missing key or expired",
                       "private allowed" if provider.private or provider.billing == "local" else "public only")
+        elif args.command == "catalog":
+            print(json.dumps(connections.catalog(),ensure_ascii=False,indent=2))
+        elif args.command == "connections":
+            print(json.dumps(connections.directory(),ensure_ascii=False,indent=2))
         elif args.command == "radar":
             r = smart.Router("smart" if args.include_premium else "free", int(args.include_premium), args.public)
             for candidate in r.candidates():
