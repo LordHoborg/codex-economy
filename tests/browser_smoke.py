@@ -89,7 +89,7 @@ class BrowserSmoke(unittest.TestCase):
                         expect(page.locator("#scanReport")).to_contain_text("Checked 1 / 1 files")
                         expect(page.locator("#scanReport")).to_contain_text("Distinct rollout thread IDs: 1")
                         expect(page.locator("#catalogCoverage")).to_contain_text("1 distinct readable imports")
-                        self.assertEqual(page.locator('[data-page="imports"]').evaluate("(el)=>getComputedStyle(el).justifyContent"),"flex-start")
+                        self.assertLess(page.locator('[data-page="imports"]').evaluate("(el)=>el.querySelector('svg').getBoundingClientRect().left-el.getBoundingClientRect().left"),20)
                         expect(page.locator("#chatCount")).to_have_text("(1)")
                         page.locator("#repairHistory").click()
                         expect(page.locator("#status")).to_contain_text("Repaired 1 original chats")
