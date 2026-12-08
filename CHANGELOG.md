@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.0 — Scoped local / VPS execution agent
+
+- Add an explicit free/local execution loop with typed directory listing, file read, atomic hash-checked file write and exact user-approved command execution.
+- Reuse existing OpenSSH authentication with strict known-host checks and fixed remote Python invocation; no credentials copied to providers.
+- Require connection-specific private trust, explicit target/project/write/command approval, bounded steps and durable execution receipts. Stop on uncertain results; do not blindly retry.
+- Show actual execution evidence separately from model summaries. Keep normal chat and staged project workflows unchanged.
+
 ## 0.18.0 — Resumable project workflow and chat queue
 
 - Add local FIFO chat submissions, immediate composer clearing, cancellable waiting messages and pause on failure.

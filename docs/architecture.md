@@ -1,4 +1,4 @@
-# Architecture — 0.18.0 preview
+# Architecture — 0.19.0 preview
 
 ## Components
 
@@ -30,6 +30,10 @@
 6. Reserve premium invocations before calling. Optionally refresh stale Codex quota via official read-only RPC; unknown readings block Codex routing.
 7. For compatible chat APIs, stream local preview. Reset preview when switching models. Save only accepted complete responses. For edit plans, validate syntax and optionally unchanged tests before accepting.
 8. Keep model identity on saved messages. Review and apply only explicitly selected file changes. Store plan and conversation locally so the work survives restart.
+
+## Execution agent
+
+`agent_runtime.py` implements a bounded free/local model → typed action → validated execution → result loop. Local and SSH paths use the same fixed Python helper. The scope is approved independently of the model; the helper handles ordinary text files and exact approved argv commands. SSH uses an existing known destination, no forwarding and strict host verification. Writes are hash-checked and verified; commands are not sandboxed. The local journal records pending and completed operation metadata; uncertainty ends the loop. The UI provides a separate Run agent operation, using the existing application lock and a cooperative stop. This is separate from staged edit plans, ordinary chat and native Codex turns.
 
 ## Chat queue
 

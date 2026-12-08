@@ -1,0 +1,83 @@
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import sys
+
+import agent_runtime
+import history
+import desktop
+
+class AgentRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        base=Path(self.temp.name)
+        env=patch.dict(os.environ,{"CODEX_ECONOMY_HOME":str(base/"state")})
+        env.start();self.addCleanup(env.stop)
+        self.root=base/"project";self.root.mkdir()
+        (self.root/"main.py").write_text("answer=1\n",encoding="utf-8")
+        self.chat=history.get_chat(history.create_chat("Agent test",str(self.root)))
+        self.scope={"kind":"local","target":"","root":str(self.root),"write":True,
+                    "commands":[[sys.executable,"-c","from pathlib import Path; assert Path('main.py').read_text() == 'answer=2\\n'"]]}
+    def test_real_local_read_write_test(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        read=agent_runtime.transport(scope,{"op":"read","path":"main.py"})
+        self.assertTrue(read["ok"],read)
+        result=agent_runtime.transport(scope,{"op":"write","path":"main.py","expected":read["sha256"],"text":"answer=2\n"})
+        self.assertTrue(result["verified"],result)
+        test=agent_runtime.transport(scope,{"op":"command","index":0})
+        self.assertTrue(test["ok"],test)
+        self.assertEqual(test["exit_code"],0)
+        self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
+        stale=agent_runtime.transport(scope,{"op":"write","path":"main.py","expected":read["sha256"],"text":"answer=3\n"})
+        self.assertFalse(stale["ok"])
+        self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
+    def test_agent_real_loop_and_receipt(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        sha=agent_runtime.transport(scope,{"op":"read","path":"main.py"})["sha256"]
+        actions=iter([{"op":"read","path":"main.py"},
+                      {"op":"write","path":"main.py","expected":sha,"text":"answer=2\n"},
+                      {"op":"command","index":0},{"op":"final","status":"done","text":"Changed answer and checked it."}])
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate(json.dumps(next(actions)))
+        r=agent_runtime.run(self.chat,"Change answer",scope,Model())
+        self.assertEqual(r["status"],"done")
+        self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
+        receipt=json.loads(agent_runtime.journal_path(r["run_id"]).read_text())
+        self.assertEqual([x["op"] for x in receipt["steps"]],["read","write","command"])
+        self.assertTrue(all(x["ok"] for x in receipt["steps"]))
+        self.assertIn("Verified file writes: 1",r["answer"])
+    def test_scope_and_approval(self):
+        with self.assertRaises(ValueError):
+            desktop.Application().dispatch({"action":"agent-run","id":self.chat["id"],"scope":self.scope,"task":"Edit"})
+        for obj in [{"op":"read","path":"../other.py"},{"op":"read","path":".env"},
+                    {"op":"write","path":"main.py","expected":"missing","text":"x=1"},
+                    {"op":"command","index":99},{"op":"shell","command":"echo bad"}]:
+            with self.assertRaises(ValueError):agent_runtime.parse_action(json.dumps(obj),self.scope,{}, {})
+        self.assertFalse(agent_runtime.transport(self.scope,{"op":"read","path":"../other.py"})["ok"])
+    def test_ssh_fixed_command_and_uncertain_stop(self):
+        remote={**self.scope,"kind":"ssh","target":"fixture","root":"/opt/project"}
+        with patch.object(agent_runtime.integrations,"ssh_aliases",return_value=["fixture"]),patch.object(agent_runtime.integrations,"ssh_history",return_value=[]):
+            remote=agent_runtime.validate_scope(remote,self.chat)
+        with patch.object(agent_runtime.shutil,"which",return_value="ssh"),patch.object(agent_runtime.subprocess,"run") as call:
+            call.return_value.returncode=0;call.return_value.stdout=b'{"ok":true,"entries":[]}'
+            self.assertTrue(agent_runtime.transport(remote,{"op":"list","path":"."})["ok"])
+            args=call.call_args.args[0]
+            self.assertEqual(args[-2:],["fixture","python3 -I -"])
+            self.assertIn("StrictHostKeyChecking=yes",args)
+            self.assertIn("ForwardAgent=no",args)
+            self.assertNotIn("/opt/project",args)
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate('{"op":"command","index":0}')
+        calls=[]
+        def execute(scope,action):
+            calls.append(action)
+            return {"ok":False,"uncertain":True}
+        result=agent_runtime.run(self.chat,"Run approved test",remote,Model(),execute=execute)
+        self.assertEqual(result["status"],"uncertain")
+        self.assertEqual(len(calls),1)

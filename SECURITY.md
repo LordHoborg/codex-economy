@@ -27,6 +27,10 @@ Waiting chat payloads are held only in the running local process. They are not w
 
 Resumable workflows retain task, staged source, approved path list and source/test fingerprints in the Studio-owned state directory. These files are local plaintext like the existing saved plans. Resume explicitly after reviewing the recorded task and scope; changed source or tests require a new workflow. Opt-in free-only quota-cooldown auto-resume is bounded to the running process, checked against the selected provider policy and capped at three attempts. No automatic retry of an interrupted premium request, no remote tool execution or automatic deployment, and no raw acceptance-test log upload. At most two repair rounds; apply still requires explicit review.
 
+## Real execution agent (0.19)
+
+Execution is separately approved per run. Free/local models require saved private-data trust; ordinary public-only permission cannot expose tool results. The model may select only typed list/read/write operations within the selected project or an index into exact user-approved argv arrays. File writes require an observed hash and are read back, with basic path/type/size/secret checks. These guards are not an OS sandbox and cannot eliminate races on a concurrently modified or malicious filesystem. The approved commands are NOT sandboxed and can access resources permitted by the existing identity; do not approve untrusted scripts, privileged commands or broad deployment actions. SSH uses existing trusted config, known-host checks and no agent forwarding; existing ProxyCommand/Match configuration may execute local commands. Results may contain secrets the detector misses. Local execution receipts record intent before operation and outcome after; uncertain transport stops without replay. Real writes are not automatically rolled back. Use a dedicated least-privilege account and a version-controlled project, and inspect production changes before authorizing them.
+
 ## Code execution and review
 
 - Model output is untrusted. Plans only target explicitly selected small text files. Check paths, symlinks, likely secrets, syntax and stale hashes before applying.

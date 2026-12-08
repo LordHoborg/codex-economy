@@ -25,6 +25,7 @@ import codex_reader
 import integrations
 import native_runtime
 import tool_gateway
+import agent_runtime
 import connections
 import profiles
 import preferences
@@ -48,6 +49,8 @@ class Application:
         self.native_running = False
         self.project_stop = threading.Event()
         self.project_running = False
+        self.agent_stop=threading.Event()
+        self.agent_running=False
         self.tool_proposals = {}
         self.progress = {"state":"idle","model":"","text":""}
         self.chat_queue=ChatQueue(self)
@@ -180,6 +183,7 @@ class Application:
         self.closing=True
         self.chat_queue.close()
         self.project_stop.set()
+        self.agent_stop.set()
         with self.auto_lock:
             for job in self.workflow_auto.values():
                 if job.get("timer"):job["timer"].cancel()
@@ -188,6 +192,31 @@ class Application:
     def dispatch(self, data):
         action = data.get("action")
         chat_id = data.get("id", "")
+        if action=="agent-run":
+            if data.get("confirm") is not True:
+                raise ValueError("Review and explicitly approve the execution scope.")
+            c=history.get_chat(chat_id)
+            scope=agent_runtime.validate_scope(data.get("scope"),c)
+            task=data.get("task")
+            if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
+                raise ValueError("Enter a non-sensitive agent task within 12,000 characters.")
+            objective=history.context(chat_id,task,max_chars=8000)
+            if len(objective)>18000 or economy.SECRET.search(objective):
+                raise ValueError("Agent context is oversized or may contain a secret.")
+            # Private trust is required even if the ordinary chat is marked public.
+            router=smart.Router("free",0,False,attempts=3)
+            history.add_message(chat_id,"user",task)
+            self.agent_stop.clear();self.agent_running=True
+            with self.progress_lock:
+                self.progress={"state":"Starting approved execution agent","model":"","text":""}
+            try:
+                result=agent_runtime.run(c,objective,scope,router,self.event,self.agent_stop.is_set)
+                history.add_message(chat_id,"assistant",history.clip(result["answer"]),result["model"])
+                result["premium"]=self.premium_left
+                return result
+            finally:
+                self.agent_running=False
+                with self.progress_lock:self.progress={"state":"idle","model":"","text":""}
         if action == "tool-list":
             c=history.get_chat(chat_id)
             return {"tools":tool_gateway.available(c)}
@@ -707,6 +736,11 @@ class Handler(BaseHTTPRequestHandler):
             if data.get("action") == "native-stop":
                 running=self.server.app.native_running
                 if running:self.server.app.native_stop.set()
+                self.json_reply(200,{"requested":running})
+                return
+            if data.get("action") == "agent-stop":
+                running=self.server.app.agent_running
+                if running:self.server.app.agent_stop.set()
                 self.json_reply(200,{"requested":running})
                 return
             if data.get("action") == "project-stop":
