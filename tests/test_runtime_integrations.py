@@ -60,6 +60,7 @@ class RuntimeTests(unittest.TestCase):
         chat={"source":"Codex","native_id":self.native_id,"locator":str(path)}
         self.assertEqual(integrations.ssh_history(chat),["user@example.test"])
         self.assertIsNone(integrations.ssh_target("sshpass -p secret ssh root@example.test"))
+        self.assertEqual(integrations.ssh_profile_hint("ssh -p 2222 user@example.test 'cd /opt/project && git status'","user@example.test"),{"target":"user@example.test","port":2222,"root":"/opt/project"})
         with patch.object(integrations.shutil,"which",return_value="ssh"),patch.object(integrations.subprocess,"run",return_value=MagicMock(returncode=0,stdout=b"economy-studio-ok")) as run:
             self.assertTrue(integrations.probe_ssh("user@example.test",chat)["ok"])
             args=run.call_args.args[0]

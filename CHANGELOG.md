@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.0 — Simpler chat permissions and SSH recovery
+
+- Add explicit Full access with one-use approved terminal commands in an absolute working directory on the selected machine; no GUI or OS privilege elevation.
+- Simplify composer access, allow text-only mode without revoking a grant, collapse advanced settings, clarify local chat controls.
+- Recover inert SSH target/port/remote directory hints from Codex history, including uniquely identified edited copies; manual fallback.
+- Separate failed requests from waiting queue display; concise error details and dismissal.
+- Retry an interrupted free streaming request once without streaming; preserve quota and authentication guards.
+
 ## 0.20.0 — Agent-native chat
 
 - Link and verify local or SSH workspace once, with explicit persistent per-conversation permission. Ordinary Send and Enter automatically expose the scoped runtime.

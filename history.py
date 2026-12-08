@@ -844,12 +844,13 @@ def execution_access(identifier):
         return row["access"] if row else "none"
 
 def set_execution_access(identifier,access):
-    if access not in ("read","workspace"):
+    if access not in ("none","read","workspace","full"):
         raise ValueError("Invalid execution access level.")
     with connect() as db:
         row=db.execute("""SELECT s.scope FROM execution_scopes s JOIN chats c ON c.id=s.chat_id
                           WHERE s.chat_id=? AND s.chat_root=c.root""",(identifier,)).fetchone()
         if not row:raise ValueError("Link and approve project access first.")
+        if access=="full" and not json.loads(row["scope"]).get("full_allowed"):raise ValueError("Approve full terminal access in project settings first.")
         db.execute("UPDATE execution_scopes SET access=? WHERE chat_id=?",(access,identifier))
 
 def save_execution_scope(identifier,scope):

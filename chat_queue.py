@@ -45,14 +45,14 @@ class ChatQueue:
         scope=history.get_chat(chat)
         execution,revision=history.execution_scope(chat)
         access=payload.get("agent_access",history.execution_access(chat))
-        if access not in (("read","workspace") if execution else ("none",)):
+        if access not in (("none","read","workspace","full") if execution else ("none",)) or (access=="full" and not execution.get("full_allowed")):
             raise ValueError("Invalid access level for this conversation.")
         payload["agent_access"]=access
-        if execution and images:
+        if execution and access!="none" and images:
             raise ValueError("Workspace execution currently accepts text only. Use a separate chat for image analysis.")
-        if execution and payload.get("retry") is True:
+        if execution and access!="none" and payload.get("retry") is True:
             raise ValueError("Execution requests are never blindly replayed. Inspect the result and send a new instruction.")
-        if execution and len(task)>12000:
+        if execution and access!="none" and len(task)>12000:
             raise ValueError("Workspace agent messages are limited to 12,000 characters.")
         stamp=getattr(self.app,"_provider_stamp",lambda:None)()
         with self.lock:

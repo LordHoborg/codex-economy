@@ -27,6 +27,10 @@ Waiting chat payloads are held only in the running local process. They are not w
 
 Resumable workflows retain task, staged source, approved path list and source/test fingerprints in the Studio-owned state directory. These files are local plaintext like the existing saved plans. Resume explicitly after reviewing the recorded task and scope; changed source or tests require a new workflow. Opt-in free-only quota-cooldown auto-resume is bounded to the running process, checked against the selected provider policy and capped at three attempts. No automatic retry of an interrupted premium request, no remote tool execution or automatic deployment, and no raw acceptance-test log upload. At most two repair rounds; apply still requires explicit review.
 
+## Full access (0.21)
+
+Full access is a separate explicit permission ceiling. New terminal commands outside the project require exact one-use approval showing destination and working directory. Commands run under the selected account's OS permissions, not in a sandbox, and are not privilege elevation or GUI automation. Project-only typed file tools retain their path restrictions. SSH hints are inert and never replay old commands or credentials. Verify the destination and host key. No project disables execution without revoking the saved grant.
+
 ## Persistent execution scope (0.20)
 
 A local SQLite grant belongs to exactly one conversation and binds to its current linked workspace root. An explicit verified save is required; imported history and edited branches do not confer permission. Queue jobs are bound to the grant revision, selected access and provider policy. Read-only disables all writes and commands; Workspace uses only the approved ceiling, which Custom access edits. Changing the selector affects future submissions, not active or queued messages. Recurring exact command grants remain until revoked, and new commands require separate approval. Blocked/uncertain execution pauses queued work; blind retries are rejected. Linked execution is free/local and requires saved private trust.

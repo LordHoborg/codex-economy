@@ -192,9 +192,9 @@ class Application:
                 if job.get("timer"):job["timer"].cancel()
             self.workflow_auto.clear()
 
-    def _approve_agent_command(self,chat_id,scope,argv):
+    def _approve_agent_command(self,chat_id,scope,argv,cwd=None):
         pending={"nonce":secrets.token_urlsafe(18),"chat":chat_id,"target":scope["target"] or "local computer",
-                 "root":scope["root"],"argv":list(argv),"decision":None,"event":threading.Event()}
+                 "root":cwd or scope["root"],"argv":list(argv),"decision":None,"event":threading.Event()}
         with self.agent_approval_lock:self.agent_approval=pending
         self.event("context","Waiting for explicit command approval")
         try:
@@ -237,7 +237,7 @@ class Application:
             self.progress={"state":"Starting workspace agent","model":"","text":""}
         try:
             result=agent_runtime.run(c,task,scope,router,self.event,self.agent_stop.is_set,
-                                     approve=lambda argv:self._approve_agent_command(chat_id,scope,argv),reference=reference)
+                                     approve=lambda argv,cwd=None:self._approve_agent_command(chat_id,scope,argv,cwd),reference=reference)
             history.add_message(chat_id,"assistant",history.clip(result["answer"]),result["model"])
             result["premium"]=self.premium_left
             return result
@@ -302,7 +302,8 @@ class Application:
         if action == "integrations":
             root=history.get_chat(chat_id)["root"] if chat_id else ""
             result=integrations.inventory(root)
-            result["ssh_history"]=integrations.ssh_history(history.get_chat(chat_id)) if chat_id else []
+            result["ssh_profiles"]=integrations.ssh_profiles(history.get_chat(chat_id)) if chat_id else []
+            result["ssh_history"]=sorted({p["target"] for p in result["ssh_profiles"]})
             return result
         if action == "integration-ssh":
             if data.get("confirm") is not True:
@@ -570,15 +571,15 @@ class Application:
                     raise ValueError("Image must be PNG or JPEG under 1 MB.")
             retry=data.get("retry") is True
             saved_scope,_=history.execution_scope(chat_id)
-            if saved_scope:
+            access=data.get("agent_access",history.execution_access(chat_id))
+            if saved_scope and access!="none":
                 if images:raise ValueError("Image input is not yet supported in workspace execution conversations. Use a separate conversation for image analysis.")
                 if retry:raise ValueError("Do not replay an execution request. Inspect the result, then send a new instruction.")
                 c=history.get_chat(chat_id)
                 scope=agent_runtime.validate_scope(saved_scope,c)
                 if scope["root"]!=saved_scope["root"]:raise ValueError("Workspace path changed. Review and link it again.")
-                access=data.get("agent_access",history.execution_access(chat_id))
                 return self._run_chat_agent(c,task,{**agent_runtime.effective_scope(scope,access),"pinned":True})
-            if data.get("agent_access","none")!="none":raise ValueError("No approved project access. Link the workspace first.")
+            if access!="none":raise ValueError("No approved project access. Link the workspace first.")
             if retry and images:
                 raise ValueError("For an image retry, edit the original message and attach the image again.")
             if retry and task.endswith("[Image attached to this request; image bytes are not retained in history.]"):

@@ -211,9 +211,19 @@ def ssh_target(command):
         return None
     return target
 
+def ssh_source(chat):
+    if chat.get("source")=="Codex":return chat
+    title=re.sub(r"(?:\s*\(edited\))+\s*$","",chat.get("title",""),flags=re.I)
+    if title==chat.get("title"):return None
+    matches=[c for c in history.list_chats() if c["source"]=="Codex" and c["root"]==chat.get("root") and c["title"]==title]
+    return history.get_chat(matches[0]["id"]) if len(matches)==1 else None
+
 def ssh_history(chat):
-    if chat.get("source")!="Codex":
-        return []
+    return sorted({x["target"] for x in ssh_profiles(chat)})
+
+def ssh_profiles(chat):
+    chat=ssh_source(chat)
+    if not chat:return []
     locator=chat.get("locator","")
     home=history.codex_home()
     if not locator or locator=="official:codex":
@@ -224,7 +234,7 @@ def ssh_history(chat):
     path=history.catalog_path(locator,home,[home/"sessions",home/"archived_sessions"])
     if path is None:
         return []
-    targets=set()
+    targets={}
     try:
         for row in history.read_jsonl(path,history.MAX_CODEX_FILE,{"omitted":0}):
             p=row.get("payload")
@@ -236,12 +246,30 @@ def ssh_history(chat):
                 continue
             target=ssh_target(args.get("cmd")) if isinstance(args,dict) else None
             if target:
-                targets.add(target)
+                cmd=args.get("cmd","")
+                hint=ssh_profile_hint(cmd,target)
+                targets[(hint["target"],hint["port"],hint["root"])]=hint
             if len(targets)>=100:
                 break
     except (OSError,ValueError):
         return []
-    return sorted(targets)
+    return sorted(targets.values(),key=lambda x:(x["target"],x["port"],x["root"]))
+
+def ssh_profile_hint(command,target):
+    # Recover only a literal port and a literal remote cd path; never replay options,
+    # credentials, remote shell fragments, forwarding or ProxyCommand.
+    parts=shlex.split(command,posix=True)
+    port=0;root=""
+    try:
+        index=parts.index(target)
+        for i in range(1,index):
+            if parts[i]=="-p" and i+1<index and parts[i+1].isdigit():
+                n=int(parts[i+1]);port=n if 1<=n<=65535 else 0
+        remote=" ".join(parts[index+1:])
+        m=re.match(r"^\s*cd\s+['\"]?(/[A-Za-z0-9_./-]+)['\"]?(?:\s*(?:&&|;)|\s*$)",remote)
+        if m and ".." not in m[1].split("/") and len(m[1].split("/"))>=3:root=m[1]
+    except (ValueError,IndexError):pass
+    return {"target":target,"port":port,"root":root}
 
 def probe_ssh(target,chat=None):
     known=set(ssh_aliases(Path.home()))

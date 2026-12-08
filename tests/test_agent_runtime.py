@@ -109,6 +109,20 @@ class AgentRuntimeTests(unittest.TestCase):
                     {"op":"command","index":0},{"op":"request_command","argv":["git","status"]}]:
             with self.assertRaises(ValueError):
                 agent_runtime.parse_action(json.dumps(obj),captured[0],{"main.py":"missing"},{})
+    def test_full_terminal_requires_ceiling_and_exact_approval(self):
+        scope=agent_runtime.validate_scope({**self.scope,"full_allowed":True},self.chat)
+        outside=Path(self.temp.name).resolve()
+        obj={"op":"terminal","cwd":str(outside),"argv":[sys.executable,"-c","print('fixture')"]}
+        for access in ("read","workspace"):
+            with self.assertRaises(ValueError):agent_runtime.parse_action(json.dumps(obj),agent_runtime.effective_scope(scope,access),{}, {})
+        full=agent_runtime.effective_scope(scope,"full")
+        self.assertEqual(agent_runtime.parse_action(json.dumps(obj),full,{},{}),obj)
+        with self.assertRaises(ValueError):agent_runtime.transport(full,obj)
+        value=agent_runtime.transport({**full,"approved_terminal":True},obj)
+        self.assertTrue(value["ok"],value)
+        self.assertIn("fixture",value["output"])
+        with self.assertRaises(ValueError):agent_runtime.effective_scope(self.scope,"full")
+
     def test_scope_and_approval(self):
         with self.assertRaises(ValueError):
             desktop.Application().dispatch({"action":"agent-run","id":self.chat["id"],"scope":self.scope,"task":"Edit"})

@@ -595,6 +595,7 @@ class Router:
         oversized=set()
         failures=[]
         failed_validation = False
+        stream_recovered=False
         for attempt in range(self.attempts):
             if time.monotonic()-started>240:
                 failures.append("Time budget reached before another attempt")
@@ -646,9 +647,18 @@ class Router:
                 request_prompt = selected_prompt + ("\nPrevious candidate failed local validation. Produce a corrected result following the requested format." if failed_validation else "")
                 if images:
                     answer=complete(c,request_prompt,request_output,images=images,allow_partial=True)
-                elif (stream or (c.provider.name=="cloudflare" and len(request_prompt)>4000)) and on_event and validate is None and c.provider.billing != "subscription":
+                elif stream and on_event and validate is None and c.provider.billing != "subscription":
                     from streaming import stream_complete
-                    answer = stream_complete(c, request_prompt, request_output, lambda text: on_event("delta", text))
+                    try:
+                        answer = stream_complete(c, request_prompt, request_output, lambda text: on_event("delta", text))
+                    except Unavailable as e:
+                        reason=str(e).lower()
+                        if c.premium or stream_recovered or e.provider_wide or time.monotonic()-started>120 or not any(x in reason for x in ("connection closed","incomplete","empty stream","timeout","invalid streaming")):
+                            raise
+                        stream_recovered=True
+                        on_event("route",c.id)
+                        on_event("context","Recovering interrupted stream with a non-streaming request")
+                        answer=complete(c,request_prompt,request_output,allow_partial=True)
                 elif on_event and validate is None:
                     answer = complete(c, request_prompt, request_output, allow_partial=True)
                 else:

@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.20.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.21.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.21 — simplified access and resilient chat
+
+The chat composer now has No project, Read only, Can edit project and Full access. Full access must be enabled in the reviewed saved grant for the selected local computer or SSH server, then selected explicitly. It adds terminal commands with an absolute working directory outside the project; each new command needs exact one-use approval. It is not GUI control or privilege elevation. No project uses ordinary text chat even when a grant is saved. The remaining project settings are under Project access; advanced exact commands are collapsed. Detected SSH targets, literal ports and unambiguous literal remote cd paths are suggested from Codex execution history (including uniquely matched edited copies). Only inert metadata is recovered, not credentials or remote commands. A manual host and port are available if detection fails. Existing noninteractive SSH authentication and verified host keys remain required. Failed messages stay in the transcript or recoverable queue state, not the list of waiting messages. A compact failure bar exposes Details and Dismiss; waiting work still requires explicit resume. One interrupted free streaming request can fall back to non-streaming; permission/quota failures are not bypassed.
 
 ## Version 0.20 — agent-native chat and access levels
 
