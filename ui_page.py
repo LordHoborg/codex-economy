@@ -28,7 +28,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border);b
 <label>Account label (your own name, not a login)</label><input id="account" value="Local" maxlength="80">
 <label>Optional local sessions directory</label><input id="scanPath" placeholder="Leave empty for default locations">
 <div class="row"><button id="scanCodex">Codex files</button><button id="scanClaude">Claude Code files</button></div>
-<button id="officialList">List via official Codex CLI</button>
+<label>Search native Codex history (optional)</label><input id="nativeSearch" maxlength="200" placeholder="Project or conversation title"><label><input type="checkbox" id="archived"> Archived threads</label><div class="row"><button id="officialList">List via official Codex CLI</button><button id="nativeMore" disabled>Load more</button></div>
 <select id="nativeList" aria-label="Official Codex threads"></select><button id="officialImport">Import selected thread</button>
 <p class="muted">Imports are read-only snapshots, grouped by source and your account label.</p>
 <label>Web-chat or generic export format</label><select id="exportSource"><option>Claude</option><option>ChatGPT</option><option>Other</option></select>
@@ -77,7 +77,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border);b
 "use strict";
 const $=id=>document.getElementById(id);
 const token=location.hash.slice(1);
-let selected="", plan="", busy=false;
+let selected="", plan="", busy=false, nativeCursor=null, nativeQuery=null;
 function status(text){$("status").textContent=text;}
 function lines(id){return $(id).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
 async function api(action,data={}){
@@ -123,7 +123,7 @@ function bind(id,fn){
  $(id).addEventListener("click",async()=>{
   if(busy)return;busy=true;const buttons=Array.from(document.querySelectorAll("button"));buttons.forEach(b=>b.disabled=true);
   try{status("Working…");await fn();}catch(e){status(e.message||"Operation failed");}
-  finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+  finally{busy=false;buttons.forEach(b=>b.disabled=false);$("nativeMore").disabled=!nativeCursor;}
  });
 }
 $("conversation").addEventListener("change",async()=>{if(busy){$("conversation").value=selected;return;}try{if($("conversation").value)await load($("conversation").value);else clearChat();status("Ready.");}catch(e){status(e.message);}});
@@ -132,7 +132,16 @@ bind("refresh",async()=>{await refresh();status("Conversation list refreshed.");
 bind("remove",async()=>{const id=current();if(!confirm("Delete only this local Studio copy and its new messages? Original provider history is untouched.")){status("Cancelled.");return;}await api("delete",{id,confirm:true});await refresh("");status("Local copy deleted.");});
 async function scan(source){const r=await api("scan",{source,account:$("account").value,directory:$("scanPath").value});await refresh();status("Imported/refreshed "+r.imported+" sessions; skipped "+r.skipped+". Latest "+r.limit+" files maximum per source.");}
 bind("scanCodex",()=>scan("Codex"));bind("scanClaude",()=>scan("Claude Code"));
-bind("officialList",async()=>{const r=await api("codex-list");$("nativeList").replaceChildren();for(const t of r.threads){const o=document.createElement("option");o.value=t.id;o.textContent=t.title;$("nativeList").append(o);}status("Official CLI returned "+r.threads.length+" local threads (first page).");});
+async function nativePage(more){
+ if(!more){nativeCursor=null;nativeQuery={search:$("nativeSearch").value.trim(),archived:$("archived").checked};$("nativeList").replaceChildren();}
+ if(more&&!nativeCursor)return;
+ const r=await api("codex-list",{...nativeQuery,cursor:more?nativeCursor:null});
+ const known=new Set(Array.from($("nativeList").options).map(o=>o.value));
+ for(const t of r.threads){if(known.has(t.id))continue;const o=document.createElement("option");o.value=t.id;o.textContent=t.title;$("nativeList").append(o);known.add(t.id);}
+ nativeCursor=r.next_cursor||null;
+ status("Loaded "+$("nativeList").options.length+" local threads"+(nativeCursor?". More available.":". No further page reported.")+" Verify the account label before importing.");
+}
+bind("officialList",()=>nativePage(false));bind("nativeMore",()=>nativePage(true));
 bind("officialImport",async()=>{if(!$("nativeList").value)throw Error("Select an official thread.");const r=await api("codex-import",{native_id:$("nativeList").value,account:$("account").value});await refresh(r.id);await load(r.id);status("Official thread imported as a local copy.");});
 bind("importExport",async()=>{const r=await api("import",{source:$("exportSource").value,path:$("exportPath").value,account:$("account").value});await refresh();status("Imported/refreshed "+r.imported+" conversations.");});
 bind("saveWorkspace",async()=>{await api("update",{id:current(),root:$("root").value,notes:$("notes").value});await refresh();status("Workspace and notes saved.");});
