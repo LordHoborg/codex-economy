@@ -196,8 +196,6 @@ def recover_projection(account="Local",directory=None,offset=0,limit=60,only_id=
             home=candidate
     catalog,_,_=native_catalog(home)
     account=clip(account.strip(),80) or "Local"
-    with connect() as db:
-        imported={r[0]:json.loads(r[1]) for r in db.execute("SELECT native_id,imported FROM chats WHERE source='Codex' AND account=? AND imported!='[]'",(account,))}
     entries=sorted((e for e in catalog.values() if only_id is None or e["id"]==only_id),key=lambda r:r["id"])[:15000]
     total=len(entries)
     selected=entries[offset:offset+limit]
@@ -238,7 +236,9 @@ def recover_projection(account="Local",directory=None,offset=0,limit=60,only_id=
                     record=make_record("Codex",entry["id"],entry["root"],list(reversed(messages)),entry["title"])
                 except ValueError:
                     continue
-                old=imported.get(entry["id"],[])
+                with connect() as local:
+                    old_row=local.execute("SELECT imported FROM chats WHERE source='Codex' AND account=? AND native_id=?",(account,entry["id"])).fetchone()
+                old=json.loads(old_row[0]) if old_row else []
                 if old:
                     merged=extend_latest(old,record["messages"])
                     if len(merged)<=len(old):
