@@ -14,7 +14,7 @@ import tempfile
 import urllib.error
 import urllib.request
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 BASE = "https://openrouter.ai/api/v1"
 START = "<!-- codex-economy:start -->"
 END = "<!-- codex-economy:end -->"
@@ -108,9 +108,9 @@ def positive_days(value):
         raise argparse.ArgumentTypeError("Expected days remaining in (0, 7].")
     return v
 
-def record_quota(weekly, five_hour, days):
+def record_quota(weekly, five_hour, days, source="manual observation"):
     data = {"weekly_remaining": weekly, "five_hour_remaining": five_hour,
-            "days_remaining": days, "observed_at": now().isoformat()}
+            "days_remaining": days, "observed_at": now().isoformat(), "source": source}
     atomic_write(state_file(), json.dumps(data, indent=2) + "\n")
     return data
 
@@ -129,7 +129,7 @@ def quota_status(reserve=20, freshness_minutes=30):
     allowed = weekly > reserve and short > 0
     return {"allowed": allowed, "weekly_remaining": weekly, "five_hour_remaining": short,
             "reserve": reserve, "daily_target_percent": round(daily, 2),
-            "age_minutes": round(age, 1), "source": "manual observation",
+            "age_minutes": round(age, 1), "source": data.get("source", "manual observation"),
             "reason": "Above reserve; recheck after each task." if allowed else "Weekly reserve or five-hour limit reached."}
 
 def route(complexity, sensitivity, status):
