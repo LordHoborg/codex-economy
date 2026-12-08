@@ -121,6 +121,10 @@ class Application:
         if action == "integration-memory":
             root=history.get_chat(chat_id)["root"] if chat_id else ""
             return integrations.preview_memory(data.get("name"),root)
+        if action == "native-mcp-status":
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm loading trusted native integrations.")
+            return native_runtime.mcp_status(history.get_chat(chat_id))
         if action == "native-memory":
             if data.get("confirm") is not True:
                 raise ValueError("Confirm loading the original trusted Codex thread.")
