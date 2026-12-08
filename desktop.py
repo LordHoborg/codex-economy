@@ -27,6 +27,22 @@ class Application:
         self.lock = threading.Lock()
         self.premium_left = 0
         self.routers = {}
+        self.progress_lock = threading.Lock()
+        self.progress = {"state":"idle","model":"","text":""}
+
+    def event(self, kind, value):
+        with self.progress_lock:
+            if kind == "route":
+                self.progress = {"state":"routing","model":value,"text":""}
+            elif kind == "switch":
+                self.progress = {"state":"switching","model":"","text":""}
+            elif kind == "delta":
+                self.progress["state"] = "streaming"
+                self.progress["text"] = (self.progress["text"] + value)[-24000:]
+
+    def snapshot_progress(self):
+        with self.progress_lock:
+            return dict(self.progress)
 
     def routed(self, data, operation):
         mode = data.get("mode", "free")
@@ -120,7 +136,13 @@ class Application:
             prompt = history.context(chat_id, task)
             history.add_message(chat_id, "user", task)
             def run(router):
-                answer = router.run(prompt, task_hint=task)
+                with self.progress_lock:
+                    self.progress = {"state":"discovering","model":"","text":""}
+                try:
+                    answer = router.run(prompt, task_hint=task, on_event=self.event, stream=data.get("stream") is True)
+                finally:
+                    with self.progress_lock:
+                        self.progress = {"state":"idle","model":"","text":""}
                 history.add_message(chat_id, "assistant", history.clip(answer), getattr(router, "last_model", ""))
                 return {"answer": history.clip(answer), "model": getattr(router, "last_model", ""),
                         "premium": router.premium_left if router.mode != "free" else self.premium_left}
@@ -222,6 +244,9 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Invalid request.")
+            if data.get("action") == "progress":
+                self.json_reply(200, self.server.app.snapshot_progress())
+                return
             if not self.server.app.lock.acquire(blocking=False):
                 self.json_reply(409, {"error": "Another operation is running. Finish it first."})
                 return
