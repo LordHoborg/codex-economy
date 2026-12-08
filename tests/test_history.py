@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import sqlite3
 import threading
 import unittest
 from unittest.mock import patch
@@ -121,6 +122,69 @@ class HistoryTests(unittest.TestCase):
             record=history.parse_codex(path)
         self.assertTrue(record["partial"])
         self.assertEqual([x["text"] for x in record["messages"]],["Original task","Actual answer"])
+
+    def test_catalog_stable_ids_and_projection_recovery(self):
+        home=self.root/"codex"
+        active=home/"sessions"
+        active.mkdir(parents=True)
+        for i in range(2):
+            rows=[{"type":"session_meta","payload":{"id":"shared-rollout-id"}},
+                  {"type":"event_msg","payload":{"type":"user_message","message":"Real question "+str(i)}}]
+            (active/("rollout-"+str(i)+".jsonl")).write_text("\n".join(json.dumps(r) for r in rows),encoding="utf-8")
+        state=home/"state_5.sqlite"
+        with sqlite3.connect(state) as db:
+            db.execute("CREATE TABLE threads(id TEXT,rollout_path TEXT,title TEXT,cwd TEXT,source TEXT,updated_at INTEGER)")
+            db.executemany("INSERT INTO threads VALUES(?,?,?,?,?,?)",[
+                ("thread-"+str(i),str(active/("rollout-"+str(i)+".jsonl")),"Title "+str(i),str(self.root),"vscode",1700000000+i) for i in range(2)]+[
+                ("thread-projected","","Projected chat",str(self.root),"vscode",1700000003),
+                ("thread-missing","","Missing chat",str(self.root),"vscode",1700000004)])
+        with sqlite3.connect(home/"thread_history_1.sqlite") as db:
+            db.execute("CREATE TABLE thread_items(thread_id TEXT,rollout_ordinal INTEGER,item_type TEXT,item_json TEXT)")
+            db.executemany("INSERT INTO thread_items VALUES(?,?,?,?)",[
+                ("thread-projected",1,"userMessage",json.dumps({"type":"userMessage","content":[{"type":"text","text":"Projected question"}]})),
+                ("thread-projected",2,"agentMessage",json.dumps({"type":"agentMessage","text":"Projected answer"})),
+                ("thread-projected",3,"commandExecution",json.dumps({"type":"commandExecution","text":"Do not import"}))])
+        before=state.read_bytes()
+        with patch.dict(os.environ,{"CODEX_HOME":str(home)}):
+            result=history.scan_native("Codex")
+            self.assertEqual(set(result["identities"]),{"thread-0","thread-1"})
+            self.assertEqual(len(history.list_chats()),2)
+            result=history.recover_projection()
+            self.assertEqual(result["recovered"],1)
+            report=history.catalog_report()
+            self.assertEqual(report["catalog_count"],4)
+            self.assertEqual(report["matched"],3)
+            self.assertEqual(report["missing"][0]["id"],"thread-missing")
+            projected=next(c for c in history.list_chats() if c["native_id"]=="thread-projected")
+            chat=history.get_chat(projected["id"])
+            self.assertTrue(chat["partial"])
+            self.assertEqual([m["text"] for m in chat["imported"]],["Projected question","Projected answer"])
+            self.assertEqual(history.repair_codex_history()["visible"],3)
+        self.assertEqual(before,state.read_bytes())
+
+    def test_duplicate_rollout_files_are_not_distinct_threads(self):
+        home=self.root/"codex"
+        active=home/"sessions"
+        active.mkdir(parents=True)
+        for i in range(2):
+            rows=[{"type":"session_meta","payload":{"id":"same-thread"}},
+                  {"type":"event_msg","payload":{"type":"user_message","message":"Question "+str(i)}}]
+            p=active/("rollout-"+str(i)+".jsonl")
+            p.write_text("\n".join(json.dumps(r) for r in rows),encoding="utf-8")
+            os.utime(p,(100000+i,100000+i))
+        with patch.dict(os.environ,{"CODEX_HOME":str(home)}):
+            r=history.scan_native("Codex")
+            self.assertEqual(r["imported"],2)
+            self.assertEqual(len(set(r["identities"])),1)
+            c=history.get_chat(history.list_chats()[0]["id"])
+            self.assertEqual(c["imported"][0]["text"],"Question 1")
+
+    def test_completed_lifecycle_records(self):
+        p=self.jsonl("modern.jsonl",[
+            {"type":"session_meta","payload":{"id":"modern"}},
+            {"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u","content":[{"type":"text","text":"Real user"}]}}},
+            {"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"a","text":"Real answer"}}}])
+        self.assertEqual([m["text"] for m in history.parse_codex(p)["messages"]],["Real user","Real answer"])
 
     def test_account_separation(self):
         record = history.parse_codex(self.codex())
