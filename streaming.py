@@ -12,8 +12,9 @@ import usage
 
 MAX_STREAM = 2_000_000
 
-def consume(response, anthropic, emit, reported=None):
+def consume(response, anthropic, emit, reported=None, allow_partial=False):
     chunks, total, finished, start = [], 0, False, time.monotonic()
+    limited=False
     while time.monotonic() - start < 100:
         raw = response.readline(262145)
         if not raw:
@@ -51,7 +52,10 @@ def consume(response, anthropic, emit, reported=None):
                 if delta.get("type") == "text_delta":
                     text = delta.get("text", "")
             elif kind == "message_delta" and obj.get("delta", {}).get("stop_reason") in ("max_tokens", "refusal"):
-                raise smart.Unavailable("Incomplete streaming response")
+                if allow_partial and obj["delta"]["stop_reason"]=="max_tokens":
+                    limited=True; finished=True
+                else:
+                    raise smart.Unavailable("Incomplete streaming response")
             elif kind == "message_stop":
                 finished = True
                 break
@@ -60,7 +64,10 @@ def consume(response, anthropic, emit, reported=None):
             if choices and isinstance(choices[0], dict):
                 choice = choices[0]
                 if choice.get("finish_reason") in ("length", "content_filter"):
-                    raise smart.Unavailable("Incomplete streaming response")
+                    if allow_partial and choice["finish_reason"]=="length":
+                        limited=True; finished=True
+                    else:
+                        raise smart.Unavailable("Incomplete streaming response")
                 text = choice.get("delta", {}).get("content", "")
                 if choice.get("finish_reason") == "stop":
                     finished = True
@@ -70,14 +77,14 @@ def consume(response, anthropic, emit, reported=None):
     answer = "".join(chunks)
     if not finished or not answer.strip():
         raise smart.Unavailable("Incomplete or empty stream")
-    return answer
+    return answer+("\n\n[Output limit reached; ask to continue.]" if limited else "")
 
 def stream_complete(candidate, prompt, output_tokens, emit):
     p = candidate.provider
     if p.access == "discovery":
         raise smart.Unavailable("Discovery-only provider cannot perform inference")
     if p.name == "cloudflare":
-        return smart.complete(candidate, prompt, output_tokens)
+        return smart.complete(candidate, prompt, output_tokens,allow_partial=True)
     if p.billing == "subscription":
         return smart.complete(candidate, prompt, output_tokens)
     anthropic = p.name == "anthropic"
@@ -108,8 +115,28 @@ def stream_complete(candidate, prompt, output_tokens, emit):
         with opener.open(req, timeout=30) as response:
             observed_headers=response.headers
             if "text/event-stream" not in response.headers.get("Content-Type",""):
-                raise smart.Unavailable("Provider does not return SSE")
-            answer=consume(response, anthropic, emit, reported)
+                raw=response.read(economy.MAX_RESPONSE+1)
+                if len(raw)>economy.MAX_RESPONSE:
+                    raise smart.Unavailable("Response too large")
+                result=json.loads(raw)
+                if not isinstance(result,dict) or result.get("error"):
+                    raise smart.Unavailable("Invalid non-stream response")
+                u=result.get("usage")
+                if isinstance(u,dict):reported.update(u)
+                if anthropic:
+                    answer="\n".join(b.get("text","") for b in result.get("content",[]) if isinstance(b,dict) and b.get("type")=="text")
+                    limited=result.get("stop_reason")=="max_tokens"
+                    if result.get("stop_reason")=="refusal":raise smart.Unavailable("Refused response")
+                else:
+                    choice=(result.get("choices") or [{}])[0]
+                    answer=choice.get("message",{}).get("content","")
+                    limited=choice.get("finish_reason")=="length"
+                    if choice.get("finish_reason")=="content_filter":raise smart.Unavailable("Filtered response")
+                if not isinstance(answer,str) or not answer.strip():raise smart.Unavailable("Empty non-stream response")
+                if limited:answer+="\n\n[Output limit reached; ask to continue.]"
+                emit(answer)
+            else:
+                answer=consume(response, anthropic, emit, reported,allow_partial=True)
             state="ok"
             return answer
     except urllib.error.HTTPError as error:
