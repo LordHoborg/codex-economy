@@ -58,10 +58,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border);b
 <details><summary>Project workspace and memory</summary>
 <label>Existing project directory on this computer</label><input id="root" placeholder="/path/to/your/existing/project">
 <label>Persistent project notes / handoff (up to 6000 characters)</label><textarea id="notes" maxlength="6000"></textarea>
-<div class="row"><button id="saveWorkspace">Save workspace</button><button id="native">Open original in native CLI</button></div>
+<div class="row"><button id="saveWorkspace">Save workspace</button><button id="native">Open original in native CLI</button><button id="refreshNative">Sync from original</button></div>
 <p id="nativeInfo" class="muted"></p><textarea id="handoff" hidden readonly aria-label="Local handoff to original session" rows="5"></textarea><button id="copyHandoff" hidden>Copy handoff</button></details>
 <div id="transcript" aria-live="polite"></div><pre id="livePreview" hidden></pre><label><input id="stream" type="checkbox" checked> Stream live preview for compatible APIs (uncheck if a provider does not support streaming)</label>
-<div class="row"><div><label><input id="autoQuota" type="checkbox"> Refresh stale Codex quota via official CLI when premium routing is enabled</label><label>Routing mode</label><select id="mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select></div>
+<div class="row"><div><label><input id="autoQuota" type="checkbox"> Refresh stale Codex quota via official CLI when premium routing is enabled</label><label>Conversation context</label><select id="contextMode"><option value="compact">Compact · 8k characters</option><option value="balanced" selected>Balanced · 24k characters</option><option value="extended">Extended · up to 100k characters</option></select><button id="contextPreview">Check context size</button><p id="contextStats" class="muted"></p><label>Routing mode</label><select id="mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select></div>
 <div><label><input id="public" type="checkbox"> I approve sending the selected history, task, notes and files as public/synthetic data</label></div></div>
 <label for="task">Message or coding task</label><textarea id="task" maxlength="12000" rows="4" placeholder="Continue the previous work..."></textarea>
 <div class="row"><button class="primary" id="send">Send message</button><button id="suggest">Suggest project files</button></div>
@@ -118,7 +118,7 @@ async function load(id,reset=true){
  const plans=await api("plans",{id});$("savedPlans").replaceChildren();for(const p of plans.plans){const opt=document.createElement("option");opt.value=p.id;opt.textContent=(p.applied?"Applied · ":"Pending · ")+p.files.join(", ");$("savedPlans").append(opt);}
 }
 function current(){if(!selected)throw Error("Choose a conversation first.");return selected;}
-function route(){return {id:current(),mode:$("mode").value,public:$("public").checked,live_quota:$("autoQuota").checked};}
+function route(){return {id:current(),mode:$("mode").value,public:$("public").checked,live_quota:$("autoQuota").checked,context_mode:$("contextMode").value};}
 function bind(id,fn){
  $(id).addEventListener("click",async()=>{
   if(busy)return;busy=true;const buttons=Array.from(document.querySelectorAll("button"));buttons.forEach(b=>b.disabled=true);
@@ -144,8 +144,10 @@ async function nativePage(more){
 bind("officialList",()=>nativePage(false));bind("nativeMore",()=>nativePage(true));
 bind("officialImport",async()=>{if(!$("nativeList").value)throw Error("Select an official thread.");const r=await api("codex-import",{native_id:$("nativeList").value,account:$("account").value});await refresh(r.id);await load(r.id);status("Official thread imported as a local copy.");});
 bind("importExport",async()=>{const r=await api("import",{source:$("exportSource").value,path:$("exportPath").value,account:$("account").value});await refresh();status("Imported/refreshed "+r.imported+" conversations.");});
+bind("contextPreview",async()=>{const r=await api("context-preview",{id:current(),task:$("task").value,context_mode:$("contextMode").value});$("contextStats").textContent=r.characters+" characters / "+r.budget+" budget · "+r.selected_messages+" of "+r.history_messages+" history messages selected. Character counts are not token counts.";status("Context preview calculated locally.");});
+bind("refreshNative",async()=>{const id=current();const r=await api("refresh-native",{id});await load(id,false);status("Original refreshed: "+r.imported+" source messages; retained "+r.studio_turns+" Studio turns.");});
 bind("saveWorkspace",async()=>{await api("update",{id:current(),root:$("root").value,notes:$("notes").value});await refresh();status("Workspace and notes saved.");});
-bind("native",async()=>{const r=await api("native",{id:current()});$("nativeInfo").textContent="Run in a terminal: "+r.command+" — original workspace: "+r.root+". Uses native provider quota. Studio turns are not automatically written to original history.";$("handoff").value=r.handoff;$("handoff").hidden=false;$("copyHandoff").hidden=false;status("Native resume command and local handoff ready.");});
+bind("native",async()=>{const r=await api("native",{id:current()});$("nativeInfo").textContent="Run in a terminal: "+r.command+" (portable ZIP: "+r.portable_command+") — original workspace: "+r.root+". Uses native provider quota. Studio turns are not automatically written to original history.";$("handoff").value=r.handoff;$("handoff").hidden=false;$("copyHandoff").hidden=false;status("Native resume command and local handoff ready.");});
 bind("copyHandoff",async()=>{if(navigator.clipboard){await navigator.clipboard.writeText($("handoff").value);status("Handoff copied. Paste it into the original native session yourself.");}else{$("handoff").select();status("Select and copy the handoff manually.");}});
 async function providers(){const r=await api("providers");$("providers").textContent=r.providers.map(p=>p.name+" · "+p.billing+" · "+(p.ready?"configured":"not ready")).join("\n")||"No configured providers";}
 bind("providerRefresh",async()=>{await providers();status("Provider configuration checked.");});
