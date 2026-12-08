@@ -48,6 +48,7 @@ class Provider:
     verified_until: str = ""
     quality: float = 0.5
     private: bool = False
+    auto_discover: bool = False
 
     def enabled(self):
         if self.key_env and not os.environ.get(self.key_env):
@@ -100,12 +101,15 @@ def parse_provider(name, spec):
         raise ValueError("quality_prior must be between zero and one.")
     if billing in ("paid", "local") and not models:
         raise ValueError("Paid and local providers require an explicit model allowlist.")
-    if billing == "verified-free" and not models:
-        raise ValueError("Direct free-tier providers require an approved model allowlist.")
+    auto = spec.get("auto_discover") is True
+    if auto and name != "groq":
+        raise ValueError("Automatic direct account discovery is supported only for a confirmed Groq free-only account.")
+    if billing == "verified-free" and not models and not auto:
+        raise ValueError("Direct free-tier providers require an approved model allowlist or supported free-account discovery.")
     if billing == "subscription":
         models = models or ["default"]
     return Provider(name, url.rstrip("/"), key, billing, tuple(models),
-                    str(spec.get("verified_until", "")), quality, spec.get("allow_private") is True)
+                    str(spec.get("verified_until", "")), quality, spec.get("allow_private") is True, auto)
 
 def providers():
     # OpenRouter is opt-in via key, local via explicit configuration; no unsolicited probes.
@@ -117,9 +121,9 @@ def providers():
         raw.update(data)
     return [parse_provider(n, s) for n, s in raw.items() if isinstance(s, dict) and s.get("enabled", True) is not False]
 
-def configure(name, models, verified_until="", url="", key_env="", private=False, quality=0.5):
+def configure(name, models, verified_until="", url="", key_env="", private=False, quality=0.5, auto_discover=False):
     raw = json.loads(config_path().read_text(encoding="utf-8")) if config_path().exists() else {}
-    spec = {"models": models, "allow_private": private, "quality_prior": quality}
+    spec = {"models": models, "allow_private": private, "quality_prior": quality, "auto_discover": auto_discover}
     if name in ("groq", "nvidia"):
         until = dt.date.fromisoformat(verified_until)
         if not dt.date.today() <= until <= dt.date.today() + dt.timedelta(days=30):
@@ -197,6 +201,13 @@ def discover(provider):
             continue
         if provider.models and model not in provider.models:
             continue
+        if provider.auto_discover and not provider.models:
+            # This is an account-level free-only opt-in, not a price assertion about a model.
+            # Skip known non-chat and hosted agent families; require declared active text context.
+            if item.get("active") is False or not item.get("context_window") or re.search(
+                r"whisper|orpheus|speech|tts|embedding|rerank|guard|moderation|compound|audio|transcri|image", model, re.I
+            ):
+                continue
         if provider.billing == "catalog":
             if not model.endswith(":free") or not economy.zero_price(item):
                 continue
@@ -250,8 +261,9 @@ def score(candidate, health, hard=False):
     validation = (verified + 1) / (max(verified, item.get("checked", 0)) + 2)
     latency = max(0.1, item.get("latency", 8))
     # Reliability and validation outweigh speed. Priors are explicit, not benchmark claims.
+    probe = (item.get("probe_pass", 0) + 1) / (item.get("probe_count", 0) + 2)
     return (3 * reliability + 2 * validation + (2 if hard else 1) * candidate.provider.quality
-            + 1 / (1 + latency / 8))
+            + 0.6 * probe + 1 / (1 + latency / 8))
 
 def eligible(candidate, health, public, mode, premium_left, size):
     p = candidate.provider
@@ -404,3 +416,43 @@ class Router:
             record(self.health, c, True, time.monotonic() - start, validated=validate is not None)
             return value
         raise ValueError("No eligible model completed the task within the attempt budget. No hidden fallback.")
+
+def probe_models(limit=3):
+    """Bounded, opt-in synthetic checks. No premium call or private context."""
+    if not 1 <= limit <= 8:
+        raise ValueError("Probe limit must be 1–8.")
+    r = Router("free", 0, True)
+    candidates = [c for c in r.candidates() if eligible(c, r.health, True, "free", 0, 1000)]
+    candidates.sort(key=lambda c: score(c, r.health), reverse=True)
+    # Prefer different providers for the first probes.
+    selected, seen = [], set()
+    for c in candidates:
+        if c.provider.name not in seen:
+            selected.append(c)
+            seen.add(c.provider.name)
+    selected.extend(c for c in candidates if c not in selected)
+    prompt = ("Evaluate these Python expressions using Python 3 semantics. Return only a JSON array, "
+              "in the given order, without explanations: "
+              "len(set([1,1,2])), sum(i*i for i in range(4)), "
+              "list(reversed([3,5,7])), sorted([3,1,2])[0], "
+              "all([True,False,True]).")
+    expected = [2, 14, [7, 5, 3], 1, False]
+    for c in selected[:limit]:
+        if not eligible(c, r.health, True, "free", 0, 1000):
+            continue
+        start = time.monotonic()
+        try:
+            answer = complete(c, prompt, 256)
+            try:
+                passed = json.loads(answer.strip()) == expected
+            except ValueError:
+                passed = False
+            record(r.health, c, passed, time.monotonic() - start)
+            item = r.health[c.id]
+            item["probe_count"] = item.get("probe_count", 0) + 1
+            item["probe_pass"] = item.get("probe_pass", 0) + int(passed)
+            save_health(r.health)
+            print(c.id, "pass" if passed else "fail", "synthetic probe")
+        except Unavailable as e:
+            record(r.health, c, False, time.monotonic() - start, e.cooldown, e.provider_wide)
+            print(c.id, "unavailable")
