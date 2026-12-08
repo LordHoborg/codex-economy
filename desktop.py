@@ -179,6 +179,28 @@ class Application:
                 raise ValueError("Explicitly authorize 0–5 premium invocations.")
             self.premium_left = data["calls"]
             return {"premium": self.premium_left}
+        if action == "test-provider":
+            name=data.get("name")
+            provider=next((p for p in smart.providers() if p.name==name),None)
+            if provider is None or not provider.enabled():
+                raise ValueError("Save the provider settings and connect a valid key before testing.")
+            if provider.billing in ("paid","subscription"):
+                raise ValueError("This test is limited to free/local models; no paid or subscription calls.")
+            router=smart.Router("free",0,True,attempts=1)
+            if router.health.get("provider:"+provider.name,{}).get("until",0)>__import__("time").time():
+                raise ValueError("Provider cooldown is active. Wait for the reported reset.")
+            candidates=smart.discover(provider)
+            candidates=[c for c in candidates if smart.eligible(c,router.health,True,"free",0,64)]
+            if not candidates:
+                raise ValueError("The provider returned no eligible free text models.")
+            chosen=max(candidates,key=lambda c:smart.score(c,router.health))
+            try:
+                reply=smart.complete(chosen,"Reply with the single word OK.",128)
+            except smart.Unavailable as exc:
+                smart.record(router.health,chosen,False,0,exc.cooldown,exc.provider_wide)
+                raise ValueError("Test "+chosen.id+": "+str(exc)) from None
+            smart.record(router.health,chosen,True,0)
+            return {"model":chosen.id,"answer":reply[:250]}
         if action == "provider-directory":
             return connections.directory()
         if action == "public-catalog":
