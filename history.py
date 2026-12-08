@@ -218,19 +218,26 @@ def recover_projection(account="Local",directory=None,offset=0,limit=60):
                     continue
                 items=conn.execute("""SELECT CASE WHEN length(item_json)<=? THEN item_json ELSE NULL END
                   FROM thread_items WHERE thread_id=? AND item_type IN ('userMessage','agentMessage')
-                  ORDER BY rollout_ordinal DESC LIMIT ?""",(MAX_LINE,entry["id"],MAX_MESSAGES+1)).fetchall()
+                  ORDER BY rollout_ordinal DESC LIMIT ?""",(MAX_LINE,entry["id"],MAX_MESSAGES+1))
                 messages=[]
-                for (raw,) in reversed(items):
+                retained=0
+                for (raw,) in items:
                     if not raw:
                         continue
                     try:
                         item=json.loads(raw)
                         if isinstance(item,dict):
+                            before=len(messages)
                             append_native_item(messages,item)
+                            if len(messages)>before:
+                                retained+=len(messages[-1]["text"])
+                                if retained>MAX_TRANSCRIPT:
+                                    messages.pop()
+                                    break
                     except (ValueError,TypeError):
                         continue
                 try:
-                    record=make_record("Codex",entry["id"],entry["root"],messages,entry["title"])
+                    record=make_record("Codex",entry["id"],entry["root"],list(reversed(messages)),entry["title"])
                 except ValueError:
                     continue
                 record["partial"]=True
@@ -361,12 +368,21 @@ def walk_files(root, limit=100, stats=None):
         stats["truncated"]=stats.get("truncated",False) or scanned>MAX_SCAN
     return [p for _, p in sorted(found, key=lambda x: (x[0],str(x[1])), reverse=True)[:limit]]
 
-def store_import(record, account="Local"):
+def store_import(record, account="Local", prefer_latest=False):
     account = clip(account.strip(), 80) or "Local"
     source, native = record["source"], record["native_id"]
     identifier = hashlib.sha256((source + "\0" + account + "\0" + native).encode()).hexdigest()[:32]
     encoded = json.dumps(record["messages"], ensure_ascii=False)
     with connect() as db:
+        # Do not let an older duplicate rollout replace a newer snapshot during a scan.
+        if prefer_latest and record.get("locator"):
+            old=db.execute("SELECT locator FROM chats WHERE id=?",(identifier,)).fetchone()
+            if old and old["locator"] and old["locator"]!=record["locator"] and old["locator"]!="official:codex":
+                try:
+                    if Path(old["locator"]).stat().st_mtime>Path(record["locator"]).stat().st_mtime:
+                        return identifier
+                except OSError:
+                    pass
         # Keep new Studio turns, notes, and user-selected workspace. Refresh only source snapshot.
         db.execute("""INSERT INTO chats(id,source,account,native_id,title,root,imported,updated,partial,locator)
                       VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -518,7 +534,7 @@ def scan_native(source, account="Local", limit=60, directory=None, offset=0):
                 if entry["updated"]:
                     record["native_updated"]=entry["updated"]
             identities.append(record["native_id"])
-            store_import(record, account)
+            store_import(record, account, prefer_latest=True)
             imported += 1
             partial += int(record.get("partial",False))
         except (ValueError, OSError, TypeError, KeyError) as exc:
