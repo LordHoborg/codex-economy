@@ -9,15 +9,17 @@ import threading
 import time
 
 import economy
+import integrations
 
 class Reader:
+    experimental=False
     def __init__(self):
         self.proc = None
         self.queue = queue.Queue(maxsize=256)
         self.seq = 0
 
     def __enter__(self):
-        exe = shutil.which("codex")
+        exe = integrations.codex_executable()
         if not exe:
             raise ValueError("Official Codex CLI is not installed.")
         self.proc = subprocess.Popen([exe, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -46,7 +48,7 @@ class Reader:
         threading.Thread(target=read, daemon=True).start()
         try:
             self.call("initialize", {"clientInfo": {"name": "codex-economy", "version": "0.3.0"},
-                                     "capabilities": {"experimentalApi": False, "explicitGatewayOauth": True}})
+                                     "capabilities": {"experimentalApi": self.experimental, "explicitGatewayOauth": True}})
             self.send({"method": "initialized"})
             return self
         except BaseException:
