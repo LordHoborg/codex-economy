@@ -23,7 +23,13 @@ Get a key from https://console.groq.com/keys and set GROQ_API_KEY. Confirm your 
 economy-studio setup groq --model YOUR_ELIGIBLE_MODEL --model ANOTHER_ELIGIBLE_MODEL --confirm-free-account --verified-until YYYY-MM-DD
 ```
 
-Replace placeholders with real eligible model IDs and a date from today through 30 days ahead. The catalog is refreshed automatically and removed models are skipped. A new model requires explicit approval because the catalog alone cannot prove free account eligibility. Reconfirm after changes to your plan or eligibility. Never use a paid account with this free-only setting.
+Replace placeholders with real eligible model IDs and a date from today through 30 days ahead. The catalog is refreshed automatically and removed models are skipped. By default, a new model requires explicit approval because the catalog alone cannot prove free account eligibility. If your account is genuinely free-only, cannot be charged and permits the available chat models, you can instead explicitly opt into automatic discovery:
+
+```sh
+economy-studio setup groq --auto-discover --confirm-free-account --verified-until YYYY-MM-DD
+```
+
+This discovers active candidate chat models with context metadata and filters known non-chat and hosted-agent families. It is an account-level attestation, not a machine-verified model price check. Do not enable it for a billed account. Reconfirm after changes to your plan or eligibility. Never use a paid account with this free-only setting.
 
 ## NVIDIA hosted NIM (independent direct API)
 
@@ -82,7 +88,7 @@ The endpoint must support Chat Completions. All custom remote APIs are premium b
 
 ## Trust and management
 
-Use economy-studio providers to inspect configured accounts and economy-studio radar --public to list eligible models. No prompts are sent during catalog discovery. Provider metadata lives in providers.json inside CODEX_ECONOMY_HOME (default ~/.codex-economy). To disable a configured provider, set its enabled field to false in that file. For OpenRouter you can also unset its API key. Configuration is local; never share it along with plans or keys.
+Use economy-studio providers to inspect configured accounts and economy-studio radar --public to list eligible models. Optional economy-studio probe --limit 3 runs up to three synthetic free/local checks and updates ranking metadata; it consumes real provider allowance. No prompts are sent during catalog discovery. Provider metadata lives in providers.json inside CODEX_ECONOMY_HOME (default ~/.codex-economy). To disable a configured provider, set its enabled field to false in that file. For OpenRouter you can also unset its API key. Configuration is local; never share it along with plans or keys.
 
 Use --allow-private only for a provider you explicitly trust with private data. The default is public-only for every remote API. A user who selects --public confirms the task AND all selected files are safe to send to any eligible public provider.
 
