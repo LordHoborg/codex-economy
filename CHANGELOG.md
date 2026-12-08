@@ -4,7 +4,7 @@
 
 - Full current task up to 80,000 characters; reduce history before rejecting an oversized current task. Token-sized routing estimates and explicit failure diagnostics.
 - Visible privacy approval, elapsed routing/stream preview, retry unanswered text turn without duplicating it, synthetic free connection test. Preserve marked output-limited ordinary chat replies.
-- Attach UTF-8 text/code and a bounded PNG/JPEG to eligible image-capable OpenRouter models; copy message and non-destructive edit branch. No persistent image bytes.
+- Attach UTF-8 text/code and a bounded PNG/JPEG to eligible image-capable OpenRouter and documented Groq models; copy message and non-destructive edit branch. No persistent image bytes.
 - Recover exact-overlap latest suffix from local transcript mirrors and compatible SQLite projections; refresh original from chat.
 - Browser and local HTTP regression tests exercise real routing with simulated upstream responses.
 
