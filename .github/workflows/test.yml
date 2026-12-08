@@ -47,3 +47,17 @@ jobs:
       - run: python -m pip install playwright
       - run: python -m playwright install --with-deps chromium
       - run: python -m unittest discover -s tests -p browser_smoke.py -v
+  windows-install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python install_desktop.py
+      - shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'EconomyStudio'
+          if (!(Test-Path (Join-Path $root 'native_window.py'))) { throw 'Launcher missing' }
+          if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Economy Studio.lnk'))) { throw 'Start menu shortcut missing' }
+          & (Join-Path $root 'venv\Scripts\python.exe') -c "import webview, keyring; print('Desktop dependencies installed')"
