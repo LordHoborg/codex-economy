@@ -24,6 +24,7 @@ PRESETS = {
     "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY", "verified-free"),
     "nvidia": ("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY", "verified-free"),
     "local": ("http://127.0.0.1:11434/v1", "", "local"),
+    "cloudflare": ("https://api.cloudflare.com/client/v4/accounts", "CLOUDFLARE_API_TOKEN", "verified-free"),
     "anthropic": ("https://api.anthropic.com/v1", "ANTHROPIC_API_KEY", "paid"),
 }
 MAX_CONTEXT = 110000
@@ -49,8 +50,11 @@ class Provider:
     quality: float = 0.5
     private: bool = False
     auto_discover: bool = False
+    access: str = "full"
 
     def enabled(self):
+        if self.access == "discovery":
+            return False
         if self.key_env and not os.environ.get(self.key_env):
             return False
         if self.billing == "verified-free":
@@ -93,8 +97,16 @@ def parse_provider(name, spec):
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
                 or parsed.query or parsed.fragment or not re.fullmatch(r"[A-Z][A-Z0-9_]{2,100}", key)):
             raise ValueError("Custom providers require HTTPS and a named environment variable.")
+    access = spec.get("access", "fallback" if name == "openrouter" else "full")
+    if access not in ("discovery", "fallback", "full") or (name != "openrouter" and access != "full"):
+        raise ValueError("Invalid provider access policy.")
+    if name == "cloudflare":
+        account = spec.get("account_id") or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+        if not isinstance(account, str) or not re.fullmatch(r"[a-fA-F0-9]{32}", account):
+            raise ValueError("Cloudflare requires its 32-character account ID.")
+        url += "/" + account + "/ai/v1"
     models = spec.get("models", [])
-    if not isinstance(models, list) or not all(isinstance(m, str) and MODEL.fullmatch(m) for m in models):
+    if not isinstance(models, list) or not all(isinstance(m, str) and (MODEL.fullmatch(m) or (name == "cloudflare" and re.fullmatch(r"@(?:cf|hf)/[A-Za-z0-9_./:+-]{1,175}",m))) for m in models):
         raise ValueError("Invalid model list.")
     quality = float(spec.get("quality_prior", 0.5))
     if not 0 <= quality <= 1:
@@ -102,14 +114,14 @@ def parse_provider(name, spec):
     if billing in ("paid", "local") and not models:
         raise ValueError("Paid and local providers require an explicit model allowlist.")
     auto = spec.get("auto_discover") is True
-    if auto and name != "groq":
-        raise ValueError("Automatic direct account discovery is supported only for a confirmed Groq free-only account.")
+    if auto and name not in ("groq", "cloudflare"):
+        raise ValueError("Automatic discovery is supported for confirmed Groq and Cloudflare free-only accounts.")
     if billing == "verified-free" and not models and not auto:
         raise ValueError("Direct free-tier providers require an approved model allowlist or supported free-account discovery.")
     if billing == "subscription":
         models = models or ["default"]
     return Provider(name, url.rstrip("/"), key, billing, tuple(models),
-                    str(spec.get("verified_until", "")), quality, spec.get("allow_private") is True, auto)
+                    str(spec.get("verified_until", "")), quality, spec.get("allow_private") is True, auto, access)
 
 def providers():
     # OpenRouter is opt-in via key, local via explicit configuration; no unsolicited probes.
@@ -121,10 +133,14 @@ def providers():
         raw.update(data)
     return [parse_provider(n, s) for n, s in raw.items() if isinstance(s, dict) and s.get("enabled", True) is not False]
 
-def configure(name, models, verified_until="", url="", key_env="", private=False, quality=0.5, auto_discover=False):
+def configure(name, models, verified_until="", url="", key_env="", private=False, quality=0.5, auto_discover=False, access=None, account_id=""):
     raw = json.loads(config_path().read_text(encoding="utf-8")) if config_path().exists() else {}
     spec = {"models": models, "allow_private": private, "quality_prior": quality, "auto_discover": auto_discover}
-    if name in ("groq", "nvidia"):
+    if access is not None:
+        spec["access"] = access
+    if name == "cloudflare":
+        spec["account_id"] = account_id or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+    if name in ("groq", "nvidia", "cloudflare"):
         until = dt.date.fromisoformat(verified_until)
         if not dt.date.today() <= until <= dt.date.today() + dt.timedelta(days=30):
             raise ValueError("Verify the free-only account and approved models for at most 30 days.")
@@ -136,6 +152,8 @@ def configure(name, models, verified_until="", url="", key_env="", private=False
     economy.atomic_write(config_path(), json.dumps(raw, indent=2) + "\n")
 
 def transport(provider, endpoint, body=None):
+    if provider.access == "discovery" and endpoint != "/models":
+        raise Unavailable("Discovery-only provider cannot perform inference", 3600, True)
     if endpoint not in ("/models", "/chat/completions", "/messages") or (endpoint == "/messages" and provider.name != "anthropic"):
         raise ValueError("Unsupported endpoint.")
     headers = {"Accept": "application/json", "User-Agent": "codex-economy/0.2"}
@@ -152,7 +170,10 @@ def transport(provider, endpoint, body=None):
     if body is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(body).encode()
-    req = urllib.request.Request(provider.url + endpoint, data=data, headers=headers)
+    target = provider.url + endpoint
+    if provider.name == "cloudflare" and endpoint == "/models":
+        target = provider.url.removesuffix("/v1") + "/models/search?task=Text%20Generation&per_page=100&hide_experimental=true"
+    req = urllib.request.Request(target, data=data, headers=headers)
     try:
         # No redirects or environment proxy forwarding of credentials.
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
@@ -161,7 +182,7 @@ def transport(provider, endpoint, body=None):
         if len(raw) > economy.MAX_RESPONSE:
             raise Unavailable("Response too large")
         result = json.loads(raw)
-        if not isinstance(result, dict) or result.get("error"):
+        if not isinstance(result, dict) or result.get("error") or result.get("success") is False:
             raise Unavailable("Invalid provider response")
         return result
     except urllib.error.HTTPError as error:
@@ -191,19 +212,26 @@ def discover(provider):
         return [Candidate(provider, m) for m in provider.models]
     if provider.billing == "paid":
         return [Candidate(provider, m) for m in provider.models]
-    data = transport(provider, "/models").get("data", [])
+    reply = transport(provider, "/models")
+    data = reply.get("result", []) if provider.name == "cloudflare" else reply.get("data", [])
     if not isinstance(data, list):
         return []
     result = []
     for item in data:
         if not isinstance(item, dict):
             continue
-        model = item.get("id")
-        if not isinstance(model, str) or not MODEL.fullmatch(model):
+        model = item.get("name") if provider.name == "cloudflare" else item.get("id")
+        valid = isinstance(model, str) and (re.fullmatch(r"@(?:cf|hf)/[A-Za-z0-9_./:+-]{1,175}", model) if provider.name=="cloudflare" else MODEL.fullmatch(model))
+        if not valid:
             continue
         if provider.models and model not in provider.models:
             continue
-        if provider.auto_discover and not provider.models:
+        if provider.name == "cloudflare":
+            task = item.get("task", {})
+            task_name = task.get("name", "") if isinstance(task, dict) else task
+            if not isinstance(task_name, str) or task_name.lower().replace("-", " ") != "text generation":
+                continue
+        if provider.auto_discover and not provider.models and provider.name == "groq":
             # This is an account-level free-only opt-in, not a price assertion about a model.
             # Skip known non-chat and hosted agent families; require declared active text context.
             if item.get("active") is False or not item.get("context_window") or re.search(
@@ -305,6 +333,8 @@ def codex_complete(candidate, prompt):
 
 def complete(candidate, prompt, output_tokens):
     p = candidate.provider
+    if p.access == "discovery":
+        raise Unavailable("Discovery-only provider cannot perform inference")
     if p.billing == "subscription":
         return codex_complete(candidate, prompt)
     if p.name == "anthropic":
@@ -410,11 +440,19 @@ class Router:
                 break
             free = [c for c in choices if not c.premium]
             paid = [c for c in choices if c.premium]
+            primary = [c for c in free if c.provider.access != "fallback"]
+            fallback = [c for c in free if c.provider.access == "fallback"]
             # Smart tries free first, even for hard work; hard failures escalate sooner.
-            if paid and (self.mode == "quality" or (self.mode == "smart" and attempt >= (1 if hard else 2))):
+            if paid and self.mode == "quality":
+                pool = paid
+            elif primary and not (paid and self.mode == "smart" and attempt >= (1 if hard else 2) and failed_validation):
+                pool = primary
+            elif fallback:
+                pool = fallback
+            elif paid and (not primary or self.mode == "smart"):
                 pool = paid
             else:
-                pool = free or paid
+                pool = primary
             c = max(pool, key=lambda x: (score(x, self.health, hard), x.id))
             tried.add(c.id)
             if c.premium:
