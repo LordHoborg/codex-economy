@@ -286,7 +286,7 @@ def discover(provider):
             context = 0
         arch=item.get("architecture") or {}
         modalities=arch.get("input_modalities",[]) if isinstance(arch,dict) else []
-        vision=provider.name=="openrouter" and "image" in modalities
+        vision=(provider.name=="openrouter" and "image" in modalities) or (provider.name=="groq" and model=="qwen/qwen3.8-27b")
         result.append(Candidate(provider, model, context, vision))
     return result
 
@@ -374,7 +374,7 @@ def codex_complete(candidate, prompt):
 
 def complete(candidate, prompt, output_tokens, images=None, allow_partial=False):
     p = candidate.provider
-    if images and (not candidate.vision or p.name!="openrouter"):
+    if images and (not candidate.vision or p.name not in ("openrouter","groq")):
         raise Unavailable("This model does not support image inputs")
     if p.access == "discovery":
         raise Unavailable("Discovery-only provider cannot perform inference")
@@ -492,7 +492,7 @@ class Router:
             raise ValueError("Invalid reduced context.")
         # Context metadata is in tokens, not bytes. Conservative rough estimate;
         # the upstream model is still the authoritative tokenizer.
-        full_size = estimate_tokens(prompt)+(1024*len(images) if images else 0)
+        full_size = estimate_tokens(prompt)+(2048*len(images) if images else 0)
         fallback_size = estimate_tokens(fallback_prompt)+(1024*len(images) if images else 0) if fallback_prompt else full_size
         hard = complexity(task_hint or prompt) == "hard"
         started=time.monotonic()
