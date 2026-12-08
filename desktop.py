@@ -82,6 +82,8 @@ class Application:
                 raise ValueError("Confirm local history deletion.")
             history.delete_chat(chat_id)
             return {"ok": True}
+        if action == "repair-history":
+            return history.repair_codex_history()
         if action == "scan":
             return history.scan_native(data["source"], data.get("account", "Local"),
                                        directory=data.get("directory") or None)
@@ -155,7 +157,11 @@ class Application:
             return result
         if action == "providers":
             return {"providers": [{"name": p.name, "billing": p.billing, "ready": p.enabled(),
-                                   "private": p.private, "models": list(p.models), "access":p.access} for p in smart.providers()]}
+                                   "private": p.private, "models": list(p.models), "access":p.access,
+                                   "auto":p.auto_discover, "verified_until":p.verified_until,
+                                   "account_id":p.url.split("/accounts/",1)[1].split("/",1)[0] if p.name=="cloudflare" else "",
+                                   "url":p.url if p.name not in smart.PRESETS and p.name!="codex" else "",
+                                   "key_env":p.key_env if p.name not in smart.PRESETS and p.name!="codex" else ""} for p in smart.providers()]}
         if action == "setup":
             name = data["name"]
             models = [m.strip() for m in data.get("models", "").split(",") if m.strip()]

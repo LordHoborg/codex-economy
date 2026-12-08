@@ -75,7 +75,65 @@ def text_content(content):
                          ("text", "input_text", "output_text"))
     return ""
 
+# Codex sometimes stores injected context with role=user. Exclude only known
+# leading wrappers; never discard actual user text after a closed wrapper.
+_CONTEXT = re.compile(r"^\s*<(environment_context|permissions instructions|user_instructions|developer_instructions|system_instructions|skill_instructions|collaboration_mode|app_context|turn_context|context_compaction|system-reminder)(?:\s[^>]*)?>[\s\S]*?</\1>\s*", re.I)
+_CONTEXT_START = re.compile(r"^\s*<(?:environment_context|permissions instructions|user_instructions|developer_instructions|system_instructions|skill_instructions|collaboration_mode|app_context|turn_context|context_compaction|system-reminder)(?:\s|>)", re.I)
+
+def visible_text(text):
+    if not isinstance(text,str):
+        return ""
+    text=text.strip()
+    while True:
+        match=_CONTEXT.match(text)
+        if not match:
+            break
+        text=text[match.end():].strip()
+    if _CONTEXT_START.match(text) or text.startswith("# AGENTS.md instructions for "):
+        return ""
+    return text
+
+def clean_title(title):
+    title=visible_text(title)
+    return " ".join(title.split())[:160]
+
+def codex_home():
+    return Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).expanduser()
+
+def codex_titles(home=None):
+    """Read official local name index. Later entries win; never modify it."""
+    path=(home or codex_home()) / "session_index.jsonl"
+    titles={}
+    try:
+        for row in read_jsonl(path):
+            identifier=row.get("id")
+            title=clean_title(row.get("thread_name",""))
+            if isinstance(identifier,str) and title:
+                titles[identifier]=(title,row.get("updated_at",""))
+    except (ValueError,OSError):
+        pass
+    return titles
+
+def title_for_record(record,titles):
+    if record["source"]=="Codex" and record["native_id"] in titles:
+        record["title"], updated=titles[record["native_id"]]
+        if isinstance(updated,str) and updated:
+            try:
+                record["native_updated"]=dt.datetime.fromisoformat(updated.replace("Z","+00:00")).astimezone(dt.timezone.utc).isoformat()
+            except ValueError:
+                pass
+    return record
+
+def sanitize_snapshot(messages):
+    clean=[]
+    for m in messages:
+        if isinstance(m,dict):
+            append_text(clean,m.get("role"),m.get("text"))
+    return clean
+
 def append_text(messages, role, text):
+    if role == 'user':
+        text = visible_text(text)
     if role in ("user", "assistant") and isinstance(text, str) and text.strip():
         messages.append({"role": role, "text": clip(text)})
 
@@ -119,16 +177,32 @@ def parse_codex(path):
             meta = p
         elif row.get("type") == "event_msg":
             kind = p.get("type")
-            if kind in ("user_message", "agent_message"):
+            if kind in ("user_message", "agent_message") and p.get("kind") not in ("environment_context", "user_instructions", "developer_instructions"):
                 append_text(events, "user" if kind == "user_message" else "assistant", p.get("message"))
         elif row.get("type") == "response_item" and p.get("type") == "message":
             append_text(responses, p.get("role"), text_content(p.get("content")))
     if not meta.get("id"):
         raise ValueError("No supported Codex session metadata.")
+    source=meta.get("source")
+    if isinstance(source,dict) and ("subagent" in source or "sub_agent" in source):
+        raise ValueError("Internal agent session is not a user conversation.")
     # Prefer user-visible event records to avoid duplicate replay messages or injected context.
+    # Prefer visible events, but use response messages when the event stream lacks
+    # actual user turns or omits every assistant answer. Never concatenate mirrors.
     messages = events if any(m["role"] == "user" for m in events) else responses
+    if messages is events:
+        # Use the response stream only when it covers the event user turns in order.
+        event_users=[m["text"] for m in events if m["role"]=="user"]
+        response_users=[m["text"] for m in responses if m["role"]=="user"]
+        cursor=iter(response_users)
+        covers=all(any(candidate==wanted for candidate in cursor) for wanted in event_users)
+        if covers and len(response_users)>len(event_users) and any(m["role"]=="assistant" for m in responses):
+            messages=responses
+        elif covers and not any(m["role"]=="assistant" for m in events) and any(m["role"]=="assistant" for m in responses):
+            messages=responses
     record = make_record("Codex", str(meta["id"]), meta.get("cwd", ""), messages, meta.get("title", ""))
     record["locator"] = str(path.resolve())
+    record["native_updated"] = dt.datetime.fromtimestamp(path.stat().st_mtime,dt.timezone.utc).isoformat()
     return record
 
 def parse_claude_code(path):
@@ -154,12 +228,15 @@ def parse_claude_code(path):
 def make_record(source, native, root, messages, title=""):
     if source not in SOURCES or not isinstance(native, str) or not native or len(native) > 250:
         raise ValueError("Invalid conversation identity.")
+    messages = sanitize_snapshot(messages)
+    first = next((m["text"] for m in messages if m["role"] == "user"), "")
+    if not first:
+        raise ValueError("No supported user conversation.")
     messages, partial = cap_messages(messages)
     if not messages:
         raise ValueError("No supported visible text messages.")
-    first = next((m["text"] for m in messages if m["role"] == "user"), messages[0]["text"])
     return {"source": source, "native_id": native, "root": clip(root, 2048),
-            "title": " ".join((clip(title, 160) or first[:100]).split())[:160],
+            "title": clean_title(title) or clean_title(first)[:100] or "Untitled conversation",
             "messages": messages, "partial": partial}
 
 def walk_files(root, limit=100):
@@ -194,9 +271,9 @@ def store_import(record, account="Local"):
                       VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                       imported=excluded.imported, title=excluded.title, partial=excluded.partial,
                       locator=CASE WHEN excluded.locator != '' THEN excluded.locator ELSE chats.locator END,
-                      updated=CASE WHEN chats.imported != excluded.imported THEN excluded.updated ELSE chats.updated END""",
+                      updated=CASE WHEN chats.imported != excluded.imported THEN MAX(chats.updated, excluded.updated) ELSE chats.updated END""",
                    (identifier, source, account, native, record["title"], record["root"],
-                    encoded, stamp(), int(record.get("partial", False)), record.get("locator", "")))
+                    encoded, record.get("native_updated") or stamp(), int(record.get("partial", False)), record.get("locator", "")))
     return identifier
 
 def scan_native(source, account="Local", limit=60, directory=None):
@@ -217,9 +294,10 @@ def scan_native(source, account="Local", limit=60, directory=None):
         paths.extend(walk_files(root, limit))
     paths = sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
     imported, skipped = 0, 0
+    titles=codex_titles() if source=="Codex" else {}
     for p in paths:
         try:
-            store_import(parser(p), account)
+            store_import(title_for_record(parser(p),titles), account)
             imported += 1
         except (ValueError, OSError, TypeError, KeyError):
             skipped += 1
@@ -294,7 +372,7 @@ def create_chat(title="New conversation", root=""):
 def list_chats():
     with connect() as db:
         return [dict(row) for row in db.execute(
-            "SELECT id,source,account,native_id,title,root,updated,partial FROM chats ORDER BY updated DESC LIMIT 3000")]
+            "SELECT id,source,account,native_id,title,root,updated,partial FROM chats WHERE source != 'Codex' OR imported != '[]' OR notes != '' OR EXISTS (SELECT 1 FROM messages WHERE messages.chat_id=chats.id) ORDER BY updated DESC LIMIT 3000")]
 
 def get_chat(identifier):
     with connect() as db:
@@ -426,7 +504,7 @@ def refresh_native(identifier):
         raise ValueError("No linked native transcript. Reimport using the original source.")
     if record["native_id"] != c["native_id"] or record["source"] != c["source"]:
         raise ValueError("Native transcript identity changed; refusing to replace history.")
-    store_import(record,c["account"])
+    store_import(title_for_record(record,codex_titles() if c["source"]=="Codex" else {}),c["account"])
     return get_chat(identifier)
 
 def delete_chat(identifier):
@@ -498,3 +576,37 @@ def queue_codex_handoff(identifier, message):
     if result.returncode:
         raise ValueError("Native CLI did not confirm queuing; inspect its version and original session.")
     return {"queued":True,"note":"CLI accepted queue request; native execution and completion are not confirmed."}
+
+def repair_codex_history():
+    """Repair existing imports in place, keeping Studio turns, notes, IDs and plans."""
+    titles=codex_titles()
+    with connect() as db:
+        rows=[dict(r) for r in db.execute("SELECT id,native_id,account,locator,title,imported FROM chats WHERE source='Codex' LIMIT 3000")]
+    repaired, unavailable, filtered = 0,0,0
+    for row in rows:
+        locator=row["locator"]
+        record=None
+        if locator and locator!="official:codex":
+            try:
+                candidate=parse_codex(Path(locator))
+                if candidate["native_id"]==row["native_id"]:
+                    record=candidate
+            except (ValueError,OSError,TypeError):
+                pass
+        if record:
+            store_import(title_for_record(record,titles),row["account"])
+            repaired+=1
+            continue
+        # If original files are unavailable, remove known scaffolding from the
+        # cached snapshot rather than deleting the conversation or Studio turns.
+        old=json.loads(row["imported"])
+        clean=sanitize_snapshot(old)
+        if not any(m["role"]=="user" for m in clean):
+            clean=[]
+        filtered+=len(old)-len(clean)
+        first=next((m["text"] for m in clean if m["role"]=="user"),"")
+        title=titles.get(row["native_id"],("", ""))[0] or clean_title(row["title"]) or clean_title(first)[:100] or "Unavailable original conversation"
+        with connect() as db:
+            db.execute("UPDATE chats SET title=?,imported=? WHERE id=?",(title,json.dumps(clean,ensure_ascii=False),row["id"]))
+        unavailable+=1
+    return {"repaired":repaired,"cached_only":unavailable,"filtered":filtered}

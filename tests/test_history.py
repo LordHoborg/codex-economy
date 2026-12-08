@@ -55,6 +55,39 @@ class HistoryTests(unittest.TestCase):
         self.assertIn("refreshed source", history.context(identifier, "Next step"))
         self.assertEqual(history.native_command(identifier), (["codex", "resume", "test-codex-id"], str(self.root)))
 
+    def test_native_title_and_injected_context_repair(self):
+        path=self.jsonl("rollout.jsonl",[
+            {"type":"session_meta","payload":{"id":"real-thread","cwd":str(self.root)}},
+            {"type":"event_msg","payload":{"type":"user_message","message":"<environment_context><cwd>private</cwd></environment_context>","kind":"environment_context"}},
+            {"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>private</environment_context>"}]}},
+            {"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix the actual project"}]}},
+            {"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Actual answer"}]}}
+        ])
+        self.jsonl("session_index.jsonl",[
+            {"id":"real-thread","thread_name":"Old title"},
+            {"id":"real-thread","thread_name":"Correct native title","updated_at":"2026-12-01T10:00:00Z"}])
+        record=history.parse_codex(path)
+        self.assertEqual([m["text"] for m in record["messages"]],["Fix the actual project","Actual answer"])
+        identifier=history.store_import(record)
+        history.add_message(identifier,"assistant","Studio continuation")
+        history.update_chat(identifier,str(self.root),"Keep notes")
+        with patch.dict(os.environ,{"CODEX_HOME":str(self.root)}):
+            result=history.repair_codex_history()
+        self.assertEqual(result["repaired"],1)
+        c=history.get_chat(identifier)
+        self.assertEqual(c["title"],"Correct native title")
+        self.assertEqual(c["messages"][-1]["text"],"Studio continuation")
+        self.assertEqual(c["notes"],"Keep notes")
+        self.assertEqual(history.visible_text("<environment_context>scaffold</environment_context>\nActual task"),"Actual task")
+
+    def test_context_only_session_is_not_a_chat(self):
+        path=self.jsonl("empty.jsonl",[
+            {"type":"session_meta","payload":{"id":"empty"}},
+            {"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>nothing</environment_context>"}]}}
+        ])
+        with self.assertRaises(ValueError):
+            history.parse_codex(path)
+
     def test_account_separation(self):
         record = history.parse_codex(self.codex())
         self.assertNotEqual(history.store_import(record, "A"), history.store_import(record, "B"))
