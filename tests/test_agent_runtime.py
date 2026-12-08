@@ -142,6 +142,41 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertNotIn("command",names)
         self.assertIn("write",names)
 
+    def test_real_native_agent_loop_recovers_and_writes_file(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        smart=agent_runtime.smart
+        c=smart.Candidate(smart.Provider("cloudflare","https://example.test","","catalog",private=True),"@cf/zai-org/glm-4.7-flash")
+        router=smart.Router("free",0,False,attempts=3)
+        observed=[]
+        def fixture(provider,endpoint,body):
+            index=len(observed)
+            observed.append(body)
+            self.assertEqual(endpoint,"/chat/completions")
+            self.assertIn("tools",body)
+            if index==0:name,args="read",{"path":"main.py"}
+            elif index==1:
+                name,args="write",{"path":"main.py","expected":"wrong-hash","text":"answer=999\n"}
+            elif index==2:
+                prompt=body["messages"][-1]["content"]
+                self.assertIn("Expected hash does not match",prompt)
+                self.assertNotIn("answer=999",prompt)
+                self.assertEqual((self.root/"main.py").read_text(),"answer=1\n")
+                name,args="write",{"path":"main.py","expected":agent_runtime.hashlib.sha256(b"answer=1\n").hexdigest(),"text":"answer=2\n"}
+            elif index==3:name,args="command",{"index":0}
+            elif index==4:name,args="final",{"status":"done","text":"Changed and tested."}
+            else:self.fail("Unexpected repeated operation")
+            return {"choices":[{"finish_reason":"tool_calls","message":{"content":None,"tool_calls":[{"type":"function","function":{"name":name,"arguments":json.dumps(args)}}]}}]}
+        with patch.object(router,"candidates",return_value=[c]),patch.object(smart,"transport",side_effect=fixture):
+            result=agent_runtime.run(self.chat,"Change answer to 2 and test it",scope,router)
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
+        self.assertEqual(len(observed),5)
+        self.assertEqual([x["op"] for x in result["steps"]],["read","write","command"])
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertIn("Expected hash does not match",receipt["decision_errors"][0]["reason"])
+        self.assertNotIn("answer=999",json.dumps(receipt))
+        self.assertEqual(router.premium_left,0)
+
     def test_scope_and_approval(self):
         with self.assertRaises(ValueError):
             desktop.Application().dispatch({"action":"agent-run","id":self.chat["id"],"scope":self.scope,"task":"Edit"})

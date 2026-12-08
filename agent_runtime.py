@@ -393,7 +393,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             # Keep recent tool results bounded; earlier outcomes remain as metadata.
             older=[{"op":s["op"],"path":s.get("path"),"index":s.get("index"),"ok":s.get("ok")} for s in receipt["steps"]]
             prompt=("You are the conversation assistant with actual scoped project tools. For a question that needs no tools, answer normally via final status answer. For a request to perform work, use the tools rather than giving instructions. Do not perform mutations merely because the user asks a question. "
-                    "Return exactly ONE JSON object: {\"op\":\"list\",\"path\":\".\"}, {\"op\":\"read\",\"path\":\"relative/file\"}, "
+                    "When native function tools are supplied, call exactly one of them with the required arguments. Otherwise return exactly ONE JSON object: {\"op\":\"list\",\"path\":\".\"}, {\"op\":\"read\",\"path\":\"relative/file\"}, "
                     "{\"op\":\"write\",\"path\":\"relative/file\",\"expected\":\"sha256 from read or missing\",\"text\":\"complete file\"}, "
                     "{\"op\":\"mkdir\",\"path\":\"new_directory\"}, {\"op\":\"command\",\"index\":0}, "
                     "{\"op\":\"request_command\",\"argv\":[\"executable\",\"argument\"]} (ask user to approve this exact command), "
