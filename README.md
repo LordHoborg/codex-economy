@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.13.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.14.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -39,6 +39,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.14 — chat presentation
+
+A cleaner conversation header, provider label, message cards, compact composer and footer work in both themes and narrow windows. Persian and mixed-direction paragraphs use automatic text direction; code stays left-to-right. The built-in, dependency-free Markdown subset renders headings, emphasis, lists, quotes, simple tables and fenced code, with separate Copy code and raw message Copy actions. Raw HTML is displayed as literal text; links are readable text, not navigation, and external images are not loaded. This is intentionally not a complete CommonMark renderer. The model router, account credentials and stored conversation text are unchanged.
 
 ## Version 0.13 — long chat and verified settings
 
