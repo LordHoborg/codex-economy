@@ -445,7 +445,7 @@ class Router:
             # Smart tries free first, even for hard work; hard failures escalate sooner.
             if paid and self.mode == "quality":
                 pool = paid
-            elif primary and not (paid and self.mode == "smart" and attempt >= (1 if hard else 2) and failed_validation):
+            elif primary and not (fallback and attempt >= min(2, self.attempts-1) and attempt > 0) and not (paid and self.mode == "smart" and attempt >= (1 if hard else 2) and failed_validation):
                 pool = primary
             elif fallback:
                 pool = fallback
