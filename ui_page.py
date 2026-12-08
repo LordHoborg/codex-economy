@@ -66,8 +66,25 @@ label{font-weight:550;color:var(--fg);font-size:12px;margin:12px 0 6px}label:has
 .provider-list .provider-card{padding:12px 14px;gap:8px}.provider-list .provider-actions{margin-top:0}.provider-list .provider-state{padding-left:44px}
 #providerEditor{margin-top:0;min-width:0}.provider-list .provider-top{min-width:0}.provider-list .provider-name{overflow:hidden;text-overflow:ellipsis}
 @media(max-width:1000px){.provider-layout{grid-template-columns:1fr}.provider-list #directory{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}}
+
+.brandmark{padding:0;background:transparent}
+main{height:calc(100dvh - 92px)}
+#usageBar{height:36px;border-top:1px solid var(--line);background:var(--panel);display:flex;align-items:center;gap:12px;padding:0 12px;overflow:hidden}
+#usageBar button{min-height:26px;padding:3px 8px;font-size:12px}
+#usageSummary,#quotaSummary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#usageDrawer{position:fixed;bottom:36px;left:264px;right:0;max-height:min(65vh,520px);overflow:auto;background:var(--raised);border:1px solid var(--line);box-shadow:0 -10px 40px #0003;z-index:10;padding:18px 22px;display:block}
+.usageHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+#usageCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
+.usageCard{background:var(--base);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-wrap:anywhere}
+.usageCard strong{display:block;font-size:13px;margin-bottom:4px}
+.usageTableWrap{overflow:auto}#usageTable{width:100%;border-collapse:collapse;font-size:12px;text-align:left}
+#usageTable th,#usageTable td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+#usageTable th{font-weight:550;color:var(--sub)}
+.usageNote{padding-top:10px}.connection-box{border:1px solid var(--line);background:var(--base);border-radius:10px;padding:12px;margin:12px 0}
+.connection-box h3{margin-bottom:4px}.connection-box details{padding-bottom:0!important}
+@media(max-width:760px){main{height:calc(100dvh - 88px)}#usageDrawer{left:0;padding:14px}#quotaSummary{display:none}#usageBar{gap:6px}}
 </style></head>
-<body><header><button id="mobileMenu" aria-label="Toggle navigation">☰</button><span class="brandmark">E</span><span class="brand">Economy Studio</span><span class="muted">0.6 preview</span><span class="spacer"></span><span id="budget" class="muted"></span><button class="ghost" id="theme" aria-label="Toggle theme">◐ Theme</button></header>
+<body><header><button id="mobileMenu" aria-label="Toggle navigation">☰</button><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="#26395b"/><path d="M9 8h13v3.4H12.4v3h6.9v3.4h-6.9v3H22V24H9z" fill="#dde7ff"/><rect x="22" y="14.4" width="3.7" height="3.7" rx="1" fill="#69e2b0"/></svg></span><span class="brand">Economy Studio</span><span class="muted">0.7 preview</span><span class="spacer"></span><span id="budget" class="muted"></span><button class="ghost" id="theme" aria-label="Toggle theme">◐ Theme</button></header>
 <main><aside id="sidebar"><button class="primary" id="new">＋ New conversation</button><nav class="nav" aria-label="Workspace navigation"><button data-page="chat" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</button><button data-page="projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>Project & changes</button><button data-page="imports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Import history</button><button data-page="providers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5m8-5v5M6 8h12v4a6 6 0 0 1-12 0zm6 10v3"/></svg>Providers</button><button data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--panel)"/><circle cx="15" cy="17" r="2" fill="var(--panel)"/></svg>Settings & quota</button></nav>
 <div class="sideheading">Conversations</div><input id="chatSearch" placeholder="Search conversations" aria-label="Search conversations"><select id="conversation" aria-label="Choose source / account / conversation"></select><div id="chatList"></div><div class="row"><button id="refresh">Refresh</button><button class="ghost danger" id="remove">Delete local</button></div><p class="muted">Local workspace · Free-first</p></aside>
 <section><div class="workspace-head"><div><h2 id="title">Welcome to Economy Studio</h2><p id="origin" class="muted"></p></div><span class="spacer"></span><span id="routeLabel" class="muted">Free only</span></div><div id="status" role="status">Ready. Import or create a conversation.</div>
@@ -97,7 +114,7 @@ label{font-weight:550;color:var(--fg);font-size:12px;margin:12px 0 6px}label:has
 <button id="importExport">Import JSON</button></details>
 </div></div>
 <div class="page" data-pane="providers" hidden><div class="page-inner"><h2>Model providers</h2><p class="page-intro">Connect a free source first. Independent direct providers are preferred. Settings are local.</p><div class="provider-layout"><div class="provider-list"><div class="row"><div><h3 class="section-title">Available connections</h3><p class="muted">Choose a provider to configure it. Direct services use their own quotas.</p></div><button id="providerRefresh">Refresh</button></div><div id="directory"></div></div><div class="panel" id="providerEditor"><h3 class="section-title" id="editorTitle">Connect OpenRouter</h3><p id="providerGuide" class="muted"></p><label>Provider</label><select id="provider"><option value="openrouter">OpenRouter</option><option value="groq">Groq</option><option value="nvidia">NVIDIA</option><option value="cloudflare">Cloudflare</option><option value="local">Local / Ollama</option><option value="codex">Codex CLI</option><option value="anthropic">Anthropic</option><option value="custom">Custom compatible API</option></select>
-<div id="keyFields"><label>API key <span class="muted">(skip if already connected)</span></label><input id="key" type="password" autocomplete="off"><label><input type="checkbox" id="rememberKey"> Remember in supported OS credential vault (optional)</label><p class="muted" id="vaultInfo"></p><div class="row"><button id="connectKey">Connect key for model lookup</button><button class="ghost danger" id="forgetKey">Remove local key</button></div></div><details id="orAuth"><summary>Or authorize through OpenRouter</summary><button id="authorizeOR">Authorize OpenRouter in browser</button><a id="authLink" hidden target="_blank" rel="noopener noreferrer">Open official authorization page</a><label>OpenRouter one-time authorization code (only for browser authorization)</label><input id="authCode" type="password" autocomplete="off"><button id="exchangeOR">Connect authorized account</button></details>
+<div id="keyFields"><div class="connection-box"><h3>API connections</h3><p class="muted">Keep separate authorized accounts or project keys. Select one active connection per provider; quota limits remain shared where applicable.</p><label for="profileSelect">Active connection</label><select id="profileSelect"></select><div class="row"><button id="profileUse">Use selected</button><button class="ghost danger" id="profileRemove">Remove selected</button></div><details><summary>Add another key</summary><label>Connection label</label><input id="profileLabel" placeholder="Work, personal, project A…" maxlength="60"><label>New API key</label><input type="password" id="profileKey" autocomplete="off"><label><input type="checkbox" id="profileRemember"> Remember in OS vault</label><button id="profileAdd" class="primary">Add & select connection</button></details><p class="muted">Configure each new profile below. Changing keys does not bypass provider cooldowns.</p></div><label>API key <span class="muted">(skip if already connected)</span></label><input id="key" type="password" autocomplete="off"><label><input type="checkbox" id="rememberKey"> Remember in supported OS credential vault (optional)</label><p class="muted" id="vaultInfo"></p><div class="row"><button id="connectKey">Connect key for model lookup</button><button class="ghost danger" id="forgetKey">Remove local key</button></div></div><details id="orAuth"><summary>Or authorize through OpenRouter</summary><button id="authorizeOR">Authorize OpenRouter in browser</button><a id="authLink" hidden target="_blank" rel="noopener noreferrer">Open official authorization page</a><label>OpenRouter one-time authorization code (only for browser authorization)</label><input id="authCode" type="password" autocomplete="off"><button id="exchangeOR">Connect authorized account</button></details>
 <div id="orPolicy"><label>OpenRouter inference policy</label><select id="access"><option value="fallback">Fallback only (default)</option><option value="discovery">Discovery only · never generate</option><option value="full">Full access</option></select></div><div id="cfSettings"><label>Cloudflare account ID (only for Cloudflare)</label><input id="cfAccount" placeholder="32-character account ID"></div><div id="modelSettings"><label>Model IDs, comma separated (if required)</label><input id="models" placeholder="Leave empty for OpenRouter or automatic direct discovery"><span id="directModels"><button id="directCatalog">Fetch direct provider model IDs</button><select id="availableModels" aria-label="Direct provider model IDs"></select><button id="addModel">Approve selected model</button></span></div>
 <div id="customSettings"><label>Custom provider name</label><input id="customName" placeholder="my-provider"><label>Custom HTTPS API base URL</label><input id="url">
 <label>Custom key environment variable</label><input id="keyEnv"></div>
@@ -119,7 +136,7 @@ label{font-weight:550;color:var(--fg);font-size:12px;margin:12px 0 6px}label:has
 <label>Premium invocations allowed in this Studio process (0–5)</label><input id="calls" type="number" value="0" min="0" max="5">
 <button id="grant">Authorize allowance</button><p class="muted">Call count is not a dollar cap. Configure provider spending limits separately. Free mode never uses premium calls.</p></details>
 </div></div>
-</section></main>
+</section></main><footer id="usageBar"><button id="usageToggle" aria-expanded="false">◫ Usage & limits</button><span id="usageSummary" class="muted">Today (UTC) · no usage loaded</span><span class="spacer"></span><span id="quotaSummary" class="muted"></span><button class="ghost" id="usageRefresh">Refresh</button></footer><section id="usageDrawer" aria-label="Usage and rate limits" hidden><div class="usageHead"><div><h2>Usage & limits</h2><p class="muted">Measured by Studio · UTC day · provider snapshots may be stale</p></div><button id="usageClose" class="ghost">Close ×</button></div><div id="usageCards"></div><div class="usageTableWrap"><table id="usageTable"><thead><tr><th>Provider / connection</th><th>Model</th><th>Calls</th><th>Reported input / output</th><th>Remaining / reset (last report)</th></tr></thead><tbody id="usageRows"></tbody></table></div><p class="muted usageNote">Calls are local attempts, not account-wide usage. Tokens are only those reported by the provider. Shared quotas are not summed. No reported balance means unknown, not unlimited.</p></section>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -152,10 +169,16 @@ function renderChats(){
 function showDiff(diff){const el=$("diff");el.replaceChildren();for(const line of diff.split("\n")){const span=document.createElement("span");span.className=line.startsWith("+++")||line.startsWith("---")?"":line.startsWith("+")?"diff-add":line.startsWith("-")?"diff-del":line.startsWith("@@")?"diff-hunk":"";span.textContent=line||" ";el.append(span);}}
 document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>navigate(b.dataset.page));
 $("chatSearch").oninput=renderChats;$("mobileMenu").onclick=()=>$("sidebar").classList.toggle("mobile-open");
-$("theme").onclick=()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";document.documentElement.dataset.theme=t;try{localStorage.setItem("economy-theme",t);}catch(e){}};
-try{document.documentElement.dataset.theme=localStorage.getItem("economy-theme")||"dark";}catch(e){}
+let profileRows=[], vaultReady=false;
+async function persist(values){try{await api("save-preferences",{values});}catch(e){status("Preferences not saved: "+e.message);}}
+$("theme").onclick=async()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";document.documentElement.dataset.theme=t;await persist({theme:t});};
+function showUsage(open){$("usageDrawer").hidden=!open;$("usageToggle").setAttribute("aria-expanded",String(open));}
+function applyPreferences(p){document.documentElement.dataset.theme=p.theme;$("mode").value=p.mode;$("routeLabel").textContent=$("mode").selectedOptions[0].textContent;$("contextMode").value=p.context;$("stream").checked=p.stream;$("autoQuota").checked=p.auto_quota;showUsage(p.usage_open);}
+$("usageToggle").onclick=async()=>{const open=$("usageDrawer").hidden;showUsage(open);await persist({usage_open:open});if(open)await refreshUsage();};
+$("usageClose").onclick=async()=>{showUsage(false);await persist({usage_open:false});};
+for(const [id,key] of [["contextMode","context"],["stream","stream"],["autoQuota","auto_quota"]])$(id).addEventListener("change",()=>persist({[key]:$(id).type==="checkbox"?$(id).checked:$(id).value}));
 $("welcomeProviders").onclick=()=>navigate("providers");$("welcomeImport").onclick=()=>navigate("imports");$("welcomeProject").onclick=()=>navigate("projects");$("welcomeNew").onclick=()=>$("new").click();
-$("mode").onchange=()=>$("routeLabel").textContent=$("mode").selectedOptions[0].textContent;
+$("mode").onchange=()=>{$("routeLabel").textContent=$("mode").selectedOptions[0].textContent;persist({mode:$("mode").value});};
 $("task").addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();$("send").click();}});
 
 function status(text){$("status").textContent=text;$("status").classList.toggle("error",/failed|not installed|not found|no supported|error|unavailable|rejected/i.test(text));}
@@ -176,7 +199,7 @@ async function refresh(preferred=selected){
   const opt=document.createElement("option");opt.value=chat.id;opt.textContent=chat.title;groups.get(key).append(opt);
  }
  select.value=preferred;selected=select.value;
- if(selected)await load(selected,false);else clearChat();renderChats();
+ if(selected)await load(selected,false);else {clearChat();await persist({last_chat:""});}renderChats();
 }
 function clearChat(){
  selected="";plan="";$("welcome").hidden=false;$("transcript").hidden=true;$("composer").hidden=true;chatTitle="Welcome to Economy Studio";chatOrigin="";updateHeader();
@@ -196,6 +219,7 @@ async function load(id,reset=true){
  $("transcript").replaceChildren();for(const m of c.imported)showMessage(m,"Imported "+c.source);for(const m of c.messages)showMessage(m,"Studio");
  $("transcript").scrollTop=$("transcript").scrollHeight;
  const plans=await api("plans",{id});$("savedPlans").replaceChildren();for(const p of plans.plans){const opt=document.createElement("option");opt.value=p.id;opt.textContent=(p.applied?"Applied · ":"Pending · ")+p.files.join(", ");$("savedPlans").append(opt);}
+ await persist({last_chat:id});
 }
 function current(){if(!selected)throw Error("Create or select a conversation on the left first.");return selected;}
 function route(){return {id:current(),mode:$("mode").value,public:$("public").checked,live_quota:$("autoQuota").checked,context_mode:$("contextMode").value};}
@@ -206,7 +230,7 @@ function bind(id,fn){
   finally{busy=false;buttons.forEach(b=>b.disabled=false);$("nativeMore").disabled=!nativeCursor;}
  });
 }
-$("conversation").addEventListener("change",async()=>{if(busy){$("conversation").value=selected;return;}try{if($("conversation").value)await load($("conversation").value);else clearChat();renderChats();navigate("chat");status("Ready.");}catch(e){status(e.message);}});
+$("conversation").addEventListener("change",async()=>{if(busy){$("conversation").value=selected;return;}try{if($("conversation").value)await load($("conversation").value);else {clearChat();await persist({last_chat:""});}renderChats();navigate("chat");status("Ready.");}catch(e){status(e.message);}});
 bind("new",async()=>{const title=prompt("Conversation title","New conversation");if(title===null){status("Cancelled.");return;}const r=await api("new",{title});await refresh(r.id);await load(r.id);navigate("chat");status("New conversation ready.");});
 bind("refresh",async()=>{await refresh();status("Conversation list refreshed.");});
 bind("remove",async()=>{const id=current();if(!confirm("Delete only this local Studio copy and its new messages? Original provider history is untouched.")){status("Cancelled.");return;}await api("delete",{id,confirm:true});await refresh("");status("Local copy deleted.");});
@@ -229,7 +253,7 @@ bind("contextPreview",async()=>{const r=await api("context-preview",{id:current(
 bind("refreshNative",async()=>{const id=current();const r=await api("refresh-native",{id});await load(id,false);status("Original refreshed: "+r.imported+" source messages; retained "+r.studio_turns+" Studio turns.");});
 bind("saveWorkspace",async()=>{await api("update",{id:current(),root:$("root").value,notes:$("notes").value});await refresh();status("Workspace and notes saved.");});
 bind("native",async()=>{const r=await api("native",{id:current()});$("nativeInfo").textContent="Run in a terminal: "+r.command+" (portable ZIP: "+r.portable_command+") — original workspace: "+r.root+". Uses native provider quota. Studio turns are not automatically written to original history.";$("handoff").value=r.handoff;$("handoff").hidden=false;$("copyHandoff").hidden=false;$("queueHandoff").hidden=!r.command||!chatOrigin.startsWith("Codex /");status("Native resume command and local handoff ready. Review before sharing.");});
-bind("queueHandoff",async()=>{if(!confirm("Queue the reviewed handoff as a real message in the original Codex session? This may consume its quota and trigger native work under existing permissions. The message may remain queued. Continue?")){status("Cancelled.");return;}try{const r=await api("queue-handoff",{id:current(),message:$("handoff").value,confirm:true});status(r.note);}finally{const r=await api("list");setBudget(r.premium);}});
+bind("queueHandoff",async()=>{if(!confirm("Queue the reviewed handoff as a real message in the original Codex session? This may consume its quota and trigger native work under existing permissions. The message may remain queued. Continue?")){status("Cancelled.");return;}try{const r=await api("queue-handoff",{id:current(),message:$("handoff").value,confirm:true});status(r.note);}finally{const r=await api("list");setBudget(r.premium);await refreshUsage();}});
 bind("copyHandoff",async()=>{if(navigator.clipboard){await navigator.clipboard.writeText($("handoff").value);status("Handoff copied. Paste it into the original native session yourself.");}else{$("handoff").select();status("Select and copy the handoff manually.");}});
 function providerFields(){
  const n=$("provider").value.trim();$("editorTitle").textContent="Connect "+$("provider").selectedOptions[0].textContent;document.querySelectorAll(".provider-card").forEach(el=>el.classList.toggle("selected",el.dataset.provider===n));
@@ -240,13 +264,15 @@ function providerFields(){
  $("autoLabel").hidden=!auto;$("customSettings").hidden=known;$("connectKey").hidden=!direct;$("forgetKey").hidden=!known||n==="codex"||n==="local";
  $("providerGuide").textContent=({openrouter:"Use your existing key or browser authorization. Keep fallback only to save its quota.",groq:"Connect your free-only account key and enable automatic model discovery.",nvidia:"Connect a key, fetch the model list and approve only models eligible for your account.",cloudflare:"Connect a Workers AI token and account ID, then confirm Workers Free.",local:"Enter an installed local model ID. No cloud API key needed.",codex:"Use the existing official CLI authentication. Set model to default and refresh quota.",anthropic:"Use your official API key and a model ID; paid calls need permission."})[n]||"Configure a compatible HTTPS API and its model ID.";
 }
-function hydrateProvider(name){const c=providerConfigs.get(name);$("key").value="";$("models").value=c?c.models.join(", "):name==="codex"?"default":"";$("private").checked=!!c?.private;$("freeAccount").checked=false;$("auto").checked=!!c?.auto;$("cfAccount").value=c?.account_id||"";$("access").value=c?.access||"fallback";$("url").value=c?.url||"";$("keyEnv").value=c?.key_env||"";$("availableModels").replaceChildren();providerFields();}
+function refreshProfileSelector(name){const el=$("profileSelect");el.replaceChildren();for(const p of profileRows.filter(p=>p.provider===name)){const o=document.createElement("option");o.value=p.id;o.textContent=p.label+(p.active?" · active":"")+(p.ready?"":" · key unavailable");el.append(o);if(p.active)el.value=p.id;}}
+function hydrateProvider(name){refreshProfileSelector(name);const c=providerConfigs.get(name);$("key").value="";$("models").value=c?c.models.join(", "):name==="codex"?"default":"";$("private").checked=!!c?.private;$("freeAccount").checked=false;$("auto").checked=!!c?.auto;$("cfAccount").value=c?.account_id||"";$("access").value=c?.access||"fallback";$("url").value=c?.url||"";$("keyEnv").value=c?.key_env||"";$("availableModels").replaceChildren();providerFields();}
 $("provider").addEventListener("change",()=>hydrateProvider($("provider").value));providerFields();
 async function providers(){
  const r=await api("providers");providerConfigs=new Map(r.providers.map(p=>[p.name,p]));
  $("providers").textContent=r.providers.map(p=>p.name+" · "+p.billing+" · "+p.access+" · "+(p.ready?"configured":p.access==="discovery"?"catalog only":"not ready")).join("\n")||"No configured providers";
  $("setupHint").textContent=r.providers.some(p=>p.ready)?"A provider is configured. Import or create a conversation to begin.":"No inference provider is ready yet. Open Providers to connect one.";
  const d=await api("provider-directory");
+ const cp=await api("connection-list");profileRows=cp.profiles;vaultReady=d.vault_available;refreshProfileSelector($("provider").value);$("profileRemember").disabled=!vaultReady;if(!vaultReady)$("profileRemember").checked=false;
  $("vaultInfo").textContent=d.vault_available?"OS credential vault available.":"Optional OS vault unavailable. Use environment variables or install keyring separately.";
  $("rememberKey").disabled=!d.vault_available;if(!d.vault_available)$("rememberKey").checked=false;
  $("directory").replaceChildren();
@@ -255,7 +281,7 @@ async function providers(){
   const row=document.createElement("article");row.className="provider-card";row.dataset.provider=p.name;
   const top=document.createElement("div");top.className="provider-top";const mark=document.createElement("span");mark.className="provider-mark";mark.textContent=meta[0];
   const info=document.createElement("div");const title=document.createElement("div");title.className="provider-name";title.textContent=meta[1];const desc=document.createElement("div");desc.className="provider-desc";desc.textContent=meta[2];info.append(title,desc);top.append(mark,info);
-  const state=document.createElement("div");state.className="provider-state"+(p.ready?" ready":"");state.textContent=p.ready?"Configured":p.credential_detected?"Key detected · finish setup":"Not connected";
+  const state=document.createElement("div");state.className="provider-state"+(p.ready?" ready":"");const count=profileRows.filter(x=>x.provider===p.name&&x.ready).length;state.textContent=(p.ready?"Configured":p.credential_detected?"Key detected · finish setup":"Not connected")+(count>1?" · "+count+" keys":"");
   const actions=document.createElement("div");actions.className="provider-actions";
   const choose=document.createElement("button");choose.textContent=p.ready?"Configure":"Connect";choose.onclick=()=>{$("provider").value=p.name;hydrateProvider(p.name);$("providerEditor").scrollIntoView({block:"start",behavior:"smooth"});};
   const link=document.createElement("a");link.href=p.keys_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Get key ↗";
@@ -264,6 +290,38 @@ async function providers(){
  }
  providerFields();
 }
+
+bind("profileAdd",async()=>{try{const r=await api("connection-add",{name:$("provider").value,label:$("profileLabel").value,key:$("profileKey").value,remember:$("profileRemember").checked});$("profileLabel").value="";await providers();hydrateProvider($("provider").value);status("Named connection added. Configure its model, free-account and privacy settings before use.");}finally{$("profileKey").value="";}});
+bind("profileUse",async()=>{await api("connection-select",{name:$("provider").value,profile:$("profileSelect").value});await providers();hydrateProvider($("provider").value);status("Connection selected. Existing provider cooldown still applies.");});
+bind("profileRemove",async()=>{if($("profileSelect").value==="default")throw Error("Use Remove local key for the default connection.");if(!confirm("Remove selected local connection and its vault credential? This does not revoke the upstream key.")){status("Cancelled.");return;}await api("connection-remove",{name:$("provider").value,profile:$("profileSelect").value,confirm:true});await providers();hydrateProvider($("provider").value);status("Connection removed locally.");});
+function num(n){return n===null||n===undefined?"—":Number(n).toLocaleString();}
+function td(row,value){const cell=document.createElement("td");cell.textContent=value;row.append(cell);}
+async function refreshUsage(){
+ try{
+  const r=await api("usage"), labels=new Map(r.profiles.map(p=>[p.provider+"/"+p.id,p.label]));
+  $("usageSummary").textContent="Today: "+num(r.requests)+" calls · "+num(r.reported_input+r.reported_output)+" reported tokens";
+  $("quotaSummary").textContent=r.codex.weekly_remaining===undefined?"Codex: unknown":"Codex: "+r.codex.weekly_remaining+"% weekly · "+r.codex.five_hour_remaining+"% / 5h";
+  $("usageCards").replaceChildren();
+  const grouped=new Map();
+  for(const p of r.profiles){if(p.ready)grouped.set(p.provider,{calls:0,keys:0});}
+  for(const p of r.profiles){if(p.ready)grouped.get(p.provider).keys++;}
+  for(const row of r.rows){if(!grouped.has(row.provider))grouped.set(row.provider,{calls:0,keys:0});grouped.get(row.provider).calls+=row.requests;}
+  for(const [provider,v] of grouped){
+   const card=document.createElement("div");card.className="usageCard";const title=document.createElement("strong");title.textContent=provider;const note=document.createElement("div");note.className="muted";
+   const until=r.cooldowns[provider];note.textContent=num(v.calls)+" attempts today · "+v.keys+" available key(s)"+(until>Date.now()/1000?" · cooldown until "+new Date(until*1000).toLocaleTimeString():"");card.append(title,note);$("usageCards").append(card);
+  }
+  $("usageRows").replaceChildren();
+  for(const item of r.rows){
+   const tr=document.createElement("tr");td(tr,item.provider+" / "+(labels.get(item.provider+"/"+item.profile)||item.profile));td(tr,item.model);td(tr,num(item.requests)+" ("+num(item.errors)+" errors)");
+   td(tr,num(item.input_tokens)+" / "+num(item.output_tokens)+" · "+item.token_reported+"/"+item.requests+" calls reported both");
+   const values=Object.values(item.limits||{}).map(v=>num(v.remaining)+(v.limit===null?"":" / "+num(v.limit))+" "+v.unit+(v.reset?" · reset "+v.reset:""));
+   td(tr,values.length?values.join("\n")+"\nObserved "+new Date(item.observed_at*1000).toLocaleString():"Unknown (not reported)");
+   $("usageRows").append(tr);
+  }
+  if(!r.rows.length){const tr=document.createElement("tr");const cell=document.createElement("td");cell.colSpan=5;cell.textContent="No inference attempts recorded today. Connect a provider and send a message.";tr.append(cell);$("usageRows").append(tr);}
+ }catch(e){$("usageSummary").textContent="Usage unavailable · "+e.message;}
+}
+$("usageRefresh").onclick=refreshUsage;
 bind("providerRefresh",async()=>{await providers();status("Provider configuration checked.");});
 bind("publicCatalog",async()=>{const r=await api("public-catalog");$("catalogView").hidden=false;$("catalogView").textContent=r.note+"\n"+r.authentication+"\n"+r.models.map(m=>m.id).join("\n");status("Found "+r.models.length+" listed free models. No inference request.");});
 bind("connectKey",async()=>{try{await api("connect-key",{name:$("provider").value.trim(),key:$("key").value,remember:$("rememberKey").checked});await providers();status("Key connected. Save provider policy to authorize inference.");}finally{$("key").value="";}});
@@ -273,7 +331,7 @@ bind("exchangeOR",async()=>{try{await api("openrouter-exchange",{code:$("authCod
 bind("directCatalog",async()=>{const r=await api("direct-catalog",{name:$("provider").value.trim(),account_id:$("cfAccount").value.trim()});$("availableModels").replaceChildren();for(const m of r.models){const o=document.createElement("option");o.value=m;o.textContent=m;$("availableModels").append(o);}status("Listed "+r.models.length+" direct model IDs. Confirm account eligibility before approving any model.");});
 bind("addModel",async()=>{const m=$("availableModels").value;if(!m)throw Error("Fetch the provider catalog first.");const ids=new Set($("models").value.split(",").map(x=>x.trim()).filter(Boolean));ids.add(m);$("models").value=Array.from(ids).join(", ");status("Model selected. Save to approve its use.");});
 bind("setup",async()=>{try{await api("setup",{name:$("provider").value==="custom"?$("customName").value.trim():$("provider").value.trim(),key:$("key").value,models:$("models").value,url:$("url").value.trim(),key_env:$("keyEnv").value.trim(),confirm_free:$("freeAccount").checked,auto:!$("autoLabel").hidden&&$("auto").checked,private:$("private").checked,remember:$("rememberKey").checked,access:$("access").value,account_id:$("cfAccount").value.trim()});await providers();status("Provider settings saved. Direct free accounts require confirmation; no paid fallback in Free mode.");}finally{$("key").value="";}});
-async function quota(action,data={}){const r=await api(action,data);$("quotaView").textContent=JSON.stringify(r,null,2);status("Quota reading displayed.");}
+async function quota(action,data={}){const r=await api(action,data);$("quotaView").textContent=JSON.stringify(r,null,2);await refreshUsage();status("Quota reading displayed.");}
 bind("quota",()=>quota("quota"));bind("liveQuota",()=>quota("quota-refresh"));bind("manualQuota",()=>quota("quota-manual",{weekly:$("weekly").value,five_hour:$("fiveHour").value,days:$("days").value}));
 bind("grant",async()=>{const calls=Number($("calls").value);if(!confirm("Authorize "+calls+" premium invocations for this Studio process? API costs and subscription quotas may apply.")){status("Cancelled.");return;}const r=await api("grant",{calls,confirm:true});setBudget(r.premium);status("Premium allowance updated.");});
 bind("send",async()=>{const id=current();const task=$("task").value;
@@ -284,8 +342,8 @@ bind("send",async()=>{const id=current();const task=$("task").value;
 $("projectSuggest").onclick=()=>{$("task").value=$("projectTask").value;$("suggest").click();};
 bind("suggest",async()=>{const r=await api("suggest",{id:current(),task:page==="projects"?$("projectTask").value:$("task").value});$("suggestions").replaceChildren();for(const f of r.files){const label=document.createElement("label");const box=document.createElement("input");box.type="checkbox";box.addEventListener("change",()=>{const chosen=new Set(lines("files"));if(box.checked)chosen.add(f.path);else chosen.delete(f.path);$("files").value=Array.from(chosen).join("\n");});const view=document.createElement("button");view.type="button";view.textContent="View";view.onclick=async()=>{if(busy)return;try{const r=await api("preview-file",{id:current(),path:f.path});$("filePreview").hidden=false;$("filePreview").textContent=r.path+"\n\n"+r.text.split("\n").map((l,i)=>String(i+1).padStart(4," ")+"  "+l).join("\n");}catch(e){status(e.message);}};label.append(box,document.createTextNode(f.path+" ("+f.bytes+" B)"),view);$("suggestions").append(label);}$("editPanel").open=true;navigate("projects");status("Suggested "+r.files.length+" files locally. Confirm which files may be read.");});
 bind("plan",async()=>{const id=current();plan="";$("apply").hidden=true;$("diff").hidden=true;
- const r=await api("plan",{...route(),task:$("projectTask").value,files:lines("files"),new:lines("newFiles"),tests:lines("tests")});plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const info=await api("list");setBudget(info.premium);status(r.tested?"Isolated tests passed. Review diff.":"Plan saved. Review diff before applying.");});
+ const r=await api("plan",{...route(),task:$("projectTask").value,files:lines("files"),new:lines("newFiles"),tests:lines("tests")});plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const info=await api("list");setBudget(info.premium);await refreshUsage();status(r.tested?"Isolated tests passed. Review diff.":"Plan saved. Review diff before applying.");});
 bind("reopenPlan",async()=>{const id=current();if(!$("savedPlans").value)throw Error("No saved plan selected.");const r=await api("plan-read",{id,plan:$("savedPlans").value});plan=$("savedPlans").value;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=r.applied;status(r.applied?"Plan already applied.":"Review this saved plan before applying.");});
 bind("apply",async()=>{if(!plan||!confirm("Apply these reviewed changes to the existing workspace?")){status("Cancelled.");return;}const id=current();const r=await api("apply",{id,plan,confirm:true});plan="";$("apply").hidden=true;await load(id,false);status("Applied: "+r.files.join(", ")+". Review git diff and run trusted tests.");});
-(async()=>{if(!token){status("Open the private session URL printed by the launcher.");return;}try{await refresh();await providers();hydrateProvider($("provider").value);status("Ready. Import or create a conversation.");}catch(e){status(e.message);}})();
+(async()=>{if(!token){status("Open the private session URL printed by the launcher.");return;}try{const prefs=await api("preferences");applyPreferences(prefs);await refresh(prefs.last_chat);await providers();hydrateProvider($("provider").value);await refreshUsage();status("Ready. Import or create a conversation.");}catch(e){status(e.message);}})();
 </script></body></html>'''
