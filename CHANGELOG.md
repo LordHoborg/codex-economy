@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 — Native history reconciliation and credential persistence
+
+- Distinguish files from unique threads, read native state metadata in read-only mode, resolve unambiguous stable IDs and prevent older duplicate rollout overwrites.
+- Recover compatible completed-message events and missing visible SQLite history projections, marked partial; list missing catalog entries separately with an explicit native CLI read option.
+- Left-align navigation buttons. Default to visible opt-in OS-vault saving when supported; show saved-key state, allow saving existing session keys, preserve prior vault entries during edits and upgrades.
+
 ## 0.8.0 — History coverage and capacity dashboard
 
 - Desktop history scan follows all local pages, includes archived sessions, exposes total checked files, partial imports and skipped reasons.
