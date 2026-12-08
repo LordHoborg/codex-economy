@@ -87,8 +87,8 @@ def select(name,identifier):
     if name not in KEY_NAMES:
         raise ValueError("Unknown API provider.")
     config=read()
-    if identifier!=DEFAULT and not get_key(name,KEY_NAMES[name],identifier):
-        raise ValueError("Connection key unavailable; add or reconnect it first.")
+    if identifier!=DEFAULT and config["profiles"].get(identifier,{}).get("provider")!=name:
+        raise ValueError("Unknown connection profile.")
     config["active"][name]=identifier
     write(config)
 
@@ -103,6 +103,11 @@ def update_key(name,key,remember=False):
     row=config["profiles"].get(identifier)
     if not row or row["provider"]!=name:
         raise ValueError("Unknown connection.")
+    previous=get_key(name,KEY_NAMES[name],identifier)
+    if previous and previous!=key:
+        raise ValueError("Add a separate named connection for a different key.")
+    if not previous:
+        row.pop("settings",None)
     backend=vault() if remember or row.get("remember") else None
     if remember:
         if not backend:
@@ -158,3 +163,22 @@ def directory():
                 result.append({"provider":name,"id":identifier,"label":row["label"],
                                "active":current==identifier,"ready":bool(get_key(name,env,identifier))})
     return result
+
+def settings(name):
+    identifier=active_id(name)
+    if identifier==DEFAULT:
+        return None
+    row=read()["profiles"].get(identifier,{})
+    return row.get("settings") if row.get("provider")==name else None
+
+def configure(name,spec):
+    config=read()
+    identifier=config["active"].get(name,DEFAULT)
+    if identifier==DEFAULT:
+        return False
+    row=config["profiles"].get(identifier)
+    if not row or row.get("provider")!=name:
+        raise ValueError("Unknown connection.")
+    row["settings"]=spec
+    write(config)
+    return True
