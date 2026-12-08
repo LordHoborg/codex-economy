@@ -85,6 +85,45 @@ class HistoryTests(unittest.TestCase):
         c = next(c for c in history.list_chats() if c["source"] == "ChatGPT")
         self.assertEqual([m["text"] for m in history.get_chat(c["id"])["imported"]], ["Hello", "Reply"])
 
+    def test_long_context_recalls_old_relevant_messages(self):
+        identifier = history.create_chat("Long running project")
+        history.add_message(identifier, "user", "Why is frobnicator configured on port 6319?")
+        history.add_message(identifier, "assistant", "The frobnicator uses a pinned legacy endpoint.")
+        for n in range(25):
+            history.add_message(identifier, "user", "Unrelated message " + str(n) + " " + "x"*600)
+        result = history.context_details(identifier,"Fix frobnicator",max_chars=8000)
+        self.assertIn("pinned legacy endpoint",result["prompt"])
+        self.assertLessEqual(result["characters"],8000)
+        self.assertGreater(result["omitted_messages"],0)
+        self.assertIn("Unrelated message 24",result["prompt"])
+
+    def test_refresh_native_preserves_new_turns(self):
+        p=self.codex()
+        identifier=history.store_import(history.parse_codex(p),"Personal")
+        history.add_message(identifier,"assistant","Studio continuation")
+        self.codex("New native response")
+        c=history.refresh_native(identifier)
+        self.assertEqual(c["imported"][-1]["text"],"New native response")
+        self.assertEqual(c["messages"][-1]["text"],"Studio continuation")
+        handoff=history.native_handoff(identifier)
+        self.assertIn("Studio continuation",handoff)
+        self.assertNotIn("New native response",handoff)
+
+    def test_queue_requires_budget_and_official_uuid(self):
+        app=desktop.Application()
+        p=self.codex()
+        record=history.parse_codex(p)
+        record["native_id"]="11111111-2222-3333-4444-555555555555"
+        identifier=history.store_import(record)
+        with self.assertRaises(ValueError):
+            app.dispatch({"action":"queue-handoff","id":identifier,"message":"Reviewed","confirm":True})
+        app.dispatch({"action":"grant","calls":1,"confirm":True})
+        with patch.object(economy,"quota_status",return_value={"allowed":True}), patch.object(history.shutil,"which",return_value="codex"), patch.object(history.subprocess,"run") as call:
+            call.return_value.returncode=0
+            self.assertTrue(app.dispatch({"action":"queue-handoff","id":identifier,"message":"Reviewed","confirm":True})["queued"])
+            self.assertEqual(call.call_args.args[0],["codex","queue","--thread",record["native_id"],"--message","Reviewed"])
+        self.assertEqual(app.premium_left,0)
+
     def test_context_limit_and_local_deletion(self):
         identifier = history.create_chat("Test")
         for _ in range(5):
