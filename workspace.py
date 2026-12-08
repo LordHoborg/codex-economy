@@ -111,7 +111,7 @@ def parse_edits(answer, records):
         raise ValueError("No actual changes proposed.")
     return edits
 
-def prepare(root, task, names, new_names, router):
+def prepare(root, task, names, new_names, router, gate=None):
     root = Path(root).resolve(strict=True)
     records = snapshot(root, names, new_names)
     prompt = ("Produce an implementation for the task below. Only edit listed files. "
@@ -120,7 +120,12 @@ def prepare(root, task, names, new_names, router):
               "Do not add dependencies or access external services unless requested. "
               "Never include credentials. Keep changes minimal.\nTASK:\n" + task
               + "\nAPPROVED FILES:\n" + json.dumps({n: r["content"] for n, r in records.items()}, ensure_ascii=False))
-    edits = router.run(prompt, validate=lambda text: parse_edits(text, records), task_hint=task)
+    if gate and set(gate.tests) & set(records):
+        raise ValueError("Acceptance test files must not be editable.")
+    def validate(text):
+        edits = parse_edits(text, records)
+        return gate.check(edits, records) if gate else edits
+    edits = router.run(prompt, validate=validate, task_hint=task)
     return {"version": 1, "root": str(root), "files": records, "edits": edits}
 
 def preview(plan):
