@@ -36,6 +36,7 @@ def main(argv=None):
     setup = sub.add_parser("setup", help="Configure optional providers without entering keys")
     setup.add_argument("provider")
     setup.add_argument("--model", action="append", default=[])
+    setup.add_argument("--auto-discover", action="store_true", help="Discover direct Groq chat models on a confirmed free-only account")
     setup.add_argument("--verified-until", default="")
     setup.add_argument("--confirm-free-account", action="store_true",
                        help="Confirm direct provider has a free-only account and selected models are eligible")
@@ -48,6 +49,8 @@ def main(argv=None):
     radar.add_argument("--public", action="store_true")
     radar.add_argument("--include-premium", action="store_true")
     sub.add_parser("health")
+    probe = sub.add_parser("probe", help="Use a few free/local requests for synthetic quality checks")
+    probe.add_argument("--limit", type=int, default=3)
     send = sub.add_parser("run", help="One task from stdin")
     options(send)
     chat = sub.add_parser("chat", help="Interactive bounded conversation")
@@ -70,7 +73,7 @@ def main(argv=None):
             if args.provider in ("groq", "nvidia") and not args.confirm_free_account:
                 raise ValueError("Confirm free-only account, eligible models and current terms first.")
             smart.configure(args.provider, args.model, args.verified_until, args.url,
-                            args.key_env, args.allow_private, args.quality_prior)
+                            args.key_env, args.allow_private, args.quality_prior, args.auto_discover)
             print("Provider settings saved. Set its key separately in your local environment.")
         elif args.command == "providers":
             for provider in smart.providers():
@@ -82,6 +85,8 @@ def main(argv=None):
                 print(candidate.id, "premium" if candidate.premium else "free/local", candidate.context or "context unknown")
         elif args.command == "health":
             print(json.dumps(smart.load_health(), indent=2))
+        elif args.command == "probe":
+            smart.probe_models(args.limit)
         elif args.command == "run":
             safe_print(router(args).run(sys.stdin.read(smart.MAX_CONTEXT + 1)))
         elif args.command == "chat":
