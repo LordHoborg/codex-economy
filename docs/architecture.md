@@ -13,9 +13,9 @@ Economy Studio is a separate terminal interface, not a replacement backend injec
 ## Decision loop
 
 1. Filter providers by credentials, account attestation, privacy permission, mode, remaining premium calls and observed cooldown.
-2. Discover eligible model catalogs concurrently; use a 60-second in-session cache. Explicit zero-price metadata is required for automatically discovered remote free models.
+2. Discover eligible model catalogs concurrently; use a 60-second in-session cache. Explicit zero-price metadata is required for automatic OpenRouter discovery. Confirmed non-billable Groq accounts can opt into catalog discovery subject to account-level attestation.
 3. Filter known context capacities with a conservative UTF-8 byte upper-bound heuristic and output allowance. Unknown capacity is not proof of suitability.
-4. Rank by Bayesian-smoothed response success, validation pass ratio, latency and configurable quality prior. These statistics are local observations, not standardized coding benchmark scores.
+4. Rank by Bayesian-smoothed response success, validation pass ratio, latency and configurable quality prior. An optional bounded synthetic probe provides another small ranking signal. These statistics are local observations, not standardized coding benchmark scores.
 5. In smart mode, try free first. The local complexity heuristic accelerates escalation after one failure on hard tasks; ordinary tasks allow two failures. Quality mode prioritizes authorized premium providers.
 6. Reserve premium invocations before calling. A failed or timed-out call may still cost money. A Codex invocation can use several internal requests.
 7. Validate structured responses, syntax and optional trusted acceptance tests. Switch models when validation fails. A free-form answer cannot be automatically guaranteed correct.
