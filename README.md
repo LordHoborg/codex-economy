@@ -110,7 +110,7 @@ python -m unittest discover -s tests -v
 python launch.py --help
 ```
 
-CI runs on Linux, Windows and macOS with Python 3.11 and 3.12, plus a Linux Docker acceptance job. Provider requests are mocked in tests; real API compatibility, savings, account terms and native CLI behavior require local verification. See [measurement](docs/measurement.md).
+CI runs on Linux, Windows and macOS with Python 3.11 and 3.12, plus a Linux Docker acceptance job and a real Chromium browser smoke test with mocked inference. Provider requests are mocked in tests; real API compatibility, savings, account terms and native CLI behavior require local verification. See [measurement](docs/measurement.md).
 
 ## Important limitations
 
