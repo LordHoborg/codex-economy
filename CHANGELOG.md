@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0 — Clean chat and local native sync
+
+- Reduce chat chrome to a single title row and a compact composer. Move diagnostics, history paging, and refresh into a conversation details menu.
+- Remove repetitive chat consent text; use existing persistent per-connection private-data trust in Providers. Optional public-only permission remains in Settings.
+- On returning to Studio, reconcile the selected linked local transcript without inference, preserving Studio messages and refusing divergent history. No native writes or claims of bidirectional desktop sync.
+- Add local sync regression tests and update browser fixtures for the compact UI.
+
 ## 0.14.0 — Chat presentation
 
 - Refine conversation header, assistant and user cards, model labels, composer and footer in both themes.
