@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codex-economy"
-version = "0.4.0"
+version = "0.5.0"
 description = "Local-first quota guard and free-model helper for coding agents"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,7 @@ license = {file = "LICENSE"}
 # Optional persistent credential storage, never required for the portable UI.
 # Supported OS vault backends only.
 vault = ["keyring>=25,<26"]
+desktop = ["pywebview>=5.4,<7", "keyring>=25,<26"]
 
 
 
@@ -23,4 +24,4 @@ codex-economy = "economy:main"
 economy-studio = "studio:main"
 
 [tool.setuptools]
-py-modules = ["economy", "smart", "workspace", "studio", "verification", "history", "codex_reader", "project_index", "desktop", "ui_page", "streaming", "connections"]
+py-modules = ["economy", "smart", "workspace", "studio", "verification", "history", "codex_reader", "project_index", "desktop", "ui_page", "streaming", "connections", "native_window"]

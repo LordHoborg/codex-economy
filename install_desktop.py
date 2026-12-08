@@ -1,0 +1,64 @@
+"""Install the Windows desktop app for the current user without admin rights."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import venv
+
+FILES = ("economy.py","smart.py","workspace.py","studio.py","verification.py",
+         "history.py","codex_reader.py","project_index.py","desktop.py","ui_page.py",
+         "streaming.py","connections.py","native_window.py","launch.py","install_desktop.py",
+         "README.md","LICENSE")
+
+def install():
+    if sys.platform != "win32" or sys.version_info < (3,11):
+        raise RuntimeError("Windows and Python 3.11+ are required for this installer.")
+    source = Path(__file__).resolve().parent
+    destination = Path(os.environ["LOCALAPPDATA"]) / "EconomyStudio"
+    destination.mkdir(parents=True, exist_ok=True)
+    envdir = destination / "venv"
+    if not (envdir / "Scripts" / "python.exe").is_file():
+        print("Creating an isolated Python environment...", flush=True)
+        venv.EnvBuilder(with_pip=True).create(envdir)
+    python = envdir / "Scripts" / "python.exe"
+    print("Installing desktop dependencies from PyPI...", flush=True)
+    subprocess.run([str(python), "-m", "pip", "--isolated", "install",
+                    "pywebview>=5.4,<7", "keyring>=25,<26"], check=True)
+    print("Copying application files...", flush=True)
+    for name in FILES:
+        src = source / name
+        dst = destination / name
+        if src.resolve() != dst.resolve():
+            shutil.copy2(src,dst)
+    # Use environment values rather than interpolating paths into a PowerShell command.
+    env = dict(os.environ, ECONOMY_INSTALL_PATH=str(destination))
+    ps = r'''
+$ErrorActionPreference = 'Stop'
+$root = $env:ECONOMY_INSTALL_PATH
+$ws = New-Object -ComObject WScript.Shell
+$start = [Environment]::GetFolderPath('Programs')
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+foreach ($dir in @($start,$desktop)) {
+  if ($dir -and (Test-Path -LiteralPath $dir)) {
+    $link = $ws.CreateShortcut((Join-Path $dir 'Economy Studio.lnk'))
+    $link.TargetPath = Join-Path $root 'venv\Scripts\pythonw.exe'
+    $link.Arguments = '"' + (Join-Path $root 'native_window.py') + '"'
+    $link.WorkingDirectory = $root
+    $link.Description = 'Economy Studio - local AI coding workspace'
+    $link.Save()
+  }
+}
+'''
+    subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",ps],
+                   env=env,check=True)
+    print("Installed. Open Economy Studio from the Start menu or desktop.")
+    print("Your existing conversation database and provider settings were not changed.")
+    return 0
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(install())
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        print("Installation failed: "+str(exc),file=sys.stderr)
+        raise SystemExit(1)

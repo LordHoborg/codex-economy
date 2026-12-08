@@ -1,10 +1,12 @@
-# Architecture — 0.4.0 preview
+# Architecture — 0.5.0 preview
 
 ## Components
 
 - launch.py / Start Studio.cmd / start-studio.sh: portable launch from an extracted ZIP.
 - studio.py: CLI and optional browser launcher; official native resume command.
-- desktop.py / ui_page.py: private loopback-only browser application, grouped history dropdown, provider setup, session premium permission, plan review and live preview.
+- desktop.py / ui_page.py: private loopback-only app, redesigned navigation, searchable grouped chat sidebar, onboarding, dedicated project/code/diff views, provider-specific setup, settings and live preview.
+- native_window.py: OS webview window, no JavaScript-to-Python API bridge, loopback server lifecycle.
+- install_desktop.py / Install Studio.cmd: per-user Windows application install and shortcuts with isolated optional dependencies.
 - history.py: SQLite local conversation snapshots, account/source grouping, durable Studio turns, workspace paths, notes, transcript import and native CLI command.
 - codex_reader.py: optional read-only official app-server list/read and rate-limit RPC client.
 - project_index.py: bounded local file suggestions without upload.
@@ -32,7 +34,7 @@ The Studio database is application-owned. Native Codex and Claude Code transcrip
 
 ## Security and operations
 
-Browser requests bind to 127.0.0.1 on an ephemeral port. The private URL includes a random session token in its fragment; API calls require the correct Host, same Origin and token header. No CORS, external JavaScript, public listener or user-generated HTML rendering. This protects against ordinary cross-origin access but is not a hardened multi-user server; protect the URL and local machine.
+Desktop and portable browser requests bind to 127.0.0.1 on an ephemeral port. The private URL includes a random session token in its fragment; API calls require the correct Host, same Origin and token header. No CORS, external JavaScript, public listener or user-generated HTML rendering. This protects against ordinary cross-origin access but is not a hardened multi-user server; protect the URL and local machine.
 
 No model-controlled arbitrary shell commands. Selected source is validated, but model output and imported text remain untrusted. Docker isolation is defense in depth, not a security guarantee. Local files, history and plans are not encrypted by this app. Single interactive process is the supported operating mode.
 
@@ -44,6 +46,6 @@ No model-controlled arbitrary shell commands. Selected source is validated, but 
 - Larger repository planning, dependency-aware context, resumable multi-step agent tasks and broader isolated test gates.
 - Verified financial spending caps and provider-side usage integrations. Current premium call limit is not a dollar cap.
 - More official free model adapters with machine-verifiable eligibility, not arbitrary assumed free endpoints.
-- Broader browser end-to-end usability tests beyond the initial Chromium import/continue/edit/reopen smoke scenario, accessibility improvements and signed distribution artifacts.
+- Broader browser and native GUI end-to-end testing, accessibility improvements, signed distribution artifacts, and a separately authenticated remote/mobile companion.
 
 Prioritize reliability, security, actual savings and simple installation over feature count.
