@@ -1,4 +1,5 @@
 """Read-only native transcript import and durable local continuation."""
+from contextlib import contextmanager
 import datetime as dt
 import hashlib
 import json
@@ -26,6 +27,7 @@ def stamp():
 def db_path():
     return economy.state_dir() / "conversations.sqlite3"
 
+@contextmanager
 def connect():
     folder = economy.state_dir()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -51,12 +53,16 @@ def connect():
         seq INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
         role TEXT NOT NULL, text TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', created TEXT NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id,seq)")
-    return db
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
 
 def clip(text, size=MAX_TEXT):
     if not isinstance(text, str):
         return ""
-    return text if len(text) <= size else text[:size] + "\n[...truncated locally...]"
+    return text if len(text) <= size else text[:max(0, size - 26)] + "\n[...truncated locally...]"
 
 def text_content(content):
     if isinstance(content, str):
