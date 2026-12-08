@@ -54,7 +54,9 @@ def main(argv=None):
     setup = sub.add_parser("setup", help="Configure optional providers without entering keys")
     setup.add_argument("provider")
     setup.add_argument("--model", action="append", default=[])
-    setup.add_argument("--auto-discover", action="store_true", help="Discover direct Groq chat models on a confirmed free-only account")
+    setup.add_argument("--auto-discover", action="store_true", help="Discover Groq or Cloudflare chat models on a confirmed free-only account")
+    setup.add_argument("--access", choices=["discovery","fallback","full"], default=None)
+    setup.add_argument("--account-id", default="", help="Cloudflare account ID; alternatively use CLOUDFLARE_ACCOUNT_ID")
     setup.add_argument("--verified-until", default="")
     setup.add_argument("--confirm-free-account", action="store_true",
                        help="Confirm direct provider has a free-only account and selected models are eligible")
@@ -99,14 +101,14 @@ def main(argv=None):
         elif args.command == "quota-live":
             print(json.dumps(codex_reader.refresh_quota(), indent=2))
         elif args.command == "setup":
-            if args.provider in ("groq", "nvidia") and not args.confirm_free_account:
+            if args.provider in ("groq", "nvidia", "cloudflare") and not args.confirm_free_account:
                 raise ValueError("Confirm free-only account, eligible models and current terms first.")
             smart.configure(args.provider, args.model, args.verified_until, args.url,
-                            args.key_env, args.allow_private, args.quality_prior, args.auto_discover)
+                            args.key_env, args.allow_private, args.quality_prior, args.auto_discover, args.access, args.account_id)
             print("Provider settings saved. Set its key separately in your local environment.")
         elif args.command == "providers":
             for provider in smart.providers():
-                print(provider.name, provider.billing, "ready" if provider.enabled() else "disabled/missing key or expired",
+                print(provider.name, provider.billing, provider.access, "ready" if provider.enabled() else "disabled/missing key or expired",
                       "private allowed" if provider.private or provider.billing == "local" else "public only")
         elif args.command == "radar":
             r = smart.Router("smart" if args.include_premium else "free", int(args.include_premium), args.public)
