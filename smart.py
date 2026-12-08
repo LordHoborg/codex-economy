@@ -104,7 +104,7 @@ def parse_provider(name, spec):
     if access not in ("discovery", "fallback", "full") or (name != "openrouter" and access != "full"):
         raise ValueError("Invalid provider access policy.")
     if name == "cloudflare":
-        account = spec.get("account_id") or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+        account = spec.get("account_id") or (os.environ.get("CLOUDFLARE_ACCOUNT_ID", "") if profiles.active_id(name)==profiles.DEFAULT else "")
         if not isinstance(account, str) or not re.fullmatch(r"[a-fA-F0-9]{32}", account):
             raise ValueError("Cloudflare requires its 32-character account ID.")
         url += "/" + account + "/ai/v1"
@@ -149,7 +149,7 @@ def configure(name, models, verified_until="", url="", key_env="", private=False
     if access is not None:
         spec["access"] = access
     if name == "cloudflare":
-        spec["account_id"] = account_id or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+        spec["account_id"] = account_id or (os.environ.get("CLOUDFLARE_ACCOUNT_ID", "") if profiles.active_id(name)==profiles.DEFAULT else "")
     if name in ("groq", "nvidia", "cloudflare"):
         until = dt.date.fromisoformat(verified_until)
         if not dt.date.today() <= until <= dt.date.today() + dt.timedelta(days=30):
@@ -161,6 +161,27 @@ def configure(name, models, verified_until="", url="", key_env="", private=False
     if not profiles.configure(name,spec):
         raw[name] = spec
         economy.atomic_write(config_path(), json.dumps(raw, indent=2) + "\n")
+
+def rate_delay(error,provider):
+    try:
+        retry=error.headers.get("Retry-After","300") if error.headers else "300"
+        try:
+            delay=int(retry)
+        except ValueError:
+            delay=math.ceil((parsedate_to_datetime(retry)-dt.datetime.now(dt.timezone.utc)).total_seconds())
+        delay=max(60,delay)
+    except (TypeError,ValueError,OverflowError):
+        delay=300
+    if provider=="cloudflare":
+        try:
+            payload=json.loads(error.read(65536))
+            if any(isinstance(x,dict) and x.get("code")==3036 for x in payload.get("errors",[])):
+                now=dt.datetime.now(dt.timezone.utc)
+                midnight=(now+dt.timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0)
+                delay=max(delay,math.ceil((midnight-now).total_seconds()))
+        except (ValueError,TypeError,AttributeError,OSError):
+            pass
+    return delay
 
 def transport(provider, endpoint, body=None):
     if provider.access == "discovery" and endpoint != "/models":
@@ -207,16 +228,7 @@ def transport(provider, endpoint, body=None):
         observed_headers=error.headers
         code = error.code
         if code == 429:
-            try:
-                retry = error.headers.get("Retry-After", "300")
-                try:
-                    delay = int(retry)
-                except ValueError:
-                    delay = math.ceil((parsedate_to_datetime(retry) - dt.datetime.now(dt.timezone.utc)).total_seconds())
-                delay = max(60, delay)
-            except (TypeError, ValueError, OverflowError):
-                delay = 300
-            raise Unavailable("Rate limit", delay, True) from None
+            raise Unavailable("Rate limit", rate_delay(error,provider.name), True) from None
         raise Unavailable("HTTP " + str(code), 3600 if code in (401, 402, 403) else 120,
                           code in (401, 402, 403)) from None
     except (urllib.error.URLError, TimeoutError, ValueError, OSError):
