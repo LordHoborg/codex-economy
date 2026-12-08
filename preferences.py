@@ -2,7 +2,7 @@
 import json
 import economy
 DEFAULTS={"theme":"dark","mode":"free","context":"balanced","stream":True,"auto_quota":False,
-          "last_chat":"","usage_open":False}
+          "last_chat":"","usage_open":False,"public_routing":False}
 def path():
     return economy.state_dir()/"ui-preferences.json"
 def sanitize(value):
@@ -13,7 +13,7 @@ def sanitize(value):
                           "context":("compact","balanced","extended")}.items():
         if value.get(field) in choices:
             result[field]=value[field]
-    for field in ("stream","auto_quota","usage_open"):
+    for field in ("stream","auto_quota","usage_open","public_routing"):
         if type(value.get(field)) is bool:
             result[field]=value[field]
     chat=value.get("last_chat")
