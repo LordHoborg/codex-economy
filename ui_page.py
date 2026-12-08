@@ -59,7 +59,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border);b
 <label>Existing project directory on this computer</label><input id="root" placeholder="/path/to/your/existing/project">
 <label>Persistent project notes / handoff (up to 6000 characters)</label><textarea id="notes" maxlength="6000"></textarea>
 <div class="row"><button id="saveWorkspace">Save workspace</button><button id="native">Open original in native CLI</button></div>
-<p id="nativeInfo" class="muted"></p></details>
+<p id="nativeInfo" class="muted"></p><textarea id="handoff" hidden readonly aria-label="Local handoff to original session" rows="5"></textarea><button id="copyHandoff" hidden>Copy handoff</button></details>
 <div id="transcript" aria-live="polite"></div>
 <div class="row"><div><label>Routing mode</label><select id="mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select></div>
 <div><label><input id="public" type="checkbox"> I approve sending the selected history, task, notes and files as public/synthetic data</label></div></div>
@@ -71,7 +71,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border);b
 <label>New file paths (also include in selected paths)</label><textarea id="newFiles" rows="2"></textarea>
 <label>Optional trusted Python test paths (one per line; requires existing Docker image)</label><textarea id="tests" rows="2"></textarea>
 <button id="plan">Generate edit plan</button>
-<pre id="diff" hidden></pre><button id="apply" hidden>Apply reviewed changes</button></details>
+<label>Saved edit plans for this conversation</label><select id="savedPlans"></select><button id="reopenPlan">Reopen selected plan</button><pre id="diff" hidden></pre><button id="apply" hidden>Apply reviewed changes</button></details>
 </section></main>
 <script>
 "use strict";
@@ -101,7 +101,7 @@ async function refresh(preferred=selected){
 function clearChat(){
  selected="";plan="";$("title").textContent="Choose or create a conversation";$("origin").textContent="";
  $("root").value="";$("notes").value="";$("transcript").replaceChildren();$("public").checked=false;
- $("diff").hidden=true;$("apply").hidden=true;$("nativeInfo").textContent="";
+ $("diff").hidden=true;$("apply").hidden=true;$("nativeInfo").textContent="";$("handoff").hidden=true;$("copyHandoff").hidden=true;$("savedPlans").replaceChildren();
 }
 function showMessage(m,source){
  const div=document.createElement("div");div.className="message "+(m.role==="user"?"user":"assistant");
@@ -112,9 +112,10 @@ async function load(id,reset=true){
  const c=await api("get",{id});selected=id;
  $("title").textContent=c.title;$("origin").textContent=c.source+" / "+c.account+(c.partial?" · Partial import":"")+" · New messages stay in Studio";
  $("root").value=c.root;$("notes").value=c.notes;
- if(reset){$("public").checked=false;$("task").value="";$("files").value="";$("newFiles").value="";$("tests").value="";$("suggestions").replaceChildren();$("nativeInfo").textContent="";plan="";$("diff").hidden=true;$("apply").hidden=true;}
+ if(reset){$("public").checked=false;$("task").value="";$("files").value="";$("newFiles").value="";$("tests").value="";$("suggestions").replaceChildren();$("nativeInfo").textContent="";$("handoff").hidden=true;$("copyHandoff").hidden=true;plan="";$("diff").hidden=true;$("apply").hidden=true;}
  $("transcript").replaceChildren();for(const m of c.imported)showMessage(m,"Imported "+c.source);for(const m of c.messages)showMessage(m,"Studio");
  $("transcript").scrollTop=$("transcript").scrollHeight;
+ const plans=await api("plans",{id});$("savedPlans").replaceChildren();for(const p of plans.plans){const opt=document.createElement("option");opt.value=p.id;opt.textContent=(p.applied?"Applied · ":"Pending · ")+p.files.join(", ");$("savedPlans").append(opt);}
 }
 function current(){if(!selected)throw Error("Choose a conversation first.");return selected;}
 function route(){return {id:current(),mode:$("mode").value,public:$("public").checked};}
@@ -135,7 +136,8 @@ bind("officialList",async()=>{const r=await api("codex-list");$("nativeList").re
 bind("officialImport",async()=>{if(!$("nativeList").value)throw Error("Select an official thread.");const r=await api("codex-import",{native_id:$("nativeList").value,account:$("account").value});await refresh(r.id);await load(r.id);status("Official thread imported as a local copy.");});
 bind("importExport",async()=>{const r=await api("import",{source:$("exportSource").value,path:$("exportPath").value,account:$("account").value});await refresh();status("Imported/refreshed "+r.imported+" conversations.");});
 bind("saveWorkspace",async()=>{await api("update",{id:current(),root:$("root").value,notes:$("notes").value});await refresh();status("Workspace and notes saved.");});
-bind("native",async()=>{const r=await api("native",{id:current()});$("nativeInfo").textContent="Run in a terminal: "+r.command+" — original workspace: "+r.root+". Uses native provider quota. Studio turns are not automatically written to original history.";status("Native resume command ready.");});
+bind("native",async()=>{const r=await api("native",{id:current()});$("nativeInfo").textContent="Run in a terminal: "+r.command+" — original workspace: "+r.root+". Uses native provider quota. Studio turns are not automatically written to original history.";$("handoff").value=r.handoff;$("handoff").hidden=false;$("copyHandoff").hidden=false;status("Native resume command and local handoff ready.");});
+bind("copyHandoff",async()=>{if(navigator.clipboard){await navigator.clipboard.writeText($("handoff").value);status("Handoff copied. Paste it into the original native session yourself.");}else{$("handoff").select();status("Select and copy the handoff manually.");}});
 async function providers(){const r=await api("providers");$("providers").textContent=r.providers.map(p=>p.name+" · "+p.billing+" · "+(p.ready?"configured":"not ready")).join("\n")||"No configured providers";}
 bind("providerRefresh",async()=>{await providers();status("Provider configuration checked.");});
 bind("setup",async()=>{try{await api("setup",{name:$("provider").value.trim(),key:$("key").value,models:$("models").value,url:$("url").value.trim(),key_env:$("keyEnv").value.trim(),confirm_free:$("freeAccount").checked,auto:$("auto").checked,private:$("private").checked});await providers();status("Provider settings saved. Entered key lasts until Studio exits.");}finally{$("key").value="";}});
@@ -146,6 +148,7 @@ bind("send",async()=>{const id=current();const task=$("task").value;try{const r=
 bind("suggest",async()=>{const r=await api("suggest",{id:current(),task:$("task").value});$("suggestions").replaceChildren();for(const f of r.files){const label=document.createElement("label");const box=document.createElement("input");box.type="checkbox";box.addEventListener("change",()=>{const chosen=new Set(lines("files"));if(box.checked)chosen.add(f.path);else chosen.delete(f.path);$("files").value=Array.from(chosen).join("\n");});label.append(box,document.createTextNode(f.path+" ("+f.bytes+" B)"));$("suggestions").append(label);}$("editPanel").open=true;status("Suggested "+r.files.length+" files locally. Confirm which files may be read.");});
 bind("plan",async()=>{const id=current();plan="";$("apply").hidden=true;$("diff").hidden=true;
  const r=await api("plan",{...route(),task:$("task").value,files:lines("files"),new:lines("newFiles"),tests:lines("tests")});plan=r.plan;$("diff").textContent=r.diff;$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const info=await api("list");setBudget(info.premium);status(r.tested?"Isolated tests passed. Review diff.":"Plan saved. Review diff before applying.");});
+bind("reopenPlan",async()=>{const id=current();if(!$("savedPlans").value)throw Error("No saved plan selected.");const r=await api("plan-read",{id,plan:$("savedPlans").value});plan=$("savedPlans").value;$("diff").textContent=r.diff;$("diff").hidden=false;$("apply").hidden=r.applied;status(r.applied?"Plan already applied.":"Review this saved plan before applying.");});
 bind("apply",async()=>{if(!plan||!confirm("Apply these reviewed changes to the existing workspace?")){status("Cancelled.");return;}const id=current();const r=await api("apply",{id,plan,confirm:true});plan="";$("apply").hidden=true;await load(id,false);status("Applied: "+r.files.join(", ")+". Review git diff and run trusted tests.");});
 (async()=>{if(!token){status("Open the private session URL printed by the launcher.");return;}try{await refresh();await providers();status("Ready. Import or create a conversation.");}catch(e){status(e.message);}})();
 </script></body></html>'''
