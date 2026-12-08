@@ -23,6 +23,7 @@ import project_index
 import codex_reader
 import integrations
 import native_runtime
+import tool_gateway
 import connections
 import profiles
 import preferences
@@ -43,6 +44,7 @@ class Application:
         self.progress_lock = threading.Lock()
         self.native_stop = threading.Event()
         self.native_running = False
+        self.tool_proposals = {}
         self.progress = {"state":"idle","model":"","text":""}
 
     def event(self, kind, value):
@@ -80,6 +82,29 @@ class Application:
     def dispatch(self, data):
         action = data.get("action")
         chat_id = data.get("id", "")
+        if action == "tool-list":
+            c=history.get_chat(chat_id)
+            return {"tools":tool_gateway.available(c)}
+        if action == "tool-propose":
+            c=history.get_chat(chat_id)
+            # Tool planning always uses a free model, never a premium invocation.
+            route={"mode":"free","public":data.get("public") is True}
+            proposal=self.routed(route,lambda router:tool_gateway.propose(c,data.get("task"),router))
+            nonce=secrets.token_urlsafe(16)
+            self.tool_proposals.clear()
+            self.tool_proposals[nonce]=(chat_id,proposal)
+            return {"proposal":proposal,"nonce":nonce}
+        if action == "tool-execute":
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm the exact local or remote read-only operation.")
+            c=history.get_chat(chat_id)
+            proposal=data.get("proposal")
+            nonce=data.get("nonce")
+            if nonce:
+                stored=self.tool_proposals.pop(nonce,None)
+                if not stored or stored[0]!=chat_id or not isinstance(proposal,dict) or proposal.get("tool")!=stored[1]["tool"]:
+                    raise ValueError("Tool proposal expired or belongs to another conversation.")
+            return {"text":tool_gateway.execute(proposal,c),"note":"Tool output is local only. Review before sharing with any model."}
         if action == "integrations":
             root=history.get_chat(chat_id)["root"] if chat_id else ""
             result=integrations.inventory(root)
