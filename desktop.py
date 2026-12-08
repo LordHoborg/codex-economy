@@ -1,5 +1,8 @@
 """Local-only browser workspace. No remote web server or third-party assets."""
 import datetime as dt
+import base64
+import binascii
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import json
@@ -24,7 +27,8 @@ import preferences
 import usage
 from ui_page import HTML
 
-MAX_REQUEST = 128000
+MAX_REQUEST = 2200000
+MAX_TASK = 80000
 
 class Application:
     def __init__(self):
@@ -41,7 +45,7 @@ class Application:
             if kind == "route":
                 self.progress = {"state":"routing","model":value,"text":""}
             elif kind == "switch":
-                self.progress = {"state":"switching","model":"","text":""}
+                self.progress = {"state":"switching","model":"","text":str(value)}
             elif kind == "context":
                 self.progress["state"] = value
             elif kind == "delta":
@@ -106,6 +110,8 @@ class Application:
             return {"ok":True}
         if action == "list":
             return {"chats": history.list_chats(), "premium": self.premium_left}
+        if action == "fork-message":
+            return {"id":history.fork_before(chat_id,data.get("index"))}
         if action == "get":
             return history.get_chat(chat_id)
         if action == "new":
@@ -235,20 +241,40 @@ class Application:
             self.routers.clear()
             return {"ok": True}
         if action == "chat":
-            task = data.get("task", "").strip()
-            if not task or len(task) > 12000:
-                raise ValueError("Enter a task of up to 12000 characters.")
+            task = data.get("task", "")
+            if not isinstance(task,str) or not task.strip() or len(task)>MAX_TASK:
+                raise ValueError("Enter a task of up to 80,000 characters; no text is silently cut.")
+            images=data.get("images",[])
+            if not isinstance(images,list) or len(images)>1:
+                raise ValueError("Attach at most one PNG or JPEG image per message.")
+            for image in images:
+                match=re.fullmatch(r"data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)",image) if isinstance(image,str) else None
+                if not match:
+                    raise ValueError("Unsupported image format.")
+                try:
+                    raw=base64.b64decode(match[2],validate=True)
+                except (ValueError,binascii.Error):
+                    raise ValueError("Invalid image data.") from None
+                if len(raw)>1000000 or not (raw.startswith(b"\x89PNG\r\n\x1a\n") if match[1]=="png" else raw.startswith(b"\xff\xd8")):
+                    raise ValueError("Image must be PNG or JPEG under 1 MB.")
+            retry=data.get("retry") is True
+            if retry and images:
+                raise ValueError("For an image retry, edit the original message and attach the image again.")
+            if retry and task.endswith("[Image attached to this request; image bytes are not retained in history.]"):
+                raise ValueError("Edit the original image message and reattach its image before retrying.")
+            if images:
+                task+="\n[Image attached to this request; image bytes are not retained in history.]"
             mode = data.get("context_mode", "balanced")
             if mode not in history.CONTEXT_MODES:
                 raise ValueError("Unknown context mode.")
-            prompt = history.context(chat_id, task, history.CONTEXT_MODES[mode])
-            fallback = history.context(chat_id,task,history.CONTEXT_MODES["balanced"]) if mode=="extended" else None
-            history.add_message(chat_id, "user", task)
+            prompt = history.context(chat_id, task, history.CONTEXT_MODES[mode],retry=retry)
+            fallback = history.context(chat_id,task,history.CONTEXT_MODES["compact"],retry=retry) if mode!="compact" else None
+            if not retry:history.add_message(chat_id, "user", task)
             def run(router):
                 with self.progress_lock:
                     self.progress = {"state":"discovering","model":"","text":""}
                 try:
-                    answer = router.run(prompt, task_hint=task, on_event=self.event, stream=data.get("stream") is True, fallback_prompt=fallback)
+                    answer = router.run(prompt, task_hint=task, on_event=self.event, stream=data.get("stream") is True, fallback_prompt=fallback, images=images)
                 finally:
                     with self.progress_lock:
                         self.progress = {"state":"idle","model":"","text":""}
@@ -356,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= MAX_REQUEST:
-                raise ValueError("Invalid request length.")
+                raise ValueError("Request exceeds local size limit; reduce attachment size.")
             self.connection.settimeout(10)
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
@@ -374,7 +400,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json_reply(200, result)
         except (ValueError, KeyError, TypeError, OSError, RuntimeError) as e:
             message = str(e) if isinstance(e, ValueError) and not isinstance(e, json.JSONDecodeError) else "Operation failed. Check local configuration."
-            self.json_reply(400, {"error": message[:400]})
+            self.json_reply(400, {"error": message[:1600]})
         except Exception:
             self.json_reply(500, {"error": "Unexpected local error. No details were logged."})
 
