@@ -60,14 +60,14 @@ The premium call allowance covers the entire command or interactive session, inc
 | Provider | API key environment variable | Eligibility |
 |---|---|---|
 | OpenRouter | OPENROUTER_API_KEY | Discovers explicit :free models with zero advertised prices; requests zero prompt/completion pricing. |
-| Groq | GROQ_API_KEY | Official direct API; confirmed free-only account, approved models, expiring attestation. |
+| Groq | GROQ_API_KEY | Official direct API; confirmed free-only account, approved models or opt-in catalog discovery, expiring attestation. |
 | NVIDIA hosted NIM | NVIDIA_API_KEY | Official direct API; confirmed free-only access, approved models, expiring attestation; prototype terms may restrict commercial usage. |
 | Local Ollama-compatible server | None | Explicit local model allowlist; trusted loopback service, cloud routing must be disabled. |
 | Codex | Existing official CLI authentication | Optional subscription bridge; manual fresh quota reading and premium authorization. |
 | Anthropic Claude API | ANTHROPIC_API_KEY | Explicit paid model allowlist, premium authorization. |
 | Other OpenAI-compatible APIs | User-defined | Explicit HTTPS endpoint, key variable, paid model allowlist and premium authorization. |
 
-Direct APIs are independent of OpenRouter. Model discovery does not create accounts or assert that an arbitrary API is free. On direct APIs without machine-verifiable price metadata, free mode requires user-confirmed free-only access; recheck current terms and account status. No unknown new direct model is silently enabled. Automatic replacement is limited to already eligible models; new zero-price OpenRouter models are discovered automatically.
+Direct APIs are independent of OpenRouter. Model discovery does not create accounts or assert that an arbitrary API is free. On direct APIs without machine-verifiable price metadata, free mode requires user-confirmed free-only access; recheck current terms and account status. New zero-price OpenRouter models are discovered automatically. On a confirmed free-only Groq account, optional account-level discovery also enables newly available chat models; it does not prove individual model pricing. NVIDIA and other unknown-price endpoints require explicit model approval.
 
 Examples, provider links and instructions: [provider setup](docs/providers.md).
 
@@ -87,11 +87,12 @@ User task -> local policy and difficulty hint
 economy-studio providers
 economy-studio radar --public
 economy-studio health
+economy-studio probe --limit 3
 ```
 
 Catalogs refresh on demand, with a 60-second in-session cache. Model history contains metadata only. Rate limits cool down the entire provider conservatively. Pricing changes and removed models are handled at catalog refresh; OpenRouter requests also include a zero-price filter. No repeated rapid retries to evade quotas.
 
-The score is based on observed performance and explicit quality priors, not fabricated coding benchmarks. Free-form chat has no automatic correctness test. Code tasks can have syntax checks and an optional independent acceptance test gate.
+The score is based on observed performance and explicit quality priors, not fabricated coding benchmarks. The optional probe spends up to three free/local calls by default on a synthetic Python semantics check, not a standardized benchmark. Free-form chat has no automatic correctness test. Code tasks can have syntax checks and an optional independent acceptance test gate.
 
 ## Work on code without Codex
 
