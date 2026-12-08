@@ -207,6 +207,68 @@ class BrowserSmoke(unittest.TestCase):
                     server.server_close()
                     worker.join(timeout=5)
 
+    def test_agent_chat_access_selector_and_inline_command_approval(self):
+        import hashlib
+        import sys
+        with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{"CODEX_ECONOMY_HOME":str(Path(tmp)/"state")}):
+            project=Path(tmp).resolve()/"agent-project";project.mkdir()
+            source=project/"main.py";source.write_text("answer=1\n",encoding="utf-8")
+            identifier=history.create_chat("Agent chat",str(project))
+            sha=hashlib.sha256(b"answer=1\n").hexdigest()
+            actions=iter([{"op":"read","path":"main.py"},
+                          {"op":"write","path":"main.py","expected":sha,"text":"answer=2\n"},
+                          {"op":"request_command","argv":[sys.executable,"-c","from pathlib import Path; assert Path('main.py').read_text() == 'answer=2\\n'"]},
+                          {"op":"final","status":"done","text":"Updated and checked."}])
+            def fake(router,prompt,validate=None,task_hint=None,**kw):
+                router.last_model="fixture/agent"
+                if task_hint=="Update answer":
+                    return validate(json.dumps(next(actions)))
+                self.assertEqual(task_hint,"Read question")
+                self.assertIn('"write_enabled": false',prompt)
+                self.assertIn('"ask_commands": false',prompt)
+                self.assertIn('"commands": []',prompt)
+                return validate('{"op":"final","status":"answer","text":"Read-only answer."}')
+            with patch.object(smart.Router,"run",autospec=True,side_effect=fake):
+                server=desktop.make_server()
+                worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
+                try:
+                    with sync_playwright() as pw:
+                        browser=pw.chromium.launch(headless=True)
+                        page=browser.new_page();errors=[]
+                        page.on("pageerror",lambda e:errors.append(str(e)))
+                        page.on("dialog",lambda d:d.accept())
+                        page.goto("http://"+server.host+"/#"+server.token)
+                        expect(page.locator("#status")).to_contain_text("Ready. Import")
+                        page.locator("#conversation").select_option(identifier)
+                        expect(page.locator("#title")).to_have_text("Agent chat")
+                        page.locator("#openAgent").click()
+                        expect(page.locator("#agentRoot")).to_have_value(str(project))
+                        expect(page.locator("#agentWrite")).to_be_checked()
+                        page.locator("#saveAgentScope").click()
+                        expect(page.locator("#agentAccess")).to_have_value("workspace")
+                        composer=page.locator("#task")
+                        composer.fill("Update answer");composer.press("Enter")
+                        expect(composer).to_have_value("")
+                        expect(page.locator("#agentApproval")).to_be_visible(timeout=15000)
+                        expect(page.locator("#agentApprovalText")).to_contain_text("main.py")
+                        page.locator("#agentAccess").select_option("read")
+                        expect(page.locator("#agentAccess")).to_be_enabled()
+                        expect(page.locator("#agentAccess")).to_have_value("read")
+                        composer.fill("Read question");composer.press("Enter")
+                        expect(page.locator("#queueItems")).to_contain_text("Read question · Read only")
+                        composer.fill("unsent draft")
+                        page.locator("#agentApprove").click()
+                        expect(page.locator("#transcript")).to_contain_text("Read-only answer.",timeout=20000)
+                        expect(page.locator("#agentApproval")).to_be_hidden()
+                        expect(composer).to_have_value("unsent draft")
+                        self.assertEqual(source.read_text(),"answer=2\n")
+                        self.assertEqual(history.execution_access(identifier),"read")
+                        self.assertFalse(errors,errors)
+                        browser.close()
+                finally:
+                    server.app.agent_stop.set()
+                    server.shutdown();server.server_close();worker.join(timeout=5)
+
     def test_chat_real_router_with_mock_upstream(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{"CODEX_ECONOMY_HOME":tmp,"GROQ_API_KEY":"fixture-groq","NVIDIA_API_KEY":"fixture-nvidia"}):
             smart.configure("groq",["model-g"],str(dt.date.today()))

@@ -577,7 +577,7 @@ class Application:
                 scope=agent_runtime.validate_scope(saved_scope,c)
                 if scope["root"]!=saved_scope["root"]:raise ValueError("Workspace path changed. Review and link it again.")
                 access=data.get("agent_access",history.execution_access(chat_id))
-                return self._run_chat_agent(c,task,agent_runtime.effective_scope(scope,access))
+                return self._run_chat_agent(c,task,{**agent_runtime.effective_scope(scope,access),"pinned":True})
             if data.get("agent_access","none")!="none":raise ValueError("No approved project access. Link the workspace first.")
             if retry and images:
                 raise ValueError("For an image retry, edit the original message and attach the image again.")

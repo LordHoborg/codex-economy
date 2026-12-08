@@ -48,6 +48,38 @@ class ChatQueueTests(unittest.TestCase):
         self.wait(lambda:not self.q.state(self.chat)["working"])
         self.assertEqual(self.calls,["first","second"])
         self.assertEqual(history.get_chat(self.chat)["messages"],[])
+    def test_access_is_captured_at_submission(self):
+        history.save_execution_scope(self.chat,{"kind":"local","target":"","root":self.temp.name,
+                                                "write":True,"commands":[],"ask_commands":True})
+        captured=[]
+        original=self.app.dispatch
+        def dispatch(data):
+            captured.append(data["agent_access"])
+            return original(data)
+        self.app.dispatch=dispatch
+        self.submit(1,"first")
+        self.wait(lambda:self.calls==["first"])
+        history.set_execution_access(self.chat,"read")
+        self.submit(2,"second")
+        self.assertEqual(self.q.state(self.chat)["jobs"][-1]["access"],"read")
+        history.set_execution_access(self.chat,"workspace")
+        self.release.set()
+        self.wait(lambda:not self.q.state(self.chat)["working"])
+        self.assertEqual(captured,["workspace","read"])
+
+    def test_changed_grant_blocks_waiting_message(self):
+        scope={"kind":"local","target":"","root":self.temp.name,
+               "write":True,"commands":[],"ask_commands":True}
+        history.save_execution_scope(self.chat,scope)
+        self.submit(1,"first")
+        self.wait(lambda:self.calls==["first"])
+        self.submit(2,"second")
+        history.save_execution_scope(self.chat,{**scope,"write":False})
+        self.release.set()
+        self.wait(lambda:self.q.state(self.chat)["paused"])
+        self.assertEqual(self.calls,["first"])
+        self.assertIn("scope",self.q.state(self.chat)["jobs"][-1]["error"])
+
     def test_failure_pauses_and_explicit_resume(self):
         self.submit(1,"fail")
         self.submit(2,"later")

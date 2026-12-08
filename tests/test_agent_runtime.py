@@ -146,6 +146,24 @@ class AgentRuntimeTests(unittest.TestCase):
         result=agent_runtime.transport(remote,{"op":"command","index":0})
         self.assertTrue(result["ok"],result)
         self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
+
+    @unittest.skipUnless(os.environ.get("ECONOMY_TEST_SSH_ALIAS"),"real SSH fixture not enabled")
+    def test_linked_chat_executes_over_real_ssh(self):
+        remote={**self.scope,"kind":"ssh","target":os.environ["ECONOMY_TEST_SSH_ALIAS"],
+                "commands":[["python3","-c","from pathlib import Path; assert Path('main.py').read_text() == 'answer=2\\n'"]]}
+        app=desktop.Application();identifier=self.chat["id"]
+        scope=app.dispatch({"action":"agent-scope-save","id":identifier,"scope":remote,"confirm":True})["scope"]
+        sha=agent_runtime.transport(scope,{"op":"read","path":"main.py"})["sha256"]
+        actions=iter([{"op":"read","path":"main.py"},
+                      {"op":"write","path":"main.py","expected":sha,"text":"answer=2\n"},
+                      {"op":"command","index":0},{"op":"final","status":"done","text":"Changed on SSH."}])
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate(json.dumps(next(actions)))
+        with patch.object(desktop.smart,"Router",return_value=Model()):
+            result=app.dispatch({"action":"chat","id":identifier,"task":"Update project on SSH","agent_access":"workspace"})
+        self.assertEqual(result["status"],"done")
+        self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
     def test_ssh_fixed_command_and_uncertain_stop(self):
         remote={**self.scope,"kind":"ssh","target":"fixture","root":"/opt/project"}
         with patch.object(agent_runtime.integrations,"ssh_aliases",return_value=["fixture"]),patch.object(agent_runtime.integrations,"ssh_history",return_value=[]):

@@ -103,6 +103,8 @@ def command(root,argv):
 def perform(q):
     root=project(q["root"])
     op=q["op"]
+    if q.get("require_canonical") and os.path.normcase(os.path.normpath(q["root"]))!=os.path.normcase(str(root)):
+        fail("Approved project directory has changed. Link it again.")
     if op=="probe":
         return {"ok":True,"root":str(root)}
     if op=="list":
@@ -257,7 +259,9 @@ def parse_action(answer,scope,reads,counts):
     raise ValueError("Unsupported or unauthorized agent action.")
 
 def transport(scope,action):
-    q={"root":scope["root"],**action}
+    if action["op"] in ("mkdir","write") and not scope["write"]:
+        raise ValueError("File mutation is not authorized.")
+    q={"root":scope["root"],**action,"require_canonical":scope.get("pinned",False)}
     if action["op"]=="command":
         q["argv"]=scope["commands"][action["index"]]
     request=base64.b64encode(json.dumps(q,ensure_ascii=False).encode()).decode("ascii")

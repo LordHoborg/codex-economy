@@ -618,7 +618,7 @@ function renderAgentScope(scope,access="none",fill=false,localRoot=""){
  $("openAgent").textContent=scope?"Project access":"Link project";
  $("revokeAgentScope").hidden=!scope;
  $("agentScopeStatus").textContent=scope?"Linked: "+(scope.target||"local")+" · "+scope.root+" · "+(scope.write?"file edits allowed":"file edits blocked"):"Not linked. No file or command access.";
- $("mode").disabled=!!scope;
+ $("mode").disabled=!!scope;$("mode").title=scope?"Linked chat uses free agent routing; Codex native sends remain separate.":"Model routing mode";
  $("routeLabel").textContent=scope?"Free agent":$("mode").selectedOptions[0].textContent;
  if(fill){
   $("agentKind").value=scope?.kind||"local";$("agentRoot").value=scope?.root||localRoot;
@@ -634,7 +634,7 @@ $("openAgent").onclick=()=>{if(busy||queueWorking||queueSubmitting)return;if(!li
 $("agentAccess").onchange=async()=>{
  const access=$("agentAccess").value,prior=agentAccess;
  if(access==="custom"){$("agentAccess").value=prior;$("openAgent").click();return;}
- if(!linkedScope||accessSaving||!["read","workspace"].includes(access)){$("agentAccess").value=prior;return;}
+ if(!linkedScope||accessSaving||busy||!["read","workspace"].includes(access)){$("agentAccess").value=prior;return;}
  const id=current();accessSaving=true;$("agentAccess").disabled=true;
  try{const result=await api("agent-access-set",{id,access});if(selected===id){agentAccess=result.access;$("agentAccess").value=agentAccess;status("Access for next messages: "+agentAccess+". Existing queue entries are unchanged.");}}
  catch(e){if(selected===id){agentAccess=prior;$("agentAccess").value=prior;status(e.message);}}
