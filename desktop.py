@@ -82,6 +82,8 @@ class Application:
                 raise ValueError("Confirm local history deletion.")
             history.delete_chat(chat_id)
             return {"ok": True}
+        if action == "repair-history":
+            return history.repair_codex_history()
         if action == "scan":
             return history.scan_native(data["source"], data.get("account", "Local"),
                                        directory=data.get("directory") or None)
