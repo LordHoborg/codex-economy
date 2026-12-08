@@ -118,6 +118,11 @@ class Application:
                 raise ValueError("Confirm local history deletion.")
             history.delete_chat(chat_id)
             return {"ok": True}
+        if action == "codex-catalog":
+            return history.catalog_report(data.get("account","Local"),data.get("directory") or None)
+        if action == "remember-active-key":
+            connections.remember_active_key(data["name"])
+            return {"ok":True}
         if action == "repair-history":
             return history.repair_codex_history()
         if action == "scan":
