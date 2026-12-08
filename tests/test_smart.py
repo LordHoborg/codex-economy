@@ -1,0 +1,181 @@
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import economy
+import smart
+import workspace
+import studio
+
+def candidate(name, billing="catalog", private=False):
+    return smart.Candidate(smart.Provider(name, "https://example.test", "", billing, private=private), "test:free")
+
+class SmartTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {"CODEX_ECONOMY_HOME": self.temp.name})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.addCleanup(self.temp.cleanup)
+
+    def test_free_only_never_uses_premium(self):
+        r = smart.Router("free", 0, True)
+        with patch.object(r, "candidates", return_value=[candidate("paid", "paid")]), patch.object(smart, "complete") as call:
+            with self.assertRaises(ValueError):
+                r.run("Write a function.")
+            call.assert_not_called()
+
+    def test_smart_ordinary_starts_free(self):
+        r = smart.Router("smart", 1, True)
+        with patch.object(r, "candidates", return_value=[candidate("paid", "paid"), candidate("free")]), patch.object(smart, "complete", return_value="ok") as call:
+            self.assertEqual(r.run("Write a function."), "ok")
+            self.assertFalse(call.call_args.args[0].premium)
+            self.assertEqual(r.premium_left, 1)
+
+    def test_escalation_is_bounded(self):
+        r = smart.Router("smart", 1, True)
+        with patch.object(r, "candidates", return_value=[candidate("a"), candidate("b"), candidate("c"), candidate("paid", "paid")]), patch.object(
+            smart, "complete", side_effect=[smart.Unavailable("429"), "bad", "good"]
+        ) as call:
+            self.assertEqual(r.run("Fix function", validate=lambda s: s if s == "good" else (_ for _ in ()).throw(ValueError())), "good")
+            self.assertTrue(call.call_args.args[0].premium)
+            self.assertEqual(r.premium_left, 0)
+            self.assertEqual(call.call_count, 3)
+
+    def test_premium_failure_consumes_call_budget(self):
+        r = smart.Router("quality", 1, True)
+        with patch.object(r, "candidates", return_value=[candidate("a", "paid"), candidate("b", "paid")]), patch.object(
+            smart, "complete", side_effect=smart.Unavailable("timeout")
+        ) as call:
+            with self.assertRaises(ValueError):
+                r.run("Task")
+            self.assertEqual(r.premium_left, 0)
+            self.assertEqual(call.call_count, 1)
+
+    def test_rate_limit_skips_entire_provider(self):
+        r = smart.Router("free", 0, True)
+        a = candidate("a")
+        another = smart.Candidate(a.provider, "other")
+        b = candidate("b")
+        with patch.object(r, "candidates", return_value=[a, another, b]), patch.object(
+            smart, "score", side_effect=lambda c, *_: 10 if c.provider.name == "a" else 0
+        ), patch.object(smart, "complete", side_effect=[smart.Unavailable("429", 300, True), "ok"]) as call:
+            self.assertEqual(r.run("Task"), "ok")
+            self.assertEqual(call.call_args.args[0].provider.name, "b")
+            self.assertGreater(r.health["provider:a"]["until"], 0)
+
+    def test_private_defaults_to_local_or_explicit_trust(self):
+        r = smart.Router("free", 0, False)
+        with patch.object(r, "candidates", return_value=[candidate("cloud"), candidate("local", "local")]), patch.object(
+            smart, "complete", return_value="ok"
+        ) as call:
+            self.assertEqual(r.run("Private task"), "ok")
+            self.assertEqual(call.call_args.args[0].provider.name, "local")
+
+    def test_secret_does_not_discover_or_send(self):
+        r = smart.Router("free", 0, True)
+        with patch.object(r, "candidates") as call:
+            with self.assertRaises(ValueError):
+                r.run("password=supersecret123")
+            call.assert_not_called()
+
+    def test_catalog_filters_prices_and_refreshes(self):
+        p = candidate("openrouter").provider
+        zero = {"prompt": "0", "completion": "0"}
+        paid = {"prompt": "0.01", "completion": "0"}
+        with patch.object(smart, "transport", side_effect=[
+            {"data": [{"id": "a:free", "pricing": zero}, {"id": "b:free", "pricing": paid}]},
+            {"data": [{"id": "c:free", "pricing": zero}]}
+        ]):
+            self.assertEqual([x.model for x in smart.discover(p)], ["a:free"])
+            self.assertEqual([x.model for x in smart.discover(p)], ["c:free"])
+
+    def test_direct_account_requires_current_attestation_and_allowlist(self):
+        yesterday = str(dt.date.today() - dt.timedelta(days=1))
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}):
+            p = smart.parse_provider("groq", {"models": ["test"], "verified_until": yesterday})
+            self.assertFalse(p.enabled())
+            p = smart.parse_provider("groq", {"models": ["test"], "verified_until": str(dt.date.today())})
+            with patch.object(smart, "transport", return_value={"data": [{"id": "test"}, {"id": "unknown"}]}):
+                self.assertEqual([c.model for c in smart.discover(p)], ["test"])
+        with self.assertRaises(ValueError):
+            smart.parse_provider("nvidia", {})
+
+    def test_custom_provider_is_always_paid(self):
+        p = smart.parse_provider("custom", {"url": "https://example.test/v1", "key_env": "MY_KEY", "models": ["test"], "billing": "local"})
+        self.assertEqual(p.billing, "paid")
+        with self.assertRaises(ValueError):
+            smart.parse_provider("custom", {"url": "http://example.test/v1", "key_env": "MY_KEY", "models": ["test"]})
+
+    def test_codex_no_quota_no_discovery(self):
+        p = smart.parse_provider("codex", {"models": ["default"]})
+        with patch.object(smart.shutil, "which", return_value="codex"), patch.object(economy, "quota_status", return_value={"allowed": False}):
+            self.assertEqual(smart.discover(p), [])
+
+    def test_zero_price_request(self):
+        with patch.object(smart, "transport", return_value={"choices": [{"message": {"content": "ok"}}]}) as request:
+            self.assertEqual(smart.complete(candidate("free"), "Task", 100), "ok")
+            body = request.call_args.args[2]
+            self.assertEqual(body["provider"]["max_price"], {"prompt": 0, "completion": 0})
+            self.assertNotIn("tools", body)
+
+class WorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name).resolve()
+        self.addCleanup(self.temp.cleanup)
+        (self.root / "main.py").write_text("x = 1\n", encoding="utf-8")
+
+    def test_path_traversal_and_secrets_blocked(self):
+        for name in ("../other.py", ".env", "secret.json", "/tmp/file.py", "C:/file.py", ".git/config"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                workspace.safe_path(self.root, name)
+
+    def test_symlink_blocked(self):
+        try:
+            (self.root / "link.py").symlink_to(self.root / "main.py")
+        except OSError:
+            self.skipTest("Symlink creation unavailable")
+        with self.assertRaises(ValueError):
+            workspace.snapshot(self.root, ["link.py"])
+
+    def test_invalid_edits_blocked(self):
+        records = workspace.snapshot(self.root, ["main.py"])
+        for edits in ([{"path": "other.py", "content": "x=2"}],
+                      [{"path": "main.py", "content": "x ="}],
+                      [{"path": "main.py", "content": "x=2"}, {"path": "main.py", "content": "x=3"}]):
+            with self.assertRaises(ValueError):
+                workspace.parse_edits(json.dumps({"edits": edits}), records)
+
+    def test_prepare_does_not_write_and_apply_checks_hash(self):
+        records = workspace.snapshot(self.root, ["main.py"])
+        plan = {"version": 1, "root": str(self.root), "files": records, "edits": {"main.py": "x = 2\n"}}
+        self.assertIn("+x = 2", workspace.preview(plan))
+        self.assertEqual((self.root / "main.py").read_text(), "x = 1\n")
+        self.assertEqual(workspace.apply_plan(plan, self.root), ["main.py"])
+        self.assertEqual((self.root / "main.py").read_text(), "x = 2\n")
+        with self.assertRaises(ValueError):
+            workspace.apply_plan(plan, self.root)
+
+    def test_new_file_requires_explicit_selection(self):
+        with self.assertRaises(ValueError):
+            workspace.snapshot(self.root, ["new.py"])
+        records = workspace.snapshot(self.root, ["new.py"], ["new.py"])
+        plan = {"version": 1, "root": str(self.root), "files": records, "edits": {"new.py": "x = 2\n"}}
+        self.assertEqual(workspace.apply_plan(plan, self.root), ["new.py"])
+        self.assertTrue((self.root / "new.py").exists())
+
+    def test_router_validates_before_accepting_plan(self):
+        class FakeRouter:
+            def run(self, prompt, validate, task_hint):
+                return validate('{"edits":[{"path":"main.py","content":"x = 3\\n"}]}')
+        plan = workspace.prepare(self.root, "Change x", ["main.py"], [], FakeRouter())
+        self.assertEqual(plan["edits"]["main.py"], "x = 3\n")
+        self.assertEqual((self.root / "main.py").read_text(), "x = 1\n")
+
+if __name__ == "__main__":
+    unittest.main()
