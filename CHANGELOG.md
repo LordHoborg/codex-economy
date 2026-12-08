@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 — Native runtime and integrations preview
+
+- Discover existing Codex executables, local memory/instructions, MCP and plugin names, skills, installed CLIs, SSH config aliases and recognizable historical SSH targets without inference or credential export.
+- Preview native thread memory and MCP status via explicit app-server resume; review and save a memory excerpt in local project notes.
+- Explicit Send via Codex resumes an idle original ChatGPT/OpenAI thread with quota guard, read-only shell policy, denied approval requests, streamed events and interrupt control.
+- Approval-gated independent read-only tool gateway with free-model advisory proposals, local result review and attachment to composer. No arbitrary shell or remote mutations.
+- Preserve 0.10 chat reliability changes and add desktop installation/fixture tests. Native live authentication and provider execution remain unverified.
+
 ## 0.10.0 — Chat reliability
 
 - Full current task up to 80,000 characters; reduce history before rejecting an oversized current task. Token-sized routing estimates and explicit failure diagnostics.
