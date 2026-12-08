@@ -53,6 +53,7 @@ class Application:
         router = self.routers[key]
         router.premium_left = self.premium_left if mode != "free" else 0
         router.health = smart.load_health()
+        router.live_quota = data.get("live_quota") is True
         try:
             return operation(router)
         finally:
