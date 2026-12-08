@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.5 — Provider list cleanup
+
+- Temporarily remove direct Anthropic API from provider selection and routing without deleting saved credentials, settings or historical usage.
+
+
 ## 0.22.4 — Interrupted decision recovery
 
 - Recover a dropped free Cloudflare/Groq model decision once via strict streamed text and compact context; validate only complete results.

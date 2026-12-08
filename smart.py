@@ -24,6 +24,10 @@ import economy
 import profiles
 import usage
 
+# Temporarily retire direct Anthropic API from active provider selection.
+# Retain its adapter, stored profiles and keys for a possible future return.
+INACTIVE_PROVIDERS = frozenset({"anthropic"})
+
 PRESETS = {
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "catalog"),
     "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY", "verified-free"),
@@ -169,9 +173,11 @@ def providers():
                 raw[n]=spec
             else:
                 raw.pop(n,None)
-    return [parse_provider(n, s) for n, s in raw.items() if isinstance(s, dict) and s.get("enabled", True) is not False]
+    return [parse_provider(n, s) for n, s in raw.items() if n not in INACTIVE_PROVIDERS and isinstance(s, dict) and s.get("enabled", True) is not False]
 
 def configure(name, models, verified_until="", url="", key_env="", private=False, quality=0.5, auto_discover=False, access=None, account_id=""):
+    if name in INACTIVE_PROVIDERS:
+        raise ValueError("This provider is temporarily unavailable in Studio.")
     raw = json.loads(config_path().read_text(encoding="utf-8")) if config_path().exists() else {}
     spec = {"models": models, "allow_private": private, "quality_prior": quality, "auto_discover": auto_discover}
     if access is not None:

@@ -230,6 +230,16 @@ class SmartTests(unittest.TestCase):
             self.assertFalse(call.call_args_list[0].args[0].premium)
             self.assertTrue(call.call_args_list[1].args[0].premium)
 
+    def test_anthropic_temporarily_inactive_without_deleting_settings(self):
+        import connections
+        raw={"anthropic":{"models":["test-claude"]}}
+        economy.atomic_write(smart.config_path(),json.dumps(raw))
+        self.assertNotIn("anthropic",{p.name for p in smart.providers()})
+        self.assertNotIn("anthropic",{p["name"] for p in connections.directory()["providers"]})
+        with self.assertRaisesRegex(ValueError,"temporarily unavailable"):
+            smart.configure("anthropic",["test-claude"])
+        self.assertEqual(json.loads(smart.config_path().read_text(encoding="utf-8")),raw)
+
     def test_anthropic_native_adapter(self):
         p = smart.parse_provider("anthropic", {"models": ["test-claude"]})
         c = smart.Candidate(p, "test-claude")

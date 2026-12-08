@@ -124,6 +124,8 @@ def directory():
     result = []
     configured = {p.name:p for p in smart.providers()}
     for name, (link, docs) in LINKS.items():
+        if name in smart.INACTIVE_PROVIDERS:
+            continue
         provider = configured.get(name)
         result.append({"name":name,"keys_url":link,"docs_url":docs,
                        "credential_detected":bool(profiles.get_key(name,KEY_NAMES.get(name,""))),
