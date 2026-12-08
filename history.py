@@ -501,6 +501,59 @@ def refresh_linked(identifier, prefer_official=True):
     result["refresh_source"]="Local native fallback (not live verified)"
     return result
 
+
+def sync_local_native(identifier):
+    """Refresh a linked local transcript without a model call or native writes.
+
+    Conservative append-only reconciliation: a conflicting native snapshot is
+    left for an explicit official refresh. Studio messages and notes are never
+    changed. No reading of cloud-only sessions or credential stores.
+    """
+    c=get_chat(identifier)
+    source=c["source"]
+    if source not in ("Codex","Claude Code"):
+        return {"changed":False,"source":"Local Studio snapshot"}
+    locator=c.get("locator","")
+    entry={}
+    if source=="Codex":
+        home=codex_home()
+        catalog,_,_=native_catalog(home)
+        entry=catalog.get(c["native_id"],{})
+        path=catalog_path(entry.get("path"),home,[home/"sessions",home/"archived_sessions"])
+        if path is None and locator and locator!="official:codex":
+            # The original explicitly imported locator may be outside the default roots.
+            path=Path(locator)
+            if path.is_symlink() or not path.is_file() or path.suffix.lower()!=".jsonl":
+                path=None
+    else:
+        path=Path(locator) if locator and locator!="official:codex" else None
+        if path is not None and (path.is_symlink() or not path.is_file() or path.suffix.lower()!=".jsonl"):
+            path=None
+    if path is None:
+        return {"changed":False,"source":"No readable local transcript; use official refresh"}
+    try:
+        record=(parse_codex if source=="Codex" else parse_claude_code)(path)
+    except (ValueError,OSError):
+        return {"changed":False,"source":"Local transcript unavailable; cached history kept"}
+    if record["source"]!=source:
+        raise ValueError("Native transcript source changed.")
+    if record["native_id"]!=c["native_id"]:
+        if source!="Codex" or not entry.get("path") or catalog_path(entry["path"],home,[home/"sessions",home/"archived_sessions"])!=path.resolve():
+            return {"changed":False,"source":"Native identity mismatch; cached history kept"}
+        record["native_id"]=c["native_id"]
+    before=c["imported"]
+    after=record["messages"]
+    merged=merge_native_snapshots(before,after)
+    if merged is None:
+        return {"changed":False,"source":"Native history diverged; use official refresh"}
+    if merged==before:
+        return {"changed":False,"source":"Local source checked; no new visible messages"}
+    record["messages"]=merged
+    record["title"]=entry.get("title") or c["title"]
+    record["partial"]=bool(record.get("partial") or c.get("partial"))
+    store_import(record,c["account"])
+    return {"changed":True,"source":"Local native transcript updated"}
+
 def chat_page(identifier,before=None,limit=60):
     """UI pages independent of model context budget; global indexes remain stable."""
     if type(limit) is not int or not 1<=limit<=100:
