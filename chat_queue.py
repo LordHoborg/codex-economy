@@ -30,7 +30,7 @@ class ChatQueue:
         chat,key=data.get("id"),data.get("request_id")
         if not isinstance(chat,str) or not isinstance(key,str) or not re.fullmatch(r"[a-f0-9]{32}",key):
             raise ValueError("Invalid conversation or request ID.")
-        payload={k:data[k] for k in ("id","task","images","retry","mode","public","live_quota","context_mode","stream") if k in data}
+        payload={k:data[k] for k in ("id","task","images","retry","mode","public","live_quota","context_mode","stream","agent_access") if k in data}
         payload["action"]="chat"
         task=payload.get("task")
         if not isinstance(task,str) or not task.strip() or len(task)>80000:
@@ -44,6 +44,10 @@ class ChatQueue:
         # This is local data validation, not a model request.
         scope=history.get_chat(chat)
         execution,revision=history.execution_scope(chat)
+        access=payload.get("agent_access",history.execution_access(chat))
+        if access not in (("read","workspace") if execution else ("none",)):
+            raise ValueError("Invalid access level for this conversation.")
+        payload["agent_access"]=access
         if execution and images:
             raise ValueError("Workspace execution currently accepts text only. Use a separate chat for image analysis.")
         if execution and payload.get("retry") is True:
@@ -126,7 +130,7 @@ class ChatQueue:
                     continue
                 p=j["payload"]
                 jobs.append({"id":j["id"],"state":j["state"],"text":p["task"],"mode":p.get("mode","free"),
-                             "images":len(p.get("images",[])),"error":j.get("error",""),"retry":j["retry"],"baseline":j.get("baseline")})
+                             "images":len(p.get("images",[])),"access":p.get("agent_access","none"),"error":j.get("error",""),"retry":j["retry"],"baseline":j.get("baseline")})
             active=next((j for j in self.jobs.values() if j["state"]=="running"),None)
             return {"jobs":jobs,"paused":chat in self.paused,"revision":self.revisions.get(chat,0),
                     "last":self.last.get(chat),"active_chat":active["chat"] if active else "",

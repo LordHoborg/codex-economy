@@ -1,6 +1,6 @@
 # Installation, upgrade and troubleshooting
 
-Economy Studio 0.19 is an independent local source preview. Download only from the [main branch](https://github.com/LordHoborg/codex-economy/tree/main). No published release, signed installer, PyPI package, Codex subscription, or paid provider is required to open the interface. Inference requires a configured eligible model.
+Economy Studio 0.20 is an independent local source preview. Download only from the [main branch](https://github.com/LordHoborg/codex-economy/tree/main). No published release, signed installer, PyPI package, Codex subscription, or paid provider is required to open the interface. Inference requires a configured eligible model.
 
 ## Requirements
 

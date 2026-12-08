@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.19.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.20.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -42,9 +42,17 @@ python3 launch.py
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
 
-## Version 0.19 — local and VPS execution agent
+## Version 0.20 — agent-native chat and access levels
 
-Use **Run agent** in the chat composer (or Integrations → Execution agent). Unlike ordinary chat or staged edit plans, this is a real bounded execution loop: a free/local model requests a typed operation, Studio validates the operation, runs it, records a receipt and returns its result to the next model step. No Codex quota is used. A saved per-connection private-data trust setting is required for cloud workers; public-only chat permission does not authorize tool output.
+Select **Link project** once in the chat composer (or **Custom access…** in the access selector). Choose an existing local directory or detected SSH destination and its project directory. Review and save the exact permissions. Studio checks the directory and connection without inference. The grant belongs to this conversation and persists across restart; imported history and edited branches never grant access automatically. Send and Enter now invoke the free/local agent for ordinary conversation and real work. Questions may return plain answers without tools.
+
+The composer access selector applies to each new message: **Read only** permits file listing/reading and disables all writes and commands (including pre-approved commands); **Workspace** enables only the saved project permissions; **Custom access…** opens the editor for that permission ceiling. The selected level is saved per conversation. Queue entries capture the selected level and grant revision when submitted. Changing the selector affects future messages, not earlier queued messages. Cancel waiting jobs or stop the active run if needed. Revoke/change the grant when the queue is resolved; changing the local project root revokes it automatically. Pre-approved exact commands are recurring permissions (at most twice per message), while new commands require an exact one-use approval displayed in chat. Commands are not sandboxed.
+
+Linked chat uses free/local models with saved private-data trust; it does not spend Codex quota. Existing native Codex and staged project supervisor paths remain separate. Linked messages are text-only (up to 12,000 characters). Blocked/uncertain operations pause the queue; inspect the saved receipt and do not blindly retry. Unlinked conversations remain text-only and disclose that no tools are available. No unrestricted server access is granted by the selector.
+
+## Version 0.19 — local and VPS execution agent (engine design)
+
+In 0.20 the execution engine is accessed via **Link project**, then ordinary chat. Unlike ordinary chat or staged edit plans, this is a real bounded execution loop: a free/local model requests a typed operation, Studio validates the operation, runs it, records a receipt and returns its result to the next model step. No Codex quota is used. A saved per-connection private-data trust setting is required for cloud workers; public-only chat permission does not authorize tool output.
 
 Select Local project or VPS via an existing SSH destination. Enter the absolute project directory on that machine. For VPS use a configured OpenSSH alias with existing noninteractive authentication, an already verified host key, and Python 3 on the remote host (Python 3.9+). The remote shell receives only the fixed Python helper invocation; structured input travels over stdin. No key files, passwords or credentials are extracted. A history-only destination may not recover its old port or identity options; use a configured SSH alias instead.
 
@@ -59,7 +67,7 @@ Optionally authorize exact commands as one JSON argv array per line, for example
 
 Pre-approved exact argument arrays may run up to twice each. Alternatively enable new command requests: the model proposes an exact argv, and Studio displays the destination, project and arguments for one-click approval or denial. No command is executed before approval; approved new commands run once. No shell interpolation is performed by Studio. You do not have to type or copy the generated command. Commands use your existing OS identity, are not sandboxed and may affect anything the identity can access; review them carefully, especially service restart/deployment, Docker and privileged commands. Tool results may be shared with privately trusted model connections; the secret-pattern detector is incomplete. Keep credentials and production secrets out of the selected workspace and command outputs.
 
-The run is bounded to 16 model decisions and a cooperative time budget. Stop prevents new operations; an active request/command may finish first. Timeout or lost execution receipt stops the run instead of replaying a possible write or command. Local receipt files in `agent-runs/` preserve pending/finished operation metadata, exit codes and file hashes. The transcript distinguishes model claims from Studio-generated execution evidence. A successful command is not proof of deployment or service health; approve relevant verification commands. Ordinary chat, the chat FIFO and native Codex sends do not execute tools automatically; start the explicit agent run for each task. Live VPS acceptance requires the user's authorized machine.
+The run is bounded to 16 model decisions and a cooperative time budget. Stop prevents new operations; an active request/command may finish first. Timeout or lost execution receipt stops the run instead of replaying a possible write or command. Local receipt files in `agent-runs/` preserve pending/finished operation metadata, exit codes and file hashes. The transcript distinguishes model claims from Studio-generated execution evidence. A successful command is not proof of deployment or service health; approve relevant verification commands. In 0.20, linked ordinary chat and its FIFO use this engine automatically; unlinked conversations and native Codex sends remain separate. Live VPS acceptance requires the user's authorized machine.
 
 ## Chat queue
 

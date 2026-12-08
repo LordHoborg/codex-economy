@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.0 — Agent-native chat
+
+- Link and verify local or SSH workspace once, with explicit persistent per-conversation permission. Ordinary Send and Enter automatically expose the scoped runtime.
+- Add a composer access selector: read-only, workspace, and custom permission editor. Capture access per queued message, without escalating the saved grant.
+- Answer normal questions without tool execution; retain automatic file tools and exact command approval inside the shared chat UI.
+- Bind queued requests to the permission revision, pause on blocked/uncertain execution and reject blind execution replay. Edited branches/imports do not inherit grants.
+- Keep free/local private-trust routing; explicit recurring command grants and revocation. No premium usage or silent access to unlinked projects.
+
 ## 0.19.0 — Scoped local / VPS execution agent
 
 - Add an explicit free/local execution loop with typed directory listing, file read, atomic hash-checked file write and exact user-approved command execution.

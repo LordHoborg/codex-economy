@@ -193,6 +193,13 @@ def validate_scope(raw,chat):
     for argv in commands:validate_command(argv)
     return {"kind":kind,"target":target,"root":root,"write":raw["write"],"commands":commands,"ask_commands":ask}
 
+def effective_scope(scope,access):
+    if access=="read":
+        return {**scope,"write":False,"commands":[],"ask_commands":False}
+    if access=="workspace":
+        return dict(scope)
+    raise ValueError("Invalid agent access level.")
+
 def validate_command(argv):
     if not isinstance(argv,list) or not 1<=len(argv)<=30 or not all(isinstance(s,str) and 0<len(s)<=1000 and "\0" not in s and not any(ord(c)<32 for c in s) for s in argv):
         raise ValueError("Commands must be exact JSON argument arrays, not shell strings or control characters.")

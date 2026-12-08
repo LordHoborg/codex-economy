@@ -57,7 +57,7 @@ def connect():
     db.execute("CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id,seq)")
     db.execute("""CREATE TABLE IF NOT EXISTS execution_scopes (
         chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
-        revision TEXT NOT NULL, scope TEXT NOT NULL, chat_root TEXT NOT NULL)""")
+        revision TEXT NOT NULL, scope TEXT NOT NULL, chat_root TEXT NOT NULL, access TEXT NOT NULL DEFAULT 'workspace')""")
     # This is Studio-owned state, never a native Codex database.
     db.execute("""CREATE TABLE IF NOT EXISTS native_context_receipts (
         native_id TEXT NOT NULL, chat_id TEXT NOT NULL, end_seq INTEGER NOT NULL,
@@ -587,8 +587,9 @@ def chat_page(identifier,before=None,limit=60):
             for i,m in enumerate(db.execute("SELECT role,text,model,created FROM messages WHERE chat_id=? ORDER BY seq LIMIT ? OFFSET ?",(identifier,count,off))):
                 selected.append({**dict(m),"index":len(imported)+off+i,"origin":"Studio"})
         last=db.execute("SELECT role,text FROM messages WHERE chat_id=? ORDER BY seq DESC LIMIT 1",(identifier,)).fetchone()
-        scope=db.execute("SELECT scope,chat_root FROM execution_scopes WHERE chat_id=?",(identifier,)).fetchone()
+        scope=db.execute("SELECT scope,chat_root,access FROM execution_scopes WHERE chat_id=?",(identifier,)).fetchone()
         result["execution_scope"]=json.loads(scope["scope"]) if scope and scope["chat_root"]==result["root"] else None
+        result["execution_access"]=scope["access"] if result["execution_scope"] else "none"
         result.update({"items":selected,"total":total,"native_count":len(imported),"studio_count":studio_count,
                        "before":start if start else None,"pending":last["text"] if last and last["role"]=="user" else ""})
         return result
@@ -836,13 +837,28 @@ def execution_scope(identifier):
             return None,""
         return json.loads(row["scope"]),row["revision"]
 
+def execution_access(identifier):
+    with connect() as db:
+        row=db.execute("""SELECT s.access FROM execution_scopes s JOIN chats c ON c.id=s.chat_id
+                          WHERE s.chat_id=? AND s.chat_root=c.root""",(identifier,)).fetchone()
+        return row["access"] if row else "none"
+
+def set_execution_access(identifier,access):
+    if access not in ("read","workspace"):
+        raise ValueError("Invalid execution access level.")
+    with connect() as db:
+        row=db.execute("""SELECT s.scope FROM execution_scopes s JOIN chats c ON c.id=s.chat_id
+                          WHERE s.chat_id=? AND s.chat_root=c.root""",(identifier,)).fetchone()
+        if not row:raise ValueError("Link and approve project access first.")
+        db.execute("UPDATE execution_scopes SET access=? WHERE chat_id=?",(access,identifier))
+
 def save_execution_scope(identifier,scope):
     with connect() as db:
         row=db.execute("SELECT root FROM chats WHERE id=?",(identifier,)).fetchone()
         if row is None:raise ValueError("Conversation not found.")
-        db.execute("""INSERT INTO execution_scopes(chat_id,revision,scope,chat_root) VALUES(?,?,?,?)
-                      ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,scope=excluded.scope,chat_root=excluded.chat_root""",
-                   (identifier,uuid.uuid4().hex,json.dumps(scope,ensure_ascii=False),row["root"]))
+        db.execute("""INSERT INTO execution_scopes(chat_id,revision,scope,chat_root,access) VALUES(?,?,?,?,?)
+                      ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,scope=excluded.scope,chat_root=excluded.chat_root,access=excluded.access""",
+                   (identifier,uuid.uuid4().hex,json.dumps(scope,ensure_ascii=False),row["root"],"workspace" if scope["write"] or scope["commands"] or scope.get("ask_commands") else "read"))
 
 def revoke_execution_scope(identifier):
     with connect() as db:

@@ -1,4 +1,4 @@
-# Architecture — 0.19.0 preview
+# Architecture — 0.20.0 preview
 
 ## Components
 
@@ -33,7 +33,7 @@
 
 ## Execution agent
 
-`agent_runtime.py` implements a bounded free/local model → typed action → validated execution → result loop. Local and SSH paths use the same fixed Python helper. The scope is approved independently of the model; the helper handles ordinary text files and exact approved argv commands (pre-approved or proposed by the model with a separate expiring, one-use approval). SSH uses an existing known destination, no forwarding and strict host verification. Writes are hash-checked and verified; commands are not sandboxed. The local journal records pending and completed operation metadata; uncertainty ends the loop. The UI provides a separate Run agent operation, using the existing application lock and a cooperative stop. This is separate from staged edit plans, ordinary chat and native Codex turns.
+`agent_runtime.py` implements a bounded free/local model → typed action → validated execution → result loop. Local and SSH paths use the same fixed Python helper. The scope is approved independently of the model; the helper handles ordinary text files and exact approved argv commands (pre-approved or proposed by the model with a separate expiring, one-use approval). SSH uses an existing known destination, no forwarding and strict host verification. Writes are hash-checked and verified; commands are not sandboxed. The local journal records pending and completed operation metadata; uncertainty ends the loop. In 0.20 a Studio-owned per-conversation execution grant is verified and saved once. Ordinary chat uses the runtime if a grant is present, and the FIFO checks grant revision and captures the access level. Read-only strips all mutation/command capabilities. Command approval and cooperative stop are shown in the shared chat UI. Staged edit plans and native Codex turns remain separate.
 
 ## Chat queue
 

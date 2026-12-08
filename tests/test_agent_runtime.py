@@ -87,6 +87,28 @@ class AgentRuntimeTests(unittest.TestCase):
         new=self.root/"other";new.mkdir()
         history.update_chat(identifier,str(new),"")
         self.assertIsNone(history.execution_scope(identifier)[0])
+    def test_read_only_never_inherits_commands_or_writes(self):
+        app=desktop.Application();identifier=self.chat["id"]
+        saved={**self.scope,"ask_commands":True}
+        app.dispatch({"action":"agent-scope-save","id":identifier,"scope":saved,"confirm":True})
+        app.dispatch({"action":"agent-access-set","id":identifier,"access":"read"})
+        self.assertEqual(history.chat_page(identifier)["execution_access"],"read")
+        captured=[]
+        def fake(c,task,scope):
+            captured.append(scope)
+            return {"status":"answer","answer":"read only"}
+        with patch.object(app,"_run_chat_agent",side_effect=fake):
+            app.dispatch({"action":"chat","id":identifier,"task":"Inspect"})
+            app.dispatch({"action":"chat","id":identifier,"task":"Inspect","agent_access":"workspace"})
+        self.assertFalse(captured[0]["write"])
+        self.assertEqual(captured[0]["commands"],[])
+        self.assertFalse(captured[0]["ask_commands"])
+        self.assertTrue(captured[1]["write"])
+        self.assertEqual(captured[1]["commands"],self.scope["commands"])
+        for obj in [{"op":"mkdir","path":"new"},{"op":"write","path":"main.py","expected":"missing","text":"x=2"},
+                    {"op":"command","index":0},{"op":"request_command","argv":["git","status"]}]:
+            with self.assertRaises(ValueError):
+                agent_runtime.parse_action(json.dumps(obj),captured[0],{"main.py":"missing"},{})
     def test_scope_and_approval(self):
         with self.assertRaises(ValueError):
             desktop.Application().dispatch({"action":"agent-run","id":self.chat["id"],"scope":self.scope,"task":"Edit"})

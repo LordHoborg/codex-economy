@@ -261,7 +261,10 @@ class Application:
                 raise ValueError("Workspace did not return a verified directory.")
             scope=agent_runtime.validate_scope({**scope,"root":resolved},c)
             history.save_execution_scope(chat_id,scope)
-            return {"scope":scope}
+            return {"scope":scope,"access":history.execution_access(chat_id)}
+        if action=="agent-access-set":
+            history.set_execution_access(chat_id,data.get("access"))
+            return {"access":history.execution_access(chat_id)}
         if action=="agent-scope-revoke":
             if data.get("confirm") is not True:
                 raise ValueError("Confirm revoking the saved project access.")
@@ -572,7 +575,10 @@ class Application:
                 if retry:raise ValueError("Do not replay an execution request. Inspect the result, then send a new instruction.")
                 c=history.get_chat(chat_id)
                 scope=agent_runtime.validate_scope(saved_scope,c)
-                return self._run_chat_agent(c,task,scope)
+                if scope["root"]!=saved_scope["root"]:raise ValueError("Workspace path changed. Review and link it again.")
+                access=data.get("agent_access",history.execution_access(chat_id))
+                return self._run_chat_agent(c,task,agent_runtime.effective_scope(scope,access))
+            if data.get("agent_access","none")!="none":raise ValueError("No approved project access. Link the workspace first.")
             if retry and images:
                 raise ValueError("For an image retry, edit the original message and attach the image again.")
             if retry and task.endswith("[Image attached to this request; image bytes are not retained in history.]"):
@@ -834,7 +840,7 @@ class Handler(BaseHTTPRequestHandler):
             if action=="chat-resume":
                 self.json_reply(200,queue.resume(data.get("id")))
                 return
-            if action in ("get-page","plans","list","workflow-status","providers","provider-directory","connection-list"):
+            if action in ("get-page","plans","list","workflow-status","providers","provider-directory","connection-list","agent-access-set"):
                 self.json_reply(200,self.server.app.dispatch(data))
                 return
             if queue.has_pending() and action not in ("progress","preferences","save-preferences","usage"):
