@@ -16,7 +16,7 @@
 
 ## Decision loop
 
-1. Load bounded recent conversation and user-maintained notes. Keep the complete supported local snapshot separately.
+1. Load bounded recent conversation, locally ranked relevant older turns and user-maintained notes. Keep the complete supported local snapshot separately.
 2. Determine task difficulty using inspectable rules; discover eligible providers, using a short in-process cache.
 3. Filter credentials, current account attestation, privacy permission, mode, budget, context capacity and cooldown.
 4. Rank models using smoothed reliability and validation pass ratios, latency, configurable quality priors and optional synthetic probes.
@@ -27,7 +27,7 @@
 
 ## History boundaries
 
-The Studio database is application-owned. Native Codex and Claude Code transcripts are read-only source snapshots. Reimport refreshes the source portion without modifying Studio turns. Native resume delegates to the original installed CLI; a user may copy a bounded handoff into that conversation. Web account exports and arbitrary model APIs do not imply access to native chat history or the right to write into it.
+The Studio database is application-owned. Native Codex and Claude Code transcripts are read-only source snapshots. Reimport refreshes the source portion without modifying Studio turns. Native resume delegates to the original installed CLI; a user may copy a bounded Studio-only handoff into that conversation. Linked native snapshots can refresh on demand. A separately approved Codex queue operation can send the reviewed handoff through the official CLI, subject to quota guard and premium allowance; queue acceptance does not guarantee completion. Web account exports and arbitrary model APIs do not imply access to native chat history or the right to write into it.
 
 ## Security and operations
 
@@ -39,7 +39,7 @@ No model-controlled arbitrary shell commands. Selected source is validated, but 
 
 - Live-provider smoke tests and representative project benchmarks, including actual quota savings.
 - More stable official native-session adapters and richer local import support, no credential scraping. Codex list pagination, search and archive selection are supported on compatible installed CLI versions.
-- Task-specific performance learning and automatic summaries that retain provenance.
+- Task-specific performance learning, semantic retrieval and automatic summaries that retain provenance (local lexical recall is implemented).
 - Larger repository planning, dependency-aware context, resumable multi-step agent tasks and broader isolated test gates.
 - Verified financial spending caps and provider-side usage integrations. Current premium call limit is not a dollar cap.
 - More official free model adapters with machine-verifiable eligibility, not arbitrary assumed free endpoints.
