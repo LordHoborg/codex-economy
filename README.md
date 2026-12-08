@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.9.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.10.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -39,6 +39,14 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.10 — chat reliability
+
+After updating, open **Providers**, select a saved free provider and click **Test free connection**. It sends one short synthetic inference, not private conversation data. A configured key is not proof of working inference. In Chat, cloud-data approval is visible beside the composer. For private projects, explicitly authorize a trusted provider; never mislabel confidential data as public. If no provider can answer, the error shows available diagnostics (privacy policy, missing key, cooldown, discovery, network, HTTP status, context size). Retry last reuses an unanswered stored text message rather than appending a duplicate. Streaming progress shows the active model or switch reason; ordinary length-limited replies are marked instead of discarded. An in-flight API call may still take time to finish. No hidden paid fallback.
+
+The composer accepts up to 80,000 characters including text attachments. Older reference context is reduced first, never the current task. Model context limits are estimated and the upstream can still reject long prompts. Attach up to five UTF-8 text/code files under 100 KB each (within the total character limit) or one PNG/JPEG under 1 MB. Image inference is currently restricted to eligible OpenRouter models explicitly declaring image input capability; availability and data-policy compatibility are not guaranteed. Image bytes are not retained, and must be reattached for an edited/retried image message. PDF, Office documents and arbitrary binary files are not supported. Copy buttons copy raw message text; Edit · branch creates a separate Studio chat up to the edited turn, preserving the original and its plans. This is not a native Codex edit.
+
+Click **Refresh original history** inside an imported chat, or run Scan all again. Compatible SQLite projections can now extend an existing snapshot when a matching latest message establishes an exact overlap. Rollout mirrors may also supply a verified newer suffix. Missing fork lineage, unrecognized formats, oversized records and retention caps can still leave partial imports; there is no guarantee of exact native parity. Tests exercise browser and local HTTP with the real router and simulated upstream responses; live provider credentials are not required by CI.
 
 ## Version 0.9 — native history reconciliation and secure key persistence
 
