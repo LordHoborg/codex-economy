@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — Desktop workspace preview
+
+- Dedicated pywebview OS window and Windows per-user installer with Start menu/desktop shortcuts; portable browser fallback retained.
+- Welcome actions, searchable grouped conversation sidebar, separate chat, project, import, provider and quota/settings views, light/dark theme and keyboard submit.
+- Local line-numbered code preview, colored diffs, clear local-history import fallback if official CLI is missing, provider-specific form fields.
+- Narrow-screen responsive layout, but no remote mobile access or public listener. Native GUI requires local WebView2 on Windows; no signed standalone executable yet.
+
 ## 0.4.0 — Direct provider preview
 
 - Separate OpenRouter metadata discovery from inference: discovery-only, fallback-only (default), and full-access policies.
