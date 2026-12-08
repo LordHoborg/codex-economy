@@ -136,7 +136,7 @@ main{height:calc(100dvh - 92px)}
 <label>Premium invocations allowed in this Studio process (0–5)</label><input id="calls" type="number" value="0" min="0" max="5">
 <button id="grant">Authorize allowance</button><p class="muted">Call count is not a dollar cap. Configure provider spending limits separately. Free mode never uses premium calls.</p></details>
 </div></div>
-</section></main><footer id="usageBar"><button id="usageToggle" aria-expanded="false">◫ Usage & limits</button><span id="usageSummary" class="muted">Today (UTC) · no usage loaded</span><span class="spacer"></span><span id="quotaSummary" class="muted"></span><button class="ghost" id="usageRefresh">Refresh</button></footer><section id="usageDrawer" aria-label="Usage and rate limits" hidden><div class="usageHead"><div><h2>Usage & limits</h2><p class="muted">Measured by Studio · UTC day · provider snapshots may be stale</p></div><button id="usageClose" class="ghost">Close ×</button></div><div id="usageCards"></div><div class="usageTableWrap"><table id="usageTable"><thead><tr><th>Provider / connection</th><th>Model</th><th>Calls</th><th>Reported input / output</th><th>Remaining / reset (last report)</th></tr></thead><tbody id="usageRows"></tbody></table></div><p class="muted usageNote">Calls are local attempts, not account-wide usage. Tokens are only those reported by the provider. Shared quotas are not summed. No reported balance means unknown, not unlimited.</p></section>
+</section></main><footer id="usageBar"><button id="usageToggle" aria-expanded="false">◫ Usage & limits</button><span id="usageSummary" class="muted">Today (UTC) · no usage loaded</span><span class="spacer"></span><span id="quotaSummary" class="muted"></span><button class="ghost" id="usageRefresh">Refresh</button></footer><section id="usageDrawer" aria-label="Usage and rate limits" hidden><div class="usageHead"><div><h2>Usage & limits</h2><p class="muted">Measured by Studio · UTC day · provider snapshots may be stale</p></div><div class="row"><button id="readORBalance">Read OpenRouter balance</button><button id="usageClose" class="ghost">Close ×</button></div></div><div id="usageCards"></div><div class="usageTableWrap"><table id="usageTable"><thead><tr><th>Provider / connection</th><th>Model</th><th>Calls</th><th>Reported input / output</th><th>Remaining / reset (last report)</th></tr></thead><tbody id="usageRows"></tbody></table></div><p class="muted usageNote">Calls are local attempts, not account-wide usage. Tokens are only those reported by the provider. Shared quotas are not summed. No reported balance means unknown, not unlimited.</p></section>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -310,6 +310,9 @@ async function refreshUsage(){
    const card=document.createElement("div");card.className="usageCard";const title=document.createElement("strong");title.textContent=provider;const note=document.createElement("div");note.className="muted";
    const until=r.cooldowns[provider];note.textContent=num(v.calls)+" attempts today · "+v.keys+" available key(s)"+(until>Date.now()/1000?" · cooldown until "+new Date(until*1000).toLocaleTimeString():"");card.append(title,note);$("usageCards").append(card);
   }
+  for(const balance of r.balances||[]){
+   const card=document.createElement("div");card.className="usageCard";const title=document.createElement("strong");title.textContent="OpenRouter · "+(labels.get("openrouter/"+balance.profile)||balance.profile);const info=document.createElement("div");info.textContent=num(balance.remaining)+" / "+num(balance.limit)+" daily free requests remaining";const note=document.createElement("div");note.className="muted";note.textContent=num(balance.used)+" used · provider report "+new Date(balance.observed_at*1000).toLocaleString()+" · may be shared";card.append(title,info,note);$("usageCards").append(card);
+  }
   $("usageRows").replaceChildren();
   for(const item of r.rows){
    const tr=document.createElement("tr");td(tr,item.provider+" / "+(labels.get(item.provider+"/"+item.profile)||item.profile));td(tr,item.model);td(tr,num(item.requests)+" ("+num(item.errors)+" errors)");
@@ -322,6 +325,7 @@ async function refreshUsage(){
  }catch(e){$("usageSummary").textContent="Usage unavailable · "+e.message;}
 }
 $("usageRefresh").onclick=refreshUsage;
+bind("readORBalance",async()=>{await api("openrouter-balance");await refreshUsage();status("Official OpenRouter daily request balance refreshed; no inference used.");});
 bind("providerRefresh",async()=>{await providers();status("Provider configuration checked.");});
 bind("publicCatalog",async()=>{const r=await api("public-catalog");$("catalogView").hidden=false;$("catalogView").textContent=r.note+"\n"+r.authentication+"\n"+r.models.map(m=>m.id).join("\n");status("Found "+r.models.length+" listed free models. No inference request.");});
 bind("connectKey",async()=>{try{await api("connect-key",{name:$("provider").value.trim(),key:$("key").value,remember:$("rememberKey").checked});await providers();status("Key connected. Save provider policy to authorize inference.");}finally{$("key").value="";}});
