@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.8.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.9.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -39,6 +39,14 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.9 — native history reconciliation and secure key persistence
+
+After upgrading, run **Import history → Codex files · scan all**. File counts are not conversation counts. Studio reads the local title index and the newest compatible `state_*.sqlite` threads table in read-only mode to resolve stable thread IDs and native titles. When a catalog entry points unambiguously to a rollout inside the selected local sessions roots, its stable ID is used for import. Duplicate rollouts do not create duplicate IDs or replace a newer snapshot with an older one. The scan also attempts bounded, read-only recovery of missing visible user/assistant items from a compatible `thread_history_*.sqlite` database, explicitly marked partial because projections can be stale or omit fork lineage. No Codex databases or original logs are modified.
+
+**Native catalog coverage** distinguishes unique readable imports, matched native IDs, and indexed names whose text has not been recovered. Select a missing name and use **Read selected via Codex CLI** if the official CLI is available. If neither source can supply the text, Studio does not fabricate a conversation. The account label is a local grouping label, not a verified account identity. Previously imported copies are preserved, including potentially obsolete rollout-ID copies; they are not silently merged or deleted.
+
+On supported OS credential vaults, secure saving is now checked by default. Review the checkbox before submitting a key. Existing in-memory keys can be persisted with **Save current key securely**; the provider page explicitly reports whether the active key is saved. Saved keys remain in the OS vault, under the same service name and profile IDs across updates. Upgrading does not remove the vault, history, preferences or provider configuration. Keys previously held only in an exited process cannot be recovered; re-enter them once. If the OS vault is unavailable, the UI says so and session-only keys still disappear at exit. No plaintext credential fallback.
 
 ## Version 0.8 — complete local scan and capacity dashboard
 
