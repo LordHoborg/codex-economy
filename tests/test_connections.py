@@ -54,11 +54,11 @@ class ConnectionTests(unittest.TestCase):
             p=smart.parse_provider("cloudflare",{"account_id":"a"*32,"auto_discover":True,"verified_until":str(dt.date.today())})
             self.assertEqual(p.url,"https://api.cloudflare.com/client/v4/accounts/"+"a"*32+"/ai/v1")
             with patch.object(smart,"transport",return_value={"success":True,"result":[
-                {"name":"@cf/test/chat","task":{"name":"Text Generation"}},
+                {"name":"@cf/zai-org/glm-4.7-flash","task":{"name":"Text Generation"}},
                 {"name":"@cf/test/embed","task":{"name":"Text Embeddings"}},
                 {"name":"external/paid","task":{"name":"Text Generation"}},
                 {"name":"@cf/test/unknown"}]}):
-                self.assertEqual([c.model for c in smart.discover(p)],["@cf/test/chat"])
+                self.assertEqual([c.model for c in smart.discover(p)],["@cf/zai-org/glm-4.7-flash"])
             with self.assertRaises(ValueError):
                 smart.parse_provider("cloudflare",{"account_id":"not-an-id","auto_discover":True})
 
