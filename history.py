@@ -1,8 +1,6 @@
 """Read-only native transcript import and durable local continuation."""
 from contextlib import contextmanager
 import datetime as dt
-from collections import Counter
-import math
 import hashlib
 import json
 import os
@@ -326,7 +324,7 @@ def add_message(identifier, role, text, model=""):
                    (identifier, role, text, clip(model, 250), stamp()))
         db.execute("UPDATE chats SET updated=? WHERE id=?", (stamp(), identifier))
 
-CONTEXT_MODES = {"compact": 8000, "balanced": 24000, "extended": 44000}
+CONTEXT_MODES = {"compact": 8000, "balanced": 24000, "extended": 100000}
 STOP = set("the and for this that with from into your have what when where how was were are not you can will please code file project fix change use about then there these those".split())
 def terms(text):
     return {w for w in re.findall(r"[\w.-]{3,}", text.casefold()) if w not in STOP}
@@ -344,7 +342,7 @@ def context_details(identifier, task, max_chars=24000):
     remaining = max_chars - len(prefix) - len(suffix) - 120
     if remaining < 0:
         raise ValueError("Task and notes exceed context budget; choose a larger context or shorten them.")
-    recent_budget = int(remaining * 0.60)
+    recent_budget = int(remaining * 0.65)
     chosen = {}
     used = 0
     for i in range(len(previous)-1, -1, -1):
@@ -394,6 +392,18 @@ def context_details(identifier, task, max_chars=24000):
             used+=len(line)+1
         if remaining-used<180:
             break
+    # Spend unused recall budget on additional recent turns when they fit.
+    for i in range(len(previous)-1,-1,-1):
+        if i in chosen:
+            continue
+        line = previous[i]["role"]+": "+previous[i]["text"]
+        room = remaining-used
+        if room < 180:
+            break
+        if len(line)+1 > room:
+            line = "[older excerpt] "+line[-max(0,room-18):]
+        chosen[i]=line
+        used+=len(line)+1
     body = "\n".join(chosen[i] for i in sorted(chosen))
     prompt = prefix+body+suffix
     return {"prompt":prompt,"characters":len(prompt),"history_messages":len(previous),
