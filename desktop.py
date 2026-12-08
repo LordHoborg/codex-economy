@@ -75,6 +75,8 @@ class Application:
             return preferences.load()
         if action == "save-preferences":
             return preferences.save(data.get("values",{}))
+        if action == "openrouter-balance":
+            return connections.refresh_openrouter_balance()
         if action == "usage":
             report=usage.report()
             report["profiles"]=profiles.directory()
