@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.0 — Coding Tools Lab preview
+
+- Add an optional Aider editing engine, local structural search, independent Git patch replay, critical Ruff diagnostics and explicitly approved Docker acceptance tests.
+- Add a bounded synthetic live-model benchmark and a separate graphical lab. Proposals do not automatically modify original project files.
+- Windows Install Studio.cmd now installs or updates pinned Aider, Ruff and ast-grep in a dedicated per-user tool environment, preserves state and prepares a missing official test image on a running local Linux Docker engine. System-level prerequisites remain explicit.
+- Add integration and installer tests; live provider effectiveness is still an evaluation gate.
+
 ## 0.23.2 — Agent recovery and persistent discovery
 
 - Recover bounded directory and large-file inspection failures without a new model decision.
