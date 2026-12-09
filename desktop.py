@@ -283,7 +283,7 @@ class Application:
             if focused_target:
                 result=chat_editor.run(c,objective,scope,focused_target,
                     approve=lambda details:self._approve_chat_patch(chat_id,scope,details,stopped),
-                    event=self.event,stopped=stopped)
+                    event=self.event,stopped=stopped,resume=receipt if kind=="continue" else None)
             else:
                 router=smart.Router("free",0,False,attempts=6)
                 router.stop_requested=stopped

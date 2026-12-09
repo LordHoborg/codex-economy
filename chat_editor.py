@@ -97,8 +97,24 @@ def test_evidence(result):
         return int(match[1])>sum(int(x[1]) for x in (skipped,expected) if x)
     return bool(re.search(r"\b[1-9]\d* passed\b",output))
 
+def can_resume_review(receipt,chat,task,scope,target):
+    if not isinstance(receipt,dict) or not scope.get("pinned") or scope.get("kind")!="local" or not scope.get("write"):
+        return False
+    if (receipt.get("chat")!=chat["id"] or receipt.get("objective")!=task or receipt.get("engine")!="aider"
+        or receipt.get("status")!="blocked" or receipt.get("steps")!=[]
+        or any(receipt.get("scope",{}).get(k)!=scope.get(k) for k in ("kind","root","target"))):
+        return False
+    report=receipt.get("editor_report",{})
+    return (report.get("status")=="review_required" and report.get("changed_files")==[target]
+            and report.get("semantic_review",{}).get("status") in ("unavailable","budget_exhausted")
+            and report.get("syntax_checked") is True
+            and report.get("patch_replay",{}).get("status")=="passed"
+            and report.get("ruff",{}).get("status")=="no_new_critical_diagnostics"
+            and bool(report.get("patch_sha256") and report.get("patch_path")))
+
 def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False,
-        pilot=aider_pilot.run_pilot,execute=agent_runtime.transport):
+        pilot=aider_pilot.run_pilot,execute=agent_runtime.transport,resume=None,
+        resume_pilot=aider_pilot.resume_review):
     """Route one focused local edit from ordinary chat, with an exact approval."""
     started=time.monotonic()
     run_id=uuid.uuid4().hex
@@ -123,6 +139,7 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
                "Read-only references: "+(", ".join(report.get("reference_files",[])) or "none")+".",
                "Run ID: "+run_id]
         if report:
+            if report.get("reused_saved_patch"):lines.append("Saved patch reused; no editing model was requested in this run.")
             rounds=report.get("rounds",[])
             outcome=rounds[-1].get("outcome","unknown") if rounds else "not_run"
             lines.append("Last editing outcome: "+outcome+"; successful editor responses: "+str(report.get("successful_editor_responses",0))+".")
@@ -148,13 +165,20 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
             raise ValueError("Aider chat edits require a pinned local write scope.")
         if not execute(scope,{"op":"probe"}).get("ok"):raise ValueError("Linked project changed; relink it.")
         root,_=aider_pilot.source_snapshot(scope["root"],[target])
-        references=references_for(root,target,task)
         test=test_for(root,target,task,scope)
         captured=[]
         def capture(before,after):captured.append((before,after))
-        event("context","Aider: focused chat edit with read-only dependencies")
-        report,patch=pilot(root,[target],task,event=event,reference_names=references,
-                           independent_review=True,stopped=stopped,candidate_sink=capture)
+        if can_resume_review(resume,chat,task,scope,target):
+            previous=resume["editor_report"]
+            references=previous["reference_files"]
+            receipt["resumed_from"]=resume["id"]
+            save()
+            report,patch=resume_pilot(root,target,task,previous,event=event,stopped=stopped,candidate_sink=capture)
+        else:
+            references=references_for(root,target,task)
+            event("context","Aider: focused chat edit with read-only dependencies")
+            report,patch=pilot(root,[target],task,event=event,reference_names=references,
+                               independent_review=True,stopped=stopped,candidate_sink=capture)
         diagnostics=report.pop("editor_diagnostics",[])
         receipt["review_findings"]=[str(x)[:600] for d in diagnostics if isinstance(d,dict)
                                      for x in d.get("review_findings",[]) if isinstance(x,str)][:8]
@@ -172,6 +196,10 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
                 reason="The editor did not receive a usable model response for the current editing round. See routing diagnostics; original source was not changed."
             elif report.get("status")=="no_change":
                 reason="The editor received responses but produced no actual code change. Original source was not changed."
+            elif (report.get("semantic_review",{}).get("status") in ("unavailable","budget_exhausted")
+                  and report.get("syntax_checked") is True and report.get("patch_replay",{}).get("status")=="passed"
+                  and report.get("ruff",{}).get("status")=="no_new_critical_diagnostics" and patch):
+                reason="Saved patch passed local checks, but independent review is unavailable. Original source was not changed. Send 'continue' in this chat to retry only review of the saved patch."
             else:
                 reason="No candidate passed the editing, Git, Ruff and independent-review gates. Original source was not changed."
             reason+=" No fallback to the discovery agent."

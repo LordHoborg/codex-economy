@@ -240,6 +240,27 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(result["semantic_review"]["status"],"unavailable")
         self.assertTrue(diff)
 
+    def test_independent_review_uses_full_output_and_remaining_route_budget(self):
+        class ReviewRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                self.calls.append(kwargs)
+                self.last_model="fixture/reviewer"
+                kwargs["on_event"]("route",self.last_model)
+                return kwargs["validate"]('{"verdict":"no_concerns","findings":[]}')
+        router=ReviewRouter()
+        routes=["fixture/editor"]
+        report=pilot.review_candidate("Change answer",{"main.py":b"answer = 1\n"},
+                    b"example patch",router,{"fixture/editor"},routes,[],[],[])
+        self.assertEqual(report["status"],"no_concerns_reported")
+        self.assertEqual(router.attempts,pilot.MAX_REVIEW_ATTEMPTS)
+        self.assertEqual(router.calls[0]["output_tokens"],pilot.smart.EDITOR_MAX_OUTPUT)
+        self.assertEqual(routes,["fixture/editor","fixture/reviewer"])
+        routes=["fixture/editor"]*5
+        pilot.review_candidate("Change answer",{"main.py":b"answer = 1\n"},
+                    b"example patch",router,{"fixture/editor"},routes,[],[],[])
+        self.assertEqual(router.attempts,1)
+        self.assertEqual(len(routes),pilot.MAX_ROUTE_ATTEMPTS)
+
     def test_review_parser_refuses_invalid_or_inconsistent_verdicts(self):
         self.assertEqual(pilot.parse_semantic_review('{"verdict":"no_concerns","findings":[]}')["verdict"],"no_concerns")
         for value in ('looks good','{"verdict":"no_concerns","findings":["bad"]}',

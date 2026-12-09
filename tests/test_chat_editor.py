@@ -163,6 +163,79 @@ class ChatEditorTests(unittest.TestCase):
         self.assertEqual(objective,self.task)
         self.assertEqual(receipt["engine"],"aider")
 
+    def saved_review_receipt(self):
+        original={"main.py":(self.root/"main.py").read_bytes()}
+        candidate={"main.py":original["main.py"].replace(b"answer = 1",b"answer = LIMIT")}
+        report={"status":"review_required","changed_files":["main.py"],"syntax_checked":True,
+                "reference_files":["contract.py"],"models":["fixture/editor"],
+                "semantic_review":{"status":"unavailable"},"patch_replay":{"status":"passed"},
+                "ruff":{"status":"no_new_critical_diagnostics"}}
+        aider_pilot.save_proposal(report,aider_pilot.patch_bytes(original,candidate))
+        return {"id":"a"*32,"chat":self.chat["id"],"scope":{"kind":"local","root":self.scope["root"],"target":"","port":0},
+                "objective":self.task,"engine":"aider","status":"blocked","steps":[],"editor_report":report}
+
+    def test_resume_rejects_other_chat_or_completed_mutation(self):
+        receipt=self.saved_review_receipt()
+        self.assertTrue(chat_editor.can_resume_review(receipt,self.chat,self.task,self.scope,"main.py"))
+        self.assertFalse(chat_editor.can_resume_review({**receipt,"chat":"other"},self.chat,self.task,self.scope,"main.py"))
+        self.assertFalse(chat_editor.can_resume_review({**receipt,"steps":[{"op":"patch"}]},self.chat,self.task,self.scope,"main.py"))
+
+    def test_saved_patch_hash_tamper_refused_before_any_model_request(self):
+        receipt=self.saved_review_receipt()
+        report=receipt["editor_report"]
+        Path(report["patch_path"]).write_bytes(b"tampered patch")
+        with self.assertRaisesRegex(ValueError,"Saved proposal changed"):
+            aider_pilot.resume_review(self.root,"main.py",self.task,report,router=object())
+        self.assertIn(b"answer = 1",(self.root/"main.py").read_bytes())
+
+    def test_saved_source_hash_change_refused_before_any_model_request(self):
+        receipt=self.saved_review_receipt()
+        report=receipt["editor_report"]
+        report["source_hashes"]={n:hashlib.sha256((self.root/n).read_bytes()).hexdigest() for n in ("main.py","contract.py")}
+        (self.root/"contract.py").write_bytes(b"LIMIT = 3\n")
+        with self.assertRaisesRegex(ValueError,"source or reference changed"):
+            aider_pilot.resume_review(self.root,"main.py",self.task,report,router=object())
+
+    @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_REAL_TEST")=="1","optional actual Git and Ruff integration")
+    def test_continue_reuses_legacy_patch_without_editing_model(self):
+        class FixtureReviewRouter:
+            mode="free";premium_left=0;public=False;last_model=""
+            def __init__(self):self.calls=[]
+            def run(self,prompt,**kwargs):
+                self.calls.append((prompt,kwargs))
+                if self.editor_excluded_models!={"fixture/editor"}:raise AssertionError("Original editor must be excluded.")
+                self.last_model="fixture/reviewer"
+                kwargs["on_event"]("route",self.last_model)
+                return kwargs["validate"]('{"verdict":"no_concerns","findings":[]}')
+        router=FixtureReviewRouter()
+        receipt=self.saved_review_receipt()
+        app=desktop.Application()
+        app.dispatch({"action":"agent-scope-save","id":self.chat["id"],"scope":self.saved,"confirm":True})
+        # Use the same receipt format saved by 0.25.1 (no original fingerprints).
+        # Explicit continuation must review the original candidate, not regenerate it.
+        import economy
+        economy.atomic_write(agent_runtime.journal_path(receipt["id"]),json.dumps(receipt))
+        history.add_message(self.chat["id"],"user",self.task)
+        history.add_message(self.chat["id"],"assistant","Execution status: blocked\nRun ID: "+receipt["id"],"fixture/editor")
+        actual=chat_editor.run
+        def resume_pilot(*args,**kwargs):
+            return aider_pilot.resume_review(*args,**kwargs,router=router)
+        def run(*args,**kwargs):
+            return actual(*args,**kwargs,pilot=lambda *a,**k:self.fail("Must not regenerate"),resume_pilot=resume_pilot)
+        with patch.object(chat_editor,"run",side_effect=run),patch.object(app,"_approve_chat_patch",side_effect=lambda i,s,d,stopped:self.approve(d)),patch.object(agent_runtime,"run",side_effect=AssertionError("No native discovery")):
+            result=app.dispatch({"action":"chat","id":self.chat["id"],"task":"continue"})
+        self.assertEqual(result["status"],"done",result)
+        self.assertIn("Saved patch reused",result["answer"])
+        self.assertEqual(len(router.calls),1)
+        self.assertIn("LIMIT = 2",router.calls[0][0])
+        self.assertIn("+answer = LIMIT",router.calls[0][0])
+        saved=json.loads(agent_runtime.journal_path(result["run_id"]).read_text(encoding="utf-8"))
+        self.assertEqual(saved["resumed_from"],receipt["id"])
+        self.assertEqual(saved["editor_report"]["editor_requests"],0)
+        self.assertEqual(saved["editor_report"]["route_attempts"],1)
+        self.assertEqual(saved["behavioral_test"],"passed")
+        self.assertEqual((self.root/"main.py").read_bytes(),b"from contract import LIMIT\nanswer = LIMIT\n")
+
     @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_REAL_TEST")=="1","optional actual Aider, Git and Ruff integration")
     def test_real_aider_to_normal_chat_write_and_behavioral_test(self):
         class FixtureRouter:
