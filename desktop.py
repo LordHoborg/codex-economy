@@ -280,7 +280,10 @@ class Application:
             return {"tools":quality_tools.inventory(),"note":"Installed executables only; availability does not establish authentication or correctness."}
         if action=="aider-benchmark":
             if data.get("confirm") is not True:raise ValueError("Confirm a bounded live free-model benchmark.")
-            try:return aider_pilot.run_benchmark(event=self.event)
+            try:
+                result=aider_pilot.run_benchmark(event=self.event)
+                diagnostics=result.pop("editor_diagnostics",[])
+                return {**result,"private_diagnostics":diagnostics}
             finally:
                 with self.progress_lock:self.progress={"state":"idle","model":"","text":""}
         if action in ("aider-propose","structural-search"):
@@ -304,9 +307,10 @@ class Application:
                 result,diff=aider_pilot.run_pilot(scope["root"],names,data.get("task"),event=self.event,
                                                   acceptance_names=data.get("acceptance_tests",[]))
                 aider_pilot.save_proposal(result,diff)
+                diagnostics=result.pop("editor_diagnostics",[])
                 # Preview is rendered as text, never HTML or an automatically
                 # executed patch. No unapproved chat history/source injection.
-                return {"report":result,"patch_preview":diff.decode("utf-8")}
+                return {"report":result,"patch_preview":diff.decode("utf-8"),"private_diagnostics":diagnostics}
             finally:
                 with self.progress_lock:self.progress={"state":"idle","model":"","text":""}
         if action=="agent-scope-save":
