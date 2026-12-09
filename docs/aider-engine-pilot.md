@@ -1,6 +1,6 @@
-# Aider engine pilot (experimental, local CLI)
+# Coding tools lab (experimental, desktop and CLI)
 
-This is a parallel engine experiment, not a replacement of the desktop agent.
+This is a parallel engine experiment, not the default desktop agent. In Studio, open Integrations > Code editing lab.
 Studio still owns free/local routing, connection-specific private-source
 consent and provider usage accounting. Aider owns the edit format and editing
 of a temporary copy of explicitly selected existing files.
@@ -23,7 +23,18 @@ and OpenAI-compatible API support are documented at:
 Use a dedicated Python 3.11 or 3.12 environment. Install the tested target
 version separately; the normal Studio installation does not download Aider.
 
-    python -m pip install aider-chat==0.84.0
+On Windows PowerShell, create a separate tool environment under the Studio state
+directory (honors CODEX_ECONOMY_HOME). These versions are pinned for the
+integration tests, not claimed to be the newest versions.
+
+    $state = if ($env:CODEX_ECONOMY_HOME) { $env:CODEX_ECONOMY_HOME } else { Join-Path $HOME ".codex-economy" }
+    py -3.11 -m venv (Join-Path $state "tool-env")
+    & (Join-Path $state "tool-env\Scripts\python.exe") -m pip install aider-chat==0.84.0 ruff==0.11.13 ast-grep-cli==0.51.3
+
+If Python 3.11 is unavailable, use Python 3.12. Studio detects executables in
+this environment before looking on PATH. The tool inventory also detects
+OpenCode, Git, Docker and ripgrep, but detection is not engine integration.
+No automatic package installation occurs.
 
 Run from the Studio source directory (or use the installed
 economy-aider-pilot entry point). Example on Windows PowerShell:
@@ -33,7 +44,7 @@ economy-aider-pilot entry point). Example on Windows PowerShell:
 The command uses existing Studio provider settings; it does not ask for API
 keys and does not send source to connections that have not been approved for
 private projects. The source approval flag explicitly authorizes this selected
-file set. If Studio is already running, close it before the pilot to avoid
+file set. The desktop lab instead asks for exact source confirmation and requires an existing linked local project with read access. If Studio is already running, close it before the pilot to avoid
 concurrent writes to its local provider-health/usage state.
 
 Aider is launched as a trusted local executable. It receives a temporary
@@ -68,9 +79,31 @@ patch yourself, then from the project directory:
     git apply --check "PATH_FROM_REPORT.patch"
     git apply "PATH_FROM_REPORT.patch"
 
-Run the project's own relevant tests and review the diff before committing.
-Do not apply a stale or unexpected patch. The pilot neither runs project code
-nor deploys anything. A proposal is not evidence that the task is complete.
+When Git is installed, Studio independently replays the generated patch in a
+second disposable directory and compares the resulting bytes. Optional Ruff
+checks compare critical Python diagnostics with the original baseline. New
+critical diagnostics require review; an unavailable checker is not a pass.
+Structural search uses ast-grep on selected source via stdin, returns line
+locations and does not send an inference request or change files.
+
+Select trusted, disjoint test_*.py paths in the lab (or --acceptance-test on the
+CLI) for an optional independent acceptance run using Studio's restricted
+Docker PythonGate. The image python:3.12-slim must already be installed.
+Tests are kept outside the editor's snapshot. Only the selected source and
+tests are available in the container; this will not work for every dependency-
+heavy project. Test failures are not hidden by a successful editor exit.
+
+The live synthetic benchmark uses fixed source and independent tests, no real
+project source. Use the lab's benchmark button or:
+
+    python aider_pilot.py --benchmark --approve-source
+
+The benchmark consumes a bounded amount of actual free/local inference and
+requires Git and the existing Docker image. A single passing task is not a
+general model ranking. Reports distinguish editor requests, actual route
+attempts, elapsed time, verified patch replay and behavioral acceptance.
+Review any patch before applying it, then run the project's own full tests.
+The pilot never deploys or auto-applies code to the original project.
 
 ## Acceptance gates
 
@@ -81,8 +114,7 @@ nor deploys anything. A proposal is not evidence that the task is complete.
    integration test, not a test of a live provider's coding ability.
 3. Opt-in live evaluation with an approved free/local provider, measuring
    verified changes, request counts, elapsed time and task-specific tests.
-4. Only after the live gate passes: connect the engine to Studio's desktop
-   workflow with explicit engine selection, diff review and test approval.
+4. Only after live evaluation: consider making the optional desktop lab the default coding workflow.
 
 The pilot deliberately does not install dependencies, auto-apply code, support
 SSH projects or silently replace the existing engine. The prior native
