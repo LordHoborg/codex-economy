@@ -74,6 +74,29 @@ class PilotTests(unittest.TestCase):
             self.assertTrue(gateway.failed)
         self.assertEqual(len(calls),1)
 
+    def test_route_failures_preserved_in_shareable_report(self):
+        class FailedRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                cb=kwargs["on_event"]
+                cb("route","fixture/local")
+                cb("editor_failure",{"model":"fixture/local","category":"http_429","provider_wide":True})
+                cb("editor_route_exhausted",{"estimated_input_tokens":100,"discovered_providers":["fixture"],"eligible_providers":["fixture"],"request_size_limited_providers":[],"untried_providers":[]})
+                raise ValueError("private diagnostic detail")
+        def fixture(args,cwd,env,**kwargs):
+            with self.assertRaises(urllib.error.HTTPError):
+                send(env["OPENAI_API_BASE"],env["OPENAI_API_KEY"],body())
+            return subprocess.CompletedProcess(args,0)
+        result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer",
+                                    executable=sys.executable,router=FailedRouter(),run_editor=fixture)
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertEqual(result["rounds"][0]["outcome"],"routing_failed")
+        self.assertEqual(result["routing_failures"],[{"stage":"edit","model":"fixture/local","category":"http_429","provider_wide":True}])
+        self.assertEqual(result["routing_exhausted"][0]["eligible_providers"],["fixture"])
+        diagnostics=result.pop("editor_diagnostics")
+        self.assertNotIn("private diagnostic detail",str(result))
+        self.assertIn("private diagnostic detail",str(diagnostics))
+        self.assertEqual(diff,b"")
+
     def test_proposal_and_original_source_guard(self):
         router=FakeRouter()
         def fixture(args,cwd,env,**kwargs):

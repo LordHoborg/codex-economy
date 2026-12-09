@@ -329,6 +329,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
     if router.mode!="free" or router.premium_left!=0 or router.public:
         raise ValueError("Pilot requires free/local routing and private-project consent.")
     route_attempts=[];rounds=[];diagnostics=[];excluded=set()
+    routing_failures=[];routing_exhausted=[]
     editor_requests=0;successful_responses=0;all_models=[]
     max_route_per_request=min(3,max(1,getattr(router,"attempts",3)))
     editor_route_limit=MAX_ROUTE_ATTEMPTS-(2 if independent_review else 0)
@@ -345,6 +346,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
             "attempted_models":list(dict.fromkeys(route_attempts)),
             "elapsed_seconds":round(time.monotonic()-started,2),
             "rounds":rounds,"editor_diagnostics":diagnostics,
+            "routing_failures":routing_failures,"routing_exhausted":routing_exhausted,
             "limits":{"rounds":MAX_EDITOR_ROUNDS,"editor_requests":MAX_GATEWAY_CALLS,
                       "route_attempts":MAX_ROUTE_ATTEMPTS}})
         return report,patch
@@ -367,7 +369,11 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
         round_start=len(route_attempts)
         def record_event(kind,value):
             if kind=="route":route_attempts.append(str(value))
-            if event:event(kind,value)
+            if kind=="editor_failure":
+                routing_failures.append({"stage":"edit",**value})
+            elif kind=="editor_route_exhausted":
+                routing_exhausted.append({"stage":"edit",**value})
+            elif event:event(kind,value)
         def route(prompt,limit):
             allowance=editor_route_limit-len(route_attempts)
             if allowance<=0 or cancelled.is_set() or stopped() or time.monotonic()-started>=MAX_PROCESS_SECONDS:
@@ -503,7 +509,11 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                     before=len(route_attempts)
                     def review_event(kind,value):
                         if kind=="route":route_attempts.append(str(value))
-                        if event:event(kind,value)
+                        if kind=="editor_failure":
+                            routing_failures.append({"stage":"review",**value})
+                        elif kind=="editor_route_exhausted":
+                            routing_exhausted.append({"stage":"review",**value})
+                        elif event:event(kind,value)
                     try:
                         review_prompt=semantic_review_prompt(task,approved,patch)
                         review=router.run(review_prompt,output_tokens=1200,task_hint="independent code review",

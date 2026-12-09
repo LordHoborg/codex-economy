@@ -38,6 +38,43 @@ class SmartTests(unittest.TestCase):
         self.assertEqual(r.last_model,second.id)
         self.assertEqual(events,[("route",second.id)])
 
+    def test_editor_failure_prefers_other_approved_provider_including_fallback(self):
+        from dataclasses import replace
+        router=smart.Router("free",0,False,attempts=2)
+        router.editor_mode=True
+        first=candidate("first",private=True)
+        other=smart.Candidate(first.provider,"other:free")
+        alternative=candidate("alternate",private=True)
+        alternative=smart.Candidate(replace(alternative.provider,access="fallback"),alternative.model)
+        unapproved=candidate("unapproved",private=False)
+        calls=[];events=[]
+        def complete(c,*args):
+            calls.append(c.provider.name)
+            if c.provider.name=="first":raise smart.Unavailable("Timeout waiting for completion; request may have been counted")
+            return "edit"
+        with patch.object(router,"candidates",return_value=[first,other,alternative,unapproved]),patch.object(smart,"score",side_effect=lambda c,*_:10 if c.provider.name=="first" else 0),patch.object(smart,"complete",side_effect=complete):
+            self.assertEqual(router.run("Edit source",on_event=lambda k,v:events.append((k,v))),"edit")
+        self.assertEqual(calls,["first","alternate"])
+        failures=[v for k,v in events if k=="editor_failure"]
+        self.assertEqual(len(failures),1)
+        self.assertEqual(failures[0]["category"],"timeout")
+
+    def test_editor_exhaustion_reports_fixed_categories_without_raw_errors(self):
+        router=smart.Router("free",0,False,attempts=2)
+        router.editor_mode=True
+        a=candidate("first",private=True)
+        b=candidate("second",private=True)
+        events=[]
+        with patch.object(router,"candidates",return_value=[a,b]),patch.object(smart,"complete",side_effect=smart.Unavailable("HTTP 503: private upstream details")):
+            with self.assertRaises(ValueError):
+                router.run("Edit source",on_event=lambda k,v:events.append((k,v)))
+        failures=[v for k,v in events if k=="editor_failure"]
+        self.assertEqual([x["category"] for x in failures],["http_503","http_503"])
+        exhausted=[v for k,v in events if k=="editor_route_exhausted"][0]
+        self.assertEqual(exhausted["eligible_providers"],["first","second"])
+        self.assertNotIn("private upstream details",str(failures))
+        self.assertNotIn("private upstream details",str(exhausted))
+
     def test_editor_ranking_uses_patch_and_test_outcomes_separately_from_api_health(self):
         r=smart.Router("free",0,False,attempts=1)
         first=candidate("first",private=True)

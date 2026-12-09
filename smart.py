@@ -80,6 +80,21 @@ class Unavailable(Exception):
         self.cooldown = cooldown
         self.provider_wide = provider_wide
 
+def editor_failure_category(reason):
+    """Fixed diagnostic codes only; never persist response text or credentials."""
+    reason=str(reason).casefold()
+    code=re.match(r"^http ([1-5]\d\d)\b",reason)
+    if code:return "http_"+code[1]
+    if reason.startswith("timeout waiting"):return "timeout"
+    if reason.startswith("dns lookup"):return "dns"
+    if reason.startswith("tls certificate"):return "tls"
+    if reason.startswith(("connection closed","connection or response failure")):return "connection"
+    if reason.startswith(("incomplete","empty completion","empty non-stream")):return "incomplete_completion"
+    if reason.startswith(("invalid completion","invalid provider response","provider returned invalid json")):return "invalid_response"
+    if reason.startswith("response too large"):return "response_limit"
+    if reason.startswith("missing api key"):return "missing_key"
+    return "unavailable"
+
 class RequestStopped(RuntimeError):
     """Cooperative local cancellation, never a provider failure."""
 
@@ -830,6 +845,7 @@ class Router:
         agent_transport_recovered=False
         attempted_providers=set()
         stream_recovered=False
+        editor_eligible=set();editor_size_limited=set()
         for attempt in range(self.attempts):
             check_stop()
             if time.monotonic()-started>240:
@@ -842,12 +858,14 @@ class Router:
             # Leave space for system framing and a usable response; preserve the task.
             rejected=[c for c in choices if c.provider.name=="groq" and c.model in GROQ_FREE_TPM and min(full_size,fallback_size)+512+256>GROQ_FREE_TPM[c.model]]
             if rejected:
+                if editor_mode:editor_size_limited.update(c.provider.name for c in rejected)
                 note="Groq: even the available reduced context exceeds its estimated free-tier request budget" if agent_tools else "Groq: current prompt exceeds estimated free-tier request budget; use a larger eligible provider or shorten the task"
                 if note not in failures:failures.append(note)
                 choices=[c for c in choices if c not in rejected]
             if not choices:
                 break
             free = [c for c in choices if not c.premium]
+            if editor_mode:editor_eligible.update(c.provider.name for c in free)
             paid = [c for c in choices if c.premium]
             primary = [c for c in free if c.provider.access != "fallback"]
             fallback = [c for c in free if c.provider.access == "fallback"]
@@ -877,6 +895,14 @@ class Router:
                     if x.id in getattr(self,"agent_stalled_models",()):base-=5
                     elif x.id==getattr(self,"agent_preferred_model",""):base+=3
                 return base,x.id
+            # Keep the first-choice ranking, but after a failed editor request
+            # try a different eligible free connection before another model on
+            # the same service (including an explicitly permitted fallback).
+            if editor_mode and attempted_providers:
+                fresh=[x for x in pool if x.provider.name not in attempted_providers and not x.premium]
+                if not fresh:
+                    fresh=[x for x in free if x.provider.name not in attempted_providers]
+                if fresh:pool=fresh
             # Prefer independent connections before exhausting one provider.
             if agent_tools:
                 fresh=[x for x in pool if x.provider.name not in attempted_providers]
@@ -1027,6 +1053,8 @@ class Router:
                 if not agent_tools:value = validate(answer) if validate else answer
             except Unavailable as e:
                 check_stop()
+                if editor_mode and on_event:
+                    on_event("editor_failure",{"model":c.id,"category":editor_failure_category(e),"provider_wide":e.provider_wide})
                 record(self.health, c, False, time.monotonic() - start, e.cooldown, e.provider_wide,reason=str(e))
                 if str(e).startswith("HTTP 413"):
                     if fallback_prompt and selected_prompt==prompt and fallback_size<full_size:
@@ -1042,6 +1070,8 @@ class Router:
                 continue
             except ValueError as exc:
                 check_stop()
+                if editor_mode and on_event:
+                    on_event("editor_failure",{"model":c.id,"category":"validation_failed","provider_wide":False})
                 reason=str(exc)[:240] if isinstance(exc,ActionValidationError) else "response validation failed"
                 if agent_tools and isinstance(exc,ActionValidationError):
                     agent_reason=reason
@@ -1065,6 +1095,13 @@ class Router:
             return value
         check_stop()
         not_tried=[c for c in candidates if c.id not in tried and (not images or c.vision) and eligible(c,self.health,self.public,self.mode,self.premium_left,min(full_size,fallback_size))]
+        if editor_mode and on_event:
+            on_event("editor_route_exhausted",{
+                "estimated_input_tokens":min(full_size,fallback_size),
+                "discovered_providers":sorted({c.provider.name for c in candidates if not c.premium}),
+                "eligible_providers":sorted(editor_eligible),
+                "request_size_limited_providers":sorted(editor_size_limited),
+                "untried_providers":sorted({c.provider.name for c in not_tried if not c.premium})})
         if agent_tools and not_tried:
             failures.append("Untried eligible candidates at decision stop: "+", ".join(sorted({c.provider.name for c in not_tried})))
         notes=list(dict.fromkeys(getattr(self,"discovery_notes",[])+failures)) if agent_tools else list(dict.fromkeys(failures+getattr(self,"discovery_notes",[])))
