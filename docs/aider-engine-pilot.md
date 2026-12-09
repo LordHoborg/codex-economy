@@ -54,10 +54,21 @@ tests, URL detection and analytics are disabled. The bridge is NOT an OS
 sandbox; do not use an untrusted Aider installation or treat its process as
 security-isolated from your operating system.
 
-The gateway accepts text completions only, at most four editor requests with
-up to three Studio routing attempts per request. A failed routing decision
-stops further upstream requests. This does not bypass provider quotas or
-promise zero charges beyond Studio's existing free-account policies. It
+The gateway accepts complete text responses only. A no-change or invalid-edit
+round may be retried on a fresh copy using a different eligible model; the
+entire task is limited to three editing rounds, four editor requests, six
+upstream routing attempts and a bounded editor runtime. Transport exhaustion
+or editor execution failure stops the task. This does not bypass provider
+quotas or promise zero charges beyond Studio's existing free-account policies.
+
+The report lists each round's model IDs, edit-block counts and actual outcome.
+The separate Private model and Aider diagnostics panel contains bounded local
+excerpts of model responses and editor output. They may include project source
+and should be reviewed before sharing; they are not sent back to models or
+stored in routing statistics. CLI users can request them with --show-diagnostics.
+Coding-specific ranking is informed by prior proposals and independent tests,
+not merely successful HTTP responses; a mixed-model round is not credited to
+an individual model. It
 preserves message order and role labels in the existing Router text interface,
 rather than sending native role-separated messages. That translation is a
 compatibility limitation to evaluate.
