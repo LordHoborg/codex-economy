@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.2 — Agent recovery and persistent discovery
+
+- Recover bounded directory and large-file inspection failures without a new model decision.
+- Preserve directory and range discovery across model switches; suppress repeated scans without discarding real source results.
+- Keep recent historical requirements in compact context, narrow oversized read requests, and resolve local working-directory spelling before automatic command policy checks.
+- Detect premature generic handoffs and unsupported completion claims, retain command failure diagnostics, and preserve explicit approval boundaries.
+- Add regression coverage for recovery, stalled decisions, Persian continuation and context retention.
+
 ## 0.23.1 — Effective access and partial file editing
 
 - Record effective link and access facts, reject explicit contradictory unlinked-workspace reports after successful tools, and display concrete tool errors.
