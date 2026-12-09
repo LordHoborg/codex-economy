@@ -273,6 +273,19 @@ def perform(q):
         return {"ok":True,**read(p)}
     if op=="read_range":
         return read_range(path_for(root,q["path"]),q["start"],q["end"])
+    if op=="apply_reviewed_candidate":
+        # Internal local-chat operation only; never advertised to models.
+        # Every reference used by the editor/reviewer must still match.
+        p=path_for(root,q["path"])
+        if not p.is_file():fail("Reviewed target no longer exists.")
+        guards=q.get("guards")
+        if not isinstance(guards,dict) or not 1<=len(guards)<=8 or guards.get(q["path"])!=q["expected"]:
+            fail("Invalid reviewed source guard.")
+        for name,digest in guards.items():
+            ref=path_for(root,name)
+            if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest) or read(ref,32000)["sha256"]!=digest:
+                fail("Reviewed source or tests changed; generate a new proposal.")
+        return atomic_replace(root,q,p,q["text"],32000)
     if op=="write":
         return atomic_replace(root,q,path_for(root,q["path"]),q["text"],MAX_FILE)
     if op=="patch":
@@ -584,8 +597,11 @@ def _parse_action(answer,scope,reads,counts):
     raise ValueError("Unknown action. Choose a defined operation or final.")
 
 def transport(scope,action):
-    if action["op"] in ("mkdir","write","patch") and not scope["write"]:
+    if action["op"] in ("mkdir","write","patch","apply_reviewed_candidate") and not scope["write"]:
         raise ValueError("File mutation is not authorized.")
+    if action["op"]=="apply_reviewed_candidate":
+        if scope["kind"]!="local" or not scope.get("pinned") or economy.SECRET.search(action.get("text","")):
+            raise ValueError("Reviewed candidate requires a pinned local write scope and non-sensitive text.")
     q={"root":scope["root"],**action,"require_canonical":scope.get("pinned",False)}
     if action["op"]=="terminal":
         if not scope.get("full") or not (scope.get("approved_terminal") or automatic_command(scope,action["argv"],action["cwd"])):raise ValueError("Exact terminal approval is required.")
@@ -619,7 +635,7 @@ def transport(scope,action):
     # Tool output is untrusted reference; no known secret patterns are forwarded.
     if economy.SECRET.search(json.dumps(value,ensure_ascii=False)):
         return {"ok":False,"error":"Possible secret in tool result; output withheld. Inspect locally.","withheld":True,
-                "uncertain":action["op"] in ("write","patch","command","terminal")}
+                "uncertain":action["op"] in ("write","patch","apply_reviewed_candidate","command","terminal")}
     return value
 
 def journal_path(run_id):

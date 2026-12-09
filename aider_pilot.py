@@ -302,7 +302,7 @@ def editor_command(executable,home,gateway,names,task,reference_names=()):
     for name in reference_names:args.extend(["--read",name])
     return args
 
-def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.run,event=None,acceptance_names=(),reference_names=(),independent_review=False):
+def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.run,event=None,acceptance_names=(),reference_names=(),independent_review=False,stopped=lambda:False,candidate_sink=None):
     if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
         raise ValueError("Provide a bounded, non-sensitive coding task.")
     executable=executable or quality_tools.find_tool("aider")
@@ -354,12 +354,15 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
             except OSError:report["editor_statistics_saved"]=False
     for round_number in range(1,MAX_EDITOR_ROUNDS+1):
         remaining=MAX_PROCESS_SECONDS-(time.monotonic()-started)
+        if stopped():
+            report["status"]="stopped"
+            return finish()
         if remaining<=0 or editor_requests>=MAX_GATEWAY_CALLS or len(route_attempts)>=editor_route_limit:
             break
         if any(read_checked(root,name)!=raw for name,raw in approved.items()):
             raise ValueError("Original source changed during editing; discard the stale proposal.")
         cancelled=threading.Event()
-        router.stop_requested=cancelled.is_set
+        router.stop_requested=lambda:cancelled.is_set() or stopped()
         router.editor_excluded_models=set(excluded)
         round_start=len(route_attempts)
         def record_event(kind,value):
@@ -367,7 +370,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
             if event:event(kind,value)
         def route(prompt,limit):
             allowance=editor_route_limit-len(route_attempts)
-            if allowance<=0 or cancelled.is_set() or time.monotonic()-started>=MAX_PROCESS_SECONDS:
+            if allowance<=0 or cancelled.is_set() or stopped() or time.monotonic()-started>=MAX_PROCESS_SECONDS:
                 raise ValueError("Global editor routing budget exhausted.")
             router.attempts=min(max_route_per_request,allowance)
             before=len(route_attempts)
@@ -417,6 +420,10 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                 diagnostics.append({"round":round_number,"responses":gateway.responses,
                                     "editor_output":editor_output,"routing_error":gateway.failure_reason})
                 report["editor_exit"]=proc.returncode
+                if stopped():
+                    row["outcome"]="stopped"
+                    report["status"]="stopped"
+                    return finish()
                 if timed_out or not gateway_idle:
                     row["outcome"]="timeout"
                     report["status"]="blocked"
@@ -490,7 +497,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                 if event:event("context","Reviewing proposed change with an independent model")
                 reviewer_excluded=set(excluded)
                 router.editor_excluded_models=reviewer_excluded
-                router.stop_requested=lambda:time.monotonic()-started>=MAX_PROCESS_SECONDS
+                router.stop_requested=lambda:stopped() or time.monotonic()-started>=MAX_PROCESS_SECONDS
                 router.attempts=min(2,MAX_ROUTE_ATTEMPTS-len(route_attempts))
                 if router.attempts>0 and not router.stop_requested():
                     before=len(route_attempts)
@@ -517,8 +524,14 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                 # Check once more after independent review before returning a patch.
                 if any(read_checked(root,n)!=raw for n,raw in approved.items()):
                     raise ValueError("Original source changed during editing; discard the stale proposal.")
+            if stopped():
+                row["outcome"]="stopped"
+                report["status"]="stopped"
+                return finish()
             row["outcome"]=report["status"]
             score_round(row["models"],report["status"],report["acceptance"]["status"])
+            if candidate_sink is not None:
+                candidate_sink(dict(approved),dict(after))
             return finish(patch)
     return finish()
 
