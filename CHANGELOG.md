@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.9 — Automatic NVIDIA free chat discovery
+
+- Enable account-confirmed automatic NVIDIA discovery from live model IDs and positive public endpoint evidence, excluding non-chat and retired models.
+- Add a dated fallback snapshot of verified official hosted chat models, bounded anonymous public model-page checks, and native agent tool support for documented NVIDIA models.
+- Preserve manual allowlists, free-only attestation and private-data trust; no inference during discovery.
+
+
 ## 0.22.8 — NVIDIA onboarding and progress tracking
 
 - Accept NVIDIA key-only saves and guide users through official catalog lookup, model approval and free-only verification without sending inference.

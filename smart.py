@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
+from functools import lru_cache
+from html.parser import HTMLParser
 import datetime as dt
 import json
 import socket
@@ -45,6 +47,25 @@ CF_FREE_AUTO = {"@cf/google/gemma-4-26b-a4b-it":262144,
 CF_PAID_ONLY = frozenset(("@cf/moonshotai/kimi-k2.6","@cf/moonshotai/kimi-k2.7-code",
     "@cf/zai-org/glm-5.2","@cf/zai-org/glm-5.3","@cf/zai-org/glm-5.3-flash",
     "@cf/deepseek-ai/deepseek-v4-flash-0731","@cf/deepseek-ai/deepseek-v4-pro-0813"))
+# NVIDIA public model pages checked 2026-12-09: exact hosted chat IDs,
+# available Free Endpoint, text input/output and supported function calling.
+# This snapshot is a bounded fallback, not proof of an account's entitlement.
+NV_FREE_CHECKED=dt.date(2026,12,9)
+NV_FREE_CHAT={
+    "nvidia/nemotron-3.5-super-vl-120b-a12b":262144,
+    "nvidia/nemotron-3.5-lightning-30b-a3b":1048576,
+    "nvidia/nemotron-3-ultra-550b-a55b":1048576,
+    "nvidia/nemotron-3.5-bolt-e4b":65536,
+    "moonshotai/kimi-k3.1-pro":1048576,
+    "mistralai/mistral-large-4-1t-a52b":262144,
+    "minimaxai/minimax-m3.1-flash":262144,
+    "stepfun-ai/step-5-preview":1048576,
+    "z-ai/glm-5.3-flash":1048576,
+    "poolside/laguna-xs-2.1":262144,
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning":262144,
+}
+NV_RETIRED=frozenset(("deepseek-ai/deepseek-v4.1-flash","nvidia/deepseek-v4.1-flash"))
+NV_NON_CHAT=re.compile(r"embed|rerank|guard|moderation|content[-_.]?safety|transcrib|whisper|(?:^|[-_/])tts(?:$|[-_/])|(?:^|[-_/])asr(?:$|[-_/])|speech|gliner|kumo|protein|cosmos|ising|(?:^|[-_/])ocr(?:$|[-_/])|parse|translate|image[-_]edit|video[-_]detector|sparsedrive|bevformer",re.I)
 GROQ_FREE_TPM = {"qwen/qwen3.8-27b":8000,"openai/gpt-oss-20b":8000,"openai/gpt-oss-120b":8000}
 MAX_CONTEXT = 110000
 MAX_OUTPUT = 4096
@@ -67,10 +88,11 @@ class ActionValidationError(ValueError):
 AGENT_NATIVE_MODELS={
     "cloudflare":frozenset(("@cf/google/gemma-4-26b-a4b-it","@cf/openai/gpt-oss-20b","@cf/zai-org/glm-4.7-flash")),
     "groq":frozenset(("openai/gpt-oss-20b","openai/gpt-oss-120b")),
+    "nvidia":frozenset(NV_FREE_CHAT),
 }
 
 def native_agent_supported(candidate):
-    return not candidate.premium and candidate.model in AGENT_NATIVE_MODELS.get(candidate.provider.name,())
+    return not candidate.premium and (candidate.model in AGENT_NATIVE_MODELS.get(candidate.provider.name,()) or (candidate.provider.name=="nvidia" and candidate.native_tools))
 
 @dataclass(frozen=True)
 class Provider:
@@ -104,6 +126,7 @@ class Candidate:
     model: str
     context: int = 0
     vision: bool = False
+    native_tools: bool = False
 
     @property
     def id(self):
@@ -149,8 +172,8 @@ def parse_provider(name, spec):
     if billing in ("paid", "local") and not models:
         raise ValueError("Paid and local providers require an explicit model allowlist.")
     auto = spec.get("auto_discover") is True
-    if auto and name not in ("groq", "cloudflare"):
-        raise ValueError("Automatic discovery is supported for confirmed Groq and Cloudflare free-only accounts.")
+    if auto and name not in ("groq", "cloudflare", "nvidia"):
+        raise ValueError("Automatic discovery is supported for confirmed Groq, NVIDIA and Cloudflare free-only accounts.")
     if billing == "verified-free" and not models and not auto:
         raise ValueError("Direct free-tier providers require an approved model allowlist or supported free-account discovery.")
     if billing == "subscription":
@@ -337,6 +360,87 @@ def transport(provider, endpoint, body=None):
     finally:
         usage.finish(call,provider.name,state,reported,observed_headers)
 
+class _VisibleModelPage(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts=[]
+        self.hidden=[]
+    def handle_starttag(self,tag,attrs):
+        if tag in ("script","style","template","noscript"):self.hidden.append(tag)
+        elif not self.hidden and tag in ("div","p","li","dd","dt","h1","h2","h3","br","section","tr","td","pre"):
+            self.parts.append(" ")
+    def handle_endtag(self,tag):
+        if self.hidden and tag==self.hidden[-1]:self.hidden.pop()
+        elif not self.hidden and tag in ("div","p","li","dd","dt","h1","h2","h3","section","tr","td","pre"):
+            self.parts.append(" ")
+    def handle_data(self,data):
+        if not self.hidden:self.parts.append(data)
+
+def nvidia_page_evidence(html,model):
+    """Positive evidence only: fixed public page, exact chat example and availability.
+    Unknown page layouts or missing metadata fail closed, never trigger inference.
+    """
+    parser=_VisibleModelPage()
+    parser.feed(html)
+    text=" ".join("".join(parser.parts).split())
+    availability=re.search(r"Model Availability\s+Free Endpoint\s+(Available|Deprecated|Not available)\b",text,re.I)
+    if not availability:return None
+    if availability.group(1).lower()!="available":return (False,0,False)
+    if not re.search(r"Input Modalities\s+[^:]{0,80}\bText\b[^:]{0,60}\s+Output Modalities\s+Text\b",text,re.I):
+        return None
+    if "https://integrate.api.nvidia.com/v1" not in text:return None
+    if not ("chat.completions.create" in text or "/v1/chat/completions" in text):return None
+    if not re.search(r"""["']?model["']?\s*[:=]\s*["']\s*"""+re.escape(model)+r"""\s*["']""",text):return None
+    m=re.search(r"Context Length\s+([0-9]+(?:\.[0-9]+)?)\s*([KM])?\b",text,re.I)
+    context=int(float(m[1])*({"K":1024,"M":1048576}.get((m[2] or "").upper(),1))) if m else 0
+    return (True,min(context,2097152),bool(re.search(r"Function Calling\s+Supported\b",text,re.I)))
+
+@lru_cache(maxsize=512)
+def nvidia_public_evidence(model,hour):
+    # No account key, private content, arbitrary URL, redirects or inference.
+    # Strictly two safe path components. The time bucket bounds metadata caching.
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}",model):return None
+    url="https://build.nvidia.com/"+model
+    req=urllib.request.Request(url,headers={"Accept":"text/html","User-Agent":"codex-economy/0.22.9"})
+    try:
+        opener=urllib.request.build_opener(economy.NoRedirect(),urllib.request.ProxyHandler({}))
+        with opener.open(req,timeout=4) as response:
+            if "text/html" not in response.headers.get("Content-Type",""):return None
+            raw=response.read(4_000_001)
+        if len(raw)>4_000_000:return None
+        return nvidia_page_evidence(raw.decode("utf-8"),model)
+    except (OSError,ValueError,UnicodeError,urllib.error.URLError,http.client.HTTPException):
+        return None
+
+def nvidia_auto_candidates(provider,data):
+    if not isinstance(data,list):return []
+    items={}
+    for item in data:
+        if not isinstance(item,dict):continue
+        model=item.get("id")
+        if not isinstance(model,str) or not MODEL.fullmatch(model) or model in NV_RETIRED or NV_NON_CHAT.search(model):continue
+        if item.get("active") is False or item.get("deprecated") is True:continue
+        # Reject explicit non-free or non-chat metadata even for snapshot entries.
+        if item.get("free_endpoint") is False or item.get("is_free") is False:continue
+        if item.get("type") in ("embedding","rerank","image","audio","moderation"):continue
+        items.setdefault(model,item)
+    result=[]
+    unknown=[]
+    snapshot_fresh=0<=(dt.date.today()-NV_FREE_CHECKED).days<=30
+    for model,item in items.items():
+        if model in NV_FREE_CHAT and snapshot_fresh:
+            result.append(Candidate(provider,model,NV_FREE_CHAT[model],False,True))
+        else:
+            unknown.append(model)
+    # Live checks expand beyond the bundled snapshot, with a bounded number
+    # per refresh and per-hour cache. Unknown and unverified IDs stay excluded.
+    hour=int(time.time()//3600)
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        for model,evidence in zip(unknown[:32],executor.map(lambda m:nvidia_public_evidence(m,hour),unknown[:32])):
+            if evidence and evidence[0]:
+                result.append(Candidate(provider,model,evidence[1],False,evidence[2]))
+    return result
+
 def discover(provider):
     if not provider.enabled():
         return []
@@ -356,6 +460,8 @@ def discover(provider):
     data = reply.get("result", []) if provider.name == "cloudflare" else reply.get("data", [])
     if not isinstance(data, list):
         return []
+    if provider.name=="nvidia" and provider.auto_discover and not provider.models:
+        return nvidia_auto_candidates(provider,data)
     result = []
     for item in data:
         if not isinstance(item, dict):
@@ -778,7 +884,7 @@ class Router:
                             # Retry generation only, never an executed operation. One extra
                             # streaming request per decision across all candidates.
                             if (c.premium or agent_transport_recovered or e.provider_wide
-                                    or c.provider.name not in ("cloudflare","groq")
+                                    or c.provider.name not in ("cloudflare","groq","nvidia")
                                     or time.monotonic()-started>120
                                     or not reason.startswith(("connection closed before complete","timeout waiting for","provider returned invalid json or text encoding"))):
                                 raise

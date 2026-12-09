@@ -506,7 +506,7 @@ class Application:
             return connections.catalog()
         if action == "direct-catalog":
             try:
-                return {"models":connections.direct_catalog(data["name"],data.get("account_id",""))}
+                return {"models":connections.direct_catalog(data["name"],data.get("account_id",""),data.get("eligible_only") is True)}
             except smart.Unavailable as exc:
                 raise ValueError(str(exc)) from None
         if action == "connect-key":
@@ -537,9 +537,7 @@ class Application:
             models = [m.strip() for m in data.get("models", "").split(",") if m.strip()]
             # NVIDIA catalog access and inference authorization are separate.
             # A key-only save must not require a model ID or free-tier attestation.
-            if name=="nvidia" and not models:
-                if data.get("auto") is True:
-                    raise ValueError("NVIDIA requires explicitly approved model IDs; automatic inference discovery is not supported.")
+            if name=="nvidia" and not models and not (data.get("auto") is True and data.get("confirm_free") is True):
                 key=data.get("key","")
                 if key:
                     connections.save_key(name,key,data.get("remember") is True)
@@ -548,7 +546,7 @@ class Application:
                     raise ValueError("Enter or select an NVIDIA API key first.")
                 return {"ok":True,"pending_models":True,"name":name,
                         "profile":profiles.active_id(name),
-                        "note":"Key available. Fetch the catalog and approve eligible models before enabling new inference settings."}
+                        "note":"Key available. Confirm free-only access and enable automatic discovery, or manually approve eligible model IDs before enabling inference."}
             verified = ""
             if name in ("groq", "nvidia", "cloudflare"):
                 if data.get("confirm_free") is not True:

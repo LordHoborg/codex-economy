@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.22.8 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.22.9 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,12 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.22.9 — automatic NVIDIA discovery
+
+NVIDIA can discover free text/chat models automatically after the user confirms a free-only developer account. Keep Model IDs empty and enable Automatic discovery; existing manual allowlists still restrict routing. Studio intersects the live authenticated /models catalog with a dated snapshot of official free hosted chat endpoints (2026-12-09, expires after 30 days), and checks additional IDs against bounded public NVIDIA model-page metadata without credentials or inference. New models require positive availability, exact hosted chat example and text input/output; non-chat, explicitly inactive, retired or unknown entries are excluded. The known snapshot is not a live guarantee of current price or account entitlement. Public HTML checks are best effort and fail closed on layout changes, timeouts or missing evidence; the user may still manually approve verified models. Public model-page checks are capped at 32 IDs per refresh with a per-hour cache; official account catalog remains required. Native agent tools are enabled for documented supported NVIDIA models; usage, account verification, cooldown, private trust and free-only guards remain unchanged.
+
+Sources: https://build.nvidia.com/models?page=1&pageSize=96 ; https://docs.api.nvidia.com/nim/docs/product ; official individual model pages under https://build.nvidia.com/ (including nvidia/nemotron-3.5-super-vl-120b-a12b, nvidia/nemotron-3.5-lightning-30b-a3b and nvidia/nemotron-3-ultra-550b-a55b). The deprecated DeepSeek v4.1 Flash endpoint is excluded from automatic discovery.
 
 ## Version 0.22.8 — NVIDIA key-first setup
 

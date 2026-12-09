@@ -318,8 +318,32 @@ class SmartTests(unittest.TestCase):
                 {"id": "inactive", "active": False, "context_window": 32000}
             ]}):
                 self.assertEqual([x.model for x in smart.discover(p)], ["coding-model"])
-        with self.assertRaises(ValueError):
-            smart.parse_provider("nvidia", {"auto_discover": True})
+        p=smart.parse_provider("nvidia",{"auto_discover":True})
+        self.assertFalse(p.enabled()) # no current free-only account attestation
+
+    def test_nvidia_auto_matches_live_catalog_and_excludes_nonchat(self):
+        with patch.dict(os.environ,{"NVIDIA_API_KEY":"fixture-key"}):
+            p=smart.parse_provider("nvidia",{"auto_discover":True,"verified_until":str(dt.date.today())})
+            known="nvidia/nemotron-3.5-lightning-30b-a3b"
+            with patch.object(smart,"NV_FREE_CHECKED",dt.date.today()),patch.object(smart,"nvidia_public_evidence",side_effect=lambda m,h:(True,32000,True) if m=="vendor/new-chat" else None) as evidence,patch.object(smart,"transport",return_value={"data":[
+                {"id":known},{"id":"vendor/new-chat"},{"id":"vendor/unknown"},{"id":"nvidia/nemotron-3.5-embed-1b"},
+                {"id":"deepseek-ai/deepseek-v4.1-flash"},{"id":"nvidia/nemotron-3-ultra-550b-a55b","active":False},
+                {"id":"nvidia/nemotron-3.5-bolt-e4b","free_endpoint":False}
+            ]}) as request:
+                candidates=smart.discover(p)
+            self.assertEqual({c.model for c in candidates},{known,"vendor/new-chat"})
+            self.assertTrue(all(not c.premium and smart.native_agent_supported(c) for c in candidates))
+            self.assertEqual(request.call_args.args[1],"/models")
+            self.assertEqual(evidence.call_count,2)
+
+    def test_nvidia_public_page_requires_exact_free_hosted_chat_evidence(self):
+        model="vendor/new-chat"
+        page='<h3>Specifications</h3><div>Context Length</div><div>32K</div><div>Input Modalities</div><div>Text, Image</div><div>Output Modalities</div><div>Text</div><h3>Capabilities</h3><div>Function Calling</div><div>Supported</div><h3>Model Availability</h3><div>Free Endpoint</div><div>Available</div><pre>client=OpenAI(base_url="https://integrate.api.nvidia.com/v1"); client.chat.completions.create(model="vendor/new-chat")</pre>'
+        self.assertEqual(smart.nvidia_page_evidence(page,model),(True,32768,True))
+        self.assertEqual(smart.nvidia_page_evidence(page.replace("Free Endpoint</div><div>Available","Free Endpoint</div><div>Deprecated"),model),(False,0,False))
+        self.assertIsNone(smart.nvidia_page_evidence(page,"vendor/different"))
+        self.assertIsNone(smart.nvidia_page_evidence(page.replace("Output Modalities</div><div>Text","Output Modalities</div><div>Embedding"),model))
+        self.assertIsNone(smart.nvidia_page_evidence("<script>"+page+"</script>",model))
 
     def test_probe_never_uses_premium(self):
         with patch.object(smart.Router, "candidates", return_value=[candidate("free"), candidate("paid", "paid")]), patch.object(

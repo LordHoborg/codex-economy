@@ -42,6 +42,18 @@ class LongChatTests(unittest.TestCase):
             self.assertEqual(result["saved"]["models"],["fixture/model-a"])
             self.assertFalse(result["saved"]["auto"])
 
+    def test_nvidia_auto_setup_requires_attestation_and_no_manual_models(self):
+        app=desktop.Application()
+        with patch.dict(os.environ,{"NVIDIA_API_KEY":"fixture-nvidia-key"}),patch.object(smart,"transport") as send:
+            pending=app.dispatch({"action":"setup","name":"nvidia","models":"","auto":True})
+            self.assertTrue(pending["pending_models"])
+            self.assertNotIn("nvidia",{p.name for p in smart.providers()})
+            saved=app.dispatch({"action":"setup","name":"nvidia","models":"","auto":True,"confirm_free":True})
+            self.assertTrue(saved["saved"]["ready"])
+            self.assertTrue(saved["saved"]["auto"])
+            self.assertEqual(saved["saved"]["models"],[])
+            send.assert_not_called()
+
     def test_explicit_models_saved_and_read_back(self):
         app=desktop.Application()
         result=app.dispatch({"action":"setup","name":"cloudflare","models":", ".join(self.ids),"account_id":"a"*32,"confirm_free":True,"private":True,"auto":False})

@@ -159,7 +159,7 @@ def catalog():
     return {"models":models[:500],"authentication":auth,
             "note":"OpenRouter catalog prices do not establish direct-provider eligibility."}
 
-def direct_catalog(name, account_id=""):
+def direct_catalog(name, account_id="", eligible_only=False):
     """Read the selected official provider catalog without creating an inference request."""
     if name not in ("groq","nvidia","cloudflare"):
         raise ValueError("Choose Groq, NVIDIA or Cloudflare.")
@@ -173,6 +173,8 @@ def direct_catalog(name, account_id=""):
         url += "/" + account_id + "/ai/v1"
     p = smart.Provider(name,url,env,billing,profile=profiles.active_id(name))
     reply = smart.transport(p,"/models")
+    if name=="nvidia" and eligible_only:
+        return sorted(c.model for c in smart.nvidia_auto_candidates(p,reply.get("data",[])))
     models=[]
     for item in reply.get("result" if name=="cloudflare" else "data",[]):
         if not isinstance(item,dict):

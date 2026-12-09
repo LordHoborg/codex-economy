@@ -35,6 +35,10 @@ In 0.22.3 a premature write may become a read of the same validated project-rela
 
 Native tools are local proposals only. The same strict action validator and permission gates apply to native and text actions. A single fenced JSON object is accepted; no substring extraction or duplicate keys. Repair prompts carry fixed local validation errors, not raw rejected output. Native compatibility fallback is bounded and does not retry quota or authorization failures. Receipts store rejection metadata, not rejected source text.
 
+## NVIDIA auto discovery (0.22.9)
+
+Automatic discovery requires current free-only account attestation and live authenticated catalog membership. Public model pages are read anonymously, from a fixed HTTPS host without redirects, with bounded response size and caching. No credentials or conversation data are sent to those pages. Unknown entries require positive free endpoint and hosted chat evidence; missing evidence fails closed. Public metadata or a dated snapshot cannot independently guarantee account-level charges or entitlement.
+
 ## Agent budget (0.22.7)
 
 Progress may extend the current authorized run up to 64 model decisions; no additional permissions are conferred. Exact denied commands are not re-approved automatically. Repeated operations are bounded and uncertain execution outcomes still stop the run. The decision budget is not a token/cost guarantee; free-only routing remains enforced.
