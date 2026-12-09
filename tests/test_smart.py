@@ -23,6 +23,37 @@ class SmartTests(unittest.TestCase):
         self.addCleanup(self.env.stop)
         self.addCleanup(self.temp.cleanup)
 
+    def test_editor_routing_excludes_previous_models_and_requires_complete_answer(self):
+        r=smart.Router("free",0,False,attempts=2)
+        first=candidate("first",private=True)
+        second=candidate("second",private=True)
+        r.editor_mode=True
+        r.editor_excluded_models={first.id}
+        events=[]
+        with patch.object(r,"candidates",return_value=[first,second]),patch.object(smart,"complete",return_value="edit") as complete:
+            self.assertEqual(r.run("Edit source",on_event=lambda k,v:events.append((k,v))),"edit")
+            complete.assert_called_once()
+            self.assertEqual(complete.call_args.args[0],second)
+            self.assertFalse(complete.call_args.kwargs.get("allow_partial",False))
+        self.assertEqual(r.last_model,second.id)
+        self.assertEqual(events,[("route",second.id)])
+
+    def test_editor_ranking_uses_patch_and_test_outcomes_separately_from_api_health(self):
+        r=smart.Router("free",0,False,attempts=1)
+        first=candidate("first",private=True)
+        second=candidate("second",private=True)
+        r.editor_mode=True
+        smart.record_editor_outcome(r.health,[first.id],"no_change")
+        smart.record_editor_outcome(r.health,[second.id],"proposal","passed")
+        self.assertEqual(r.health[first.id]["editor_no_change"],1)
+        self.assertEqual(r.health[second.id]["editor_test_ok"],1)
+        self.assertNotIn("failure",r.health[first.id])
+        smart.record_editor_outcome(r.health,[first.id,second.id],"proposal","passed")
+        self.assertEqual(r.health[second.id]["editor_checked"],1)
+        with patch.object(r,"candidates",return_value=[first,second]),patch.object(smart,"complete",return_value="edit") as complete:
+            self.assertEqual(r.run("Edit source"),"edit")
+            self.assertEqual(complete.call_args.args[0],second)
+
     def test_agent_native_tool_proposal_and_local_repair(self):
         import agent_runtime
         c=smart.Candidate(smart.Provider("cloudflare","https://example.test","","catalog",private=True),"@cf/zai-org/glm-4.7-flash")
