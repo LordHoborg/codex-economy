@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.0 — Focused coding from ordinary chat
+
+- Route a recognized edit of one named existing local Python file directly to Aider from normal linked write-enabled chat. Select direct local imports as bounded read-only context without a planning-model call. No automatic fallback to the old discovery loop when this specialist fails.
+- Require real patch replay, syntax and Ruff checks and a distinct-model review before offering the exact patch in the existing in-chat approval panel. Approval is single-use; the original and reference hashes are rechecked before an atomic verified write.
+- When the user requests tests and a matching existing test is unambiguous and permitted by the saved scope, show the exact test command alongside the patch and execute it only after approval. Report passing test cases, failures, unavailable tests or uncertain execution distinctly; no tests means no verified completion.
+- Preserve the native agent for other tasks, read-only and SSH scopes. Add normal-chat end-to-end tests, including actual Aider with deterministic simulated model responses and a real project test command.
+
 ## 0.24.4 — Bounded focused execution
 
 - For a write task that explicitly names one existing project-relative Python file, prefetch its complete bounded source and exact hash once, without an inference request; preserve that source in every routing context until a write or command invalidates it.

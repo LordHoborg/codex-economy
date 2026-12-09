@@ -5,6 +5,31 @@ Studio still owns free/local routing, connection-specific private-source
 consent and provider usage accounting. Aider owns the edit format and editing
 of a temporary copy of explicitly selected existing files.
 
+## Focused edits in ordinary chat (0.25.0)
+
+With a linked local project and write access, ask normal chat to fix an existing
+Python file by its project-relative name, optionally requesting tests.
+For example: "Fix studio/ai.py and run tests." The specialized route uses
+Aider directly, selects bounded direct imports as read-only context, and
+requires independent review, syntax checks, Git replay and Ruff checks before
+showing an exact patch for approval in the chat. The approved provider/private
+source scope is unchanged. No source is modified until you approve the patch.
+
+If a single conventional existing test or an explicit test_*.py is identified
+and authorized by the saved command policy, the approval also displays the
+exact local test command. Test execution uses existing project permissions
+and is not an OS sandbox; dependencies must already be available. The chat
+reports an independently verified file write and observed passing test cases
+separately. A missing test, test failure or unavailable reviewer is not a
+successful task completion. A failed or declined candidate does not restart
+the old inspection loop. All proposal and execution receipts remain local.
+
+This direct route is intentionally limited to one named existing local Python
+file (up to 32 KB), direct approved dependencies and the existing 48 KB context
+budget. Multi-file changes, new files, SSH and other task types still use the
+prior workflow. The separate lab remains available for explicitly selected
+multi-file proposals and restricted Docker acceptance.
+
 ## Why this experiment
 
 The native agent consumed 53 model-request attempts without a verified write
