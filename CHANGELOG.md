@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.2 — Context-aware patch review
+
+- Discover direct local Python imports without model calls; suggest explicitly approved read-only reference files within the existing context budget.
+- Include these references in Aider and optional isolated acceptance tests, reject modified references and unexpected new non-hidden files, and recheck all approved source for staleness.
+- Preserve source newline conventions to avoid full-file replacement diffs and ignore line-ending-only changes.
+- Reserve two of six global route attempts for an optional distinct-model semantic review (enabled by default in the desktop lab). Validate its structured verdict; concerns or an unavailable review require human review. This is not a substitute for behavioral tests.
+- Increase the bounded-session chat-history threshold to reduce unnecessary summary requests; add regression tests for reference scope, reviewer independence, newline preservation and real Aider read-only context.
+
 ## 0.24.1 — Outcome-aware editing retries
 
 - Treat a successful API response without changed files as no edit, not a verified coding result.
