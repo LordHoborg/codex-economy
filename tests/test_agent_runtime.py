@@ -85,7 +85,7 @@ class AgentRuntimeTests(unittest.TestCase):
         scope=agent_runtime.validate_scope(self.scope,self.chat)
         path=self.root/"large.py"
         original="".join("value_"+str(i)+" = "+str(i)+"\n" for i in range(1500))
-        path.write_text(original,encoding="utf-8")
+        path.write_bytes(original.encode("utf-8"))
         observed=agent_runtime.transport(scope,{"op":"read_range","path":"large.py","start":1,"end":10})
         proposals=iter([{"op":"list","path":"not-a-real-directory"},
                         {"op":"read","path":"large.py"},
