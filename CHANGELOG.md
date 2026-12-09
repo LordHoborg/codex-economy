@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.3 — Local agent discovery and productive routing
+
+- Add a bounded, scoped project inventory and literal code search, including automatic read-only inventory before recognized edit tasks.
+- Return bounded source and Python symbol locations for large files, advance whole-file requests to the next range when appropriate, and record actual read ranges.
+- Preserve productive model preference; reject already-known repeated proposals before rewarding validation success and count model request attempts.
+- Include historical operation metadata during explicit continuation without replaying commands or trusting stale hashes.
+- Add regression coverage for local discovery, adaptive reads, model loops and checkpoints. Provider availability and real-project completion remain dependent on live inference.
+
 ## 0.23.2 — Agent recovery and persistent discovery
 
 - Recover bounded directory and large-file inspection failures without a new model decision.
