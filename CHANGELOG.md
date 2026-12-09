@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.4 — Bounded focused execution
+
+- For a write task that explicitly names one existing project-relative Python file, prefetch its complete bounded source and exact hash once, without an inference request; preserve that source in every routing context until a write or command invalidates it.
+- Reject redundant inspections of the already-supplied focused source. Count actual new line coverage and discovered file/match facts, not overlapping ranges or changing search phrases, as discovery progress.
+- Do not automatically extend a mutation task that has no verified write or successful command. Bound the initial discovery stage to 16 decisions, 24 upstream model requests and six minutes before starting another request; report a concrete stop rather than continuing an inspection loop.
+- Keep existing scoped permissions, read-only workflows and independent Aider review. Add regression tests for the reported no-write loop and focused source editing. Live model correctness remains unverified.
+
 ## 0.24.3 — Native agent discovery and productive routing
 
 - Reconcile the independent native-agent improvements with the Aider coding lab now on main.
