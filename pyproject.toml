@@ -23,6 +23,7 @@ desktop = ["pywebview>=5.4,<7", "keyring>=25,<26"]
 codex-economy = "economy:main"
 economy-studio = "studio:main"
 economy-repair = "repair_manager:main"
+economy-aider-pilot = "aider_pilot:main"
 
 [tool.setuptools]
-py-modules = ["economy", "smart", "workspace", "studio", "verification", "history", "codex_reader", "project_index", "desktop", "ui_page", "streaming", "connections", "native_window", "profiles", "preferences", "usage", "app_icon", "integrations", "native_runtime", "tool_gateway", "chat_queue", "agent_runtime", "repair_manager", "repair_launcher"]
+py-modules = ["economy", "smart", "workspace", "studio", "verification", "history", "codex_reader", "project_index", "desktop", "ui_page", "streaming", "connections", "native_window", "profiles", "preferences", "usage", "app_icon", "integrations", "native_runtime", "tool_gateway", "chat_queue", "agent_runtime", "aider_pilot", "repair_manager", "repair_launcher"]
