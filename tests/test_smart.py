@@ -62,6 +62,36 @@ class SmartTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"403"):router.run("List files",validate=validate)
             fallback.assert_not_called()
 
+    def test_groq_json_action_mode_is_used_for_qwen_and_gpt_oss(self):
+        for model in ("qwen/qwen3.8-27b","openai/gpt-oss-20b"):
+            c=smart.Candidate(smart.Provider("groq","https://example.test","","verified-free",private=True),model)
+            with patch.object(smart,"transport",return_value={"choices":[{"finish_reason":"stop","message":{"content":'{"op":"list","path":"."}'}}]}) as request:
+                self.assertEqual(json.loads(smart.complete(c,"Return a JSON object.",128,action_json=True))["op"],"list")
+                body=request.call_args.args[2]
+                self.assertEqual(body["response_format"],{"type":"json_object"})
+                self.assertEqual(body["reasoning_effort"],"none" if model.startswith("qwen/") else "low")
+
+    def test_agent_tries_independent_provider_before_second_model(self):
+        import agent_runtime
+        groq=smart.Provider("groq","https://example.test","","verified-free",private=True,quality=1)
+        nv=smart.Provider("nvidia","https://example.test","","verified-free",private=True,quality=0)
+        from dataclasses import replace
+        groq=replace(groq,verified_until=str(dt.date.today()))
+        nv=replace(nv,verified_until=str(dt.date.today()))
+        candidates=[smart.Candidate(groq,"openai/gpt-oss-20b"),smart.Candidate(groq,"openai/gpt-oss-120b"),
+                    smart.Candidate(nv,"nvidia/nemotron-3.5-lightning-30b-a3b")]
+        scope={"kind":"local","write":False,"commands":[]}
+        router=smart.Router("free",0,False,attempts=2)
+        router.agent_tools=agent_runtime.agent_tools(scope,{},0)
+        calls=[]
+        def proposal(c,*args):
+            calls.append(c.provider.name)
+            if c.provider.name=="groq":raise smart.Unavailable("HTTP 500")
+            return '{"op":"list","path":"."}'
+        with patch.object(router,"candidates",return_value=candidates),patch.object(smart,"complete_agent",side_effect=proposal):
+            self.assertEqual(router.run("List files",validate=lambda x:agent_runtime.parse_action(x,scope,{},{}))["op"],"list")
+        self.assertEqual(calls,["groq","nvidia"])
+
     def test_agent_groq_uses_compact_prompt_when_full_is_too_large(self):
         import agent_runtime
         c=smart.Candidate(smart.Provider("groq","https://example.test","","catalog",private=True),"openai/gpt-oss-20b")

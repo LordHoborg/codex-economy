@@ -230,7 +230,7 @@ class Application:
         reference=history.context(chat_id,task,max_chars=8000)
         if len(reference)>18000 or economy.SECRET.search(reference):
             raise ValueError("Agent context is oversized or may contain a secret.")
-        router=smart.Router("free",0,False,attempts=3)
+        router=smart.Router("free",0,False,attempts=6)
         history.add_message(chat_id,"user",task)
         self.agent_stop.clear();self.agent_running=True;self.agent_chat=chat_id
         stopped=lambda:self.agent_stop.is_set() or stop_requested()
@@ -477,6 +477,42 @@ class Application:
                 raise ValueError("Explicitly authorize 0–5 premium invocations.")
             self.premium_left = data["calls"]
             return {"premium": self.premium_left}
+        if action == "provider-routing-status":
+            name=data.get("name")
+            if name not in ("nvidia","groq","cloudflare","openrouter","local"):
+                raise ValueError("Choose a supported provider.")
+            provider=next((p for p in smart.providers() if p.name==name),None)
+            env=smart.PRESETS[name][1]
+            key_available=bool(profiles.get_key(name,env)) if env else True
+            result={"name":name,"key_available":key_available,"configured":provider is not None,
+                    "enabled":False,"private":False,"auto":False,"models":[],"eligible":[],"reason":""}
+            if provider is None:
+                result["reason"]="Key saved but inference policy not activated." if key_available else "No API key or configured connection."
+                return result
+            result.update(enabled=provider.enabled(),private=provider.private,auto=provider.auto_discover,
+                          verified_until=provider.verified_until,manual_models=list(provider.models))
+            if not provider.enabled():
+                result["reason"]="Provider disabled: key missing, free-only verification expired, or discovery-only policy."
+                return result
+            health=smart.load_health()
+            try:
+                candidates=smart.discover(provider)
+            except smart.Unavailable as exc:
+                result["reason"]="Catalog failed: "+str(exc)
+                return result
+            result["models"]=[c.model for c in candidates]
+            result["eligible"]=[c.model for c in candidates if smart.eligible(c,health,False,"free",0,64)]
+            if not provider.private and provider.billing!="local":
+                result["reason"]="Private project trust not enabled; agent cannot send project data."
+            elif health.get("provider:"+name,{}).get("until",0)>__import__("time").time():
+                result["reason"]="Provider cooldown: "+smart.cooldown_note(health,"provider:"+name)
+            elif not candidates:
+                result["reason"]="No verified chat candidates in live catalog. Catalog IDs alone do not prove free eligibility."
+            elif not result["eligible"]:
+                result["reason"]="Models currently unavailable (individual cooldown/context policy)."
+            else:
+                result["reason"]="Eligible for free agent routing; inference not tested."
+            return result
         if action == "test-provider":
             name=data.get("name")
             provider=next((p for p in smart.providers() if p.name==name),None)

@@ -66,6 +66,7 @@ NV_FREE_CHAT={
 }
 NV_RETIRED=frozenset(("deepseek-ai/deepseek-v4.1-flash","nvidia/deepseek-v4.1-flash"))
 NV_NON_CHAT=re.compile(r"embed|rerank|guard|moderation|content[-_.]?safety|transcrib|whisper|(?:^|[-_/])tts(?:$|[-_/])|(?:^|[-_/])asr(?:$|[-_/])|speech|gliner|kumo|protein|cosmos|ising|(?:^|[-_/])ocr(?:$|[-_/])|parse|translate|image[-_]edit|video[-_]detector|sparsedrive|bevformer",re.I)
+GROQ_JSON_MODE=frozenset(("openai/gpt-oss-20b","openai/gpt-oss-120b","qwen/qwen3.8-27b"))
 GROQ_FREE_TPM = {"qwen/qwen3.8-27b":8000,"openai/gpt-oss-20b":8000,"openai/gpt-oss-120b":8000}
 MAX_CONTEXT = 110000
 MAX_OUTPUT = 4096
@@ -598,7 +599,7 @@ def codex_complete(candidate, prompt):
             raise Unavailable("Codex returned no usable output", 300, True)
         return res.stdout[:economy.MAX_RESPONSE]
 
-def complete(candidate, prompt, output_tokens, images=None, allow_partial=False):
+def complete(candidate, prompt, output_tokens, images=None, allow_partial=False, action_json=False):
     p = candidate.provider
     if images and (not candidate.vision or p.name not in ("openrouter","groq")):
         raise Unavailable("This model does not support image inputs")
@@ -633,6 +634,10 @@ def complete(candidate, prompt, output_tokens, images=None, allow_partial=False)
         body["messages"][-1]["content"]=[{"type":"text","text":prompt}]+[{"type":"image_url","image_url":{"url":img}} for img in images]
     if p.billing == "catalog":
         body["provider"] = {"max_price": {"prompt": 0, "completion": 0}, "data_collection": "deny"}
+    if action_json and p.name=="groq" and candidate.model in GROQ_JSON_MODE:
+        body["response_format"]={"type":"json_object"}
+        body["reasoning_effort"]="none" if candidate.model=="qwen/qwen3.8-27b" else "low"
+        body["messages"][0]["content"]+=" Return exactly one complete JSON object, not commentary or Markdown."
     result = transport(p, "/chat/completions", body)
     try:
         choice = result["choices"][0]
@@ -723,7 +728,11 @@ class Router:
         self.discovery_notes=[]
         result = []
         pending = []
-        for p in providers():
+        configured=providers()
+        if self.provider_filter is None and not any(p.name=="nvidia" for p in configured):
+            key=profiles.get_key("nvidia",PRESETS["nvidia"][1])
+            self.discovery_notes.append("nvidia: key saved but automatic or manual inference settings not activated" if key else "nvidia: no configured connection/key")
+        for p in configured:
             if self.provider_filter is not None and p.name not in self.provider_filter:
                 continue
             if not p.enabled():
@@ -787,9 +796,10 @@ class Router:
         agent_tools=getattr(self,"agent_tools",None) if validate else None
         tool_overhead=estimate_tokens(json.dumps(agent_tools,ensure_ascii=False)) if agent_tools else 0
         agent_reason=""
-        repair_used=False
-        native_fallback_used=False
+        repair_budget=2
+        native_fallback_budget=2
         agent_transport_recovered=False
+        attempted_providers=set()
         stream_recovered=False
         for attempt in range(self.attempts):
             check_stop()
@@ -830,8 +840,14 @@ class Router:
                     base+=1.2*(h.get("agent_ok",0)+1)/(h.get("agent_checked",0)+2)
                     if native_agent_supported(x):base+=0.4
                 return base,x.id
+            # Prefer independent connections before exhausting one provider.
+            if agent_tools:
+                fresh=[x for x in pool if x.provider.name not in attempted_providers]
+                if fresh:pool=fresh
             c=max(pool,key=ranking)
             tried.add(c.id)
+            attempted_providers.add(c.provider.name)
+            repair_used=False
             check_stop()
             if c.premium:
                 # Reserve BEFORE the call. Failure/timeouts may still incur costs.
@@ -863,16 +879,18 @@ class Router:
                         check_stop()
                         if native:
                             return complete_agent(c,p,request_output,agent_tools)
+                        if c.provider.name=="groq" and c.model in GROQ_JSON_MODE:
+                            return complete(c,p,request_output,action_json=True)
                         return complete(c,p,request_output)
                     def propose_with_recovery(p):
-                        nonlocal agent_transport_recovered, native, native_fallback_used, repair_used
+                        nonlocal agent_transport_recovered, native, native_fallback_budget, repair_used
                         try:
                             try:
                                 return propose(p)
                             except Unavailable as e:
-                                if not native or native_fallback_used or not str(e).startswith(("HTTP 400","HTTP 422")):
+                                if not native or native_fallback_budget<=0 or not str(e).startswith(("HTTP 400","HTTP 422")):
                                     raise
-                                native_fallback_used=True
+                                native_fallback_budget-=1
                                 if not hasattr(self,"native_agent_disabled"):self.native_agent_disabled=set()
                                 self.native_agent_disabled.add(c.id)
                                 native=False
@@ -919,9 +937,10 @@ class Router:
                     except ActionValidationError as e:
                         agent_reason=str(e)[:240]
                         if on_event:on_event("validation",c.id+": "+agent_reason)
-                        if c.premium or repair_used or time.monotonic()-started>120:
+                        if c.premium or repair_used or repair_budget<=0 or time.monotonic()-started>120:
                             raise
                         repair_used=True
+                        repair_budget-=1
                         correction=request_prompt+"\nLocal action rejection: "+agent_reason+"\nCorrect only this rejection. Return one complete allowed action."
                         correction_size=estimate_tokens(correction)
                         if len(correction)>MAX_CONTEXT or (c.context and correction_size+request_output+(tool_overhead if native else 0)>c.context) or (groq_limit and correction_size+request_output+(tool_overhead if native else 0)+256>groq_limit):
@@ -993,10 +1012,13 @@ class Router:
             self.last_model = c.id
             return value
         check_stop()
-        notes=list(dict.fromkeys(failures+getattr(self,"discovery_notes",[])))
+        not_tried=[c for c in candidates if c.id not in tried and (not images or c.vision) and eligible(c,self.health,self.public,self.mode,self.premium_left,min(full_size,fallback_size))]
+        if agent_tools and not_tried:
+            failures.append("Untried eligible candidates at decision stop: "+", ".join(sorted({c.provider.name for c in not_tried})))
+        notes=list(dict.fromkeys(getattr(self,"discovery_notes",[])+failures)) if agent_tools else list(dict.fromkeys(failures+getattr(self,"discovery_notes",[])))
         if images and not any(c.vision for c in candidates):notes.insert(0,"No approved image-capable model available.")
         if candidates and not tried:notes.insert(0,"Models blocked by context size, cooldown or routing policy; try compact context.")
-        raise ValueError("No eligible model completed the task. "+("; ".join(notes)[:1600] if notes else "Connect and configure a model first."))
+        raise ValueError("No eligible model completed the task. "+("; ".join(notes)[:2200] if notes else "Connect and configure a model first."))
 
 def probe_models(limit=3):
     """Bounded, opt-in synthetic checks. No premium call or private context."""

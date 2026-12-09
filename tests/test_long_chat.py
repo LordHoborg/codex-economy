@@ -42,6 +42,24 @@ class LongChatTests(unittest.TestCase):
             self.assertEqual(result["saved"]["models"],["fixture/model-a"])
             self.assertFalse(result["saved"]["auto"])
 
+    def test_nvidia_routing_status_distinguishes_key_policy_and_private_trust(self):
+        app=desktop.Application()
+        with patch.dict(os.environ,{"NVIDIA_API_KEY":"fixture-nvidia-key"}):
+            result=app.dispatch({"action":"provider-routing-status","name":"nvidia"})
+            self.assertFalse(result["configured"])
+            self.assertIn("policy not activated",result["reason"])
+            app.dispatch({"action":"setup","name":"nvidia","models":"","auto":True,"confirm_free":True})
+            with patch.object(smart,"discover",return_value=[]):
+                result=app.dispatch({"action":"provider-routing-status","name":"nvidia"})
+                self.assertTrue(result["configured"])
+                self.assertIn("trust not enabled",result["reason"])
+            app.dispatch({"action":"setup","name":"nvidia","models":"","auto":True,"confirm_free":True,"private":True})
+            p=next(x for x in smart.providers() if x.name=="nvidia")
+            with patch.object(smart,"discover",return_value=[smart.Candidate(p,"fixture/model")]):
+                result=app.dispatch({"action":"provider-routing-status","name":"nvidia"})
+                self.assertEqual(result["eligible"],["fixture/model"])
+                self.assertTrue(result["auto"])
+
     def test_nvidia_auto_setup_requires_attestation_and_no_manual_models(self):
         app=desktop.Application()
         with patch.dict(os.environ,{"NVIDIA_API_KEY":"fixture-nvidia-key"}),patch.object(smart,"transport") as send:

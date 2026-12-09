@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.10 — Agent routing diagnostics and JSON compatibility
+
+- Prefer independent providers for agent decisions, with six bounded candidate attempts.
+- Use Groq JSON Object Mode for documented models, retain local validation and bounded per-candidate repair.
+- Show actual catalog/agent eligibility and explain unconfigured NVIDIA connections, privacy restrictions and cooldowns without inference.
+
+
 ## 0.22.9 — Automatic NVIDIA free chat discovery
 
 - Enable account-confirmed automatic NVIDIA discovery from live model IDs and positive public endpoint evidence, excluding non-chat and retired models.

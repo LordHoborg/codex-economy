@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.22.9 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.22.10 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.22.10 — Agent routing diagnostics and JSON compatibility
+
+Agent decisions now try up to six candidates and prefer independent eligible providers before another model on the same provider. Groq's documented JSON Object Mode is used for Qwen 3.8 27B and GPT-OSS text-action compatibility; local validation still controls execution. Up to two bounded validation repairs and two native compatibility fallbacks per decision remain subject to the time/stop/quota guards. Check agent eligibility in Providers reads catalog metadata and reports missing inference policy, private trust, cooldown and actual model IDs without inference. NVIDIA's save flow shows these results. Automatic mode requires an empty manual model list. No settings or privacy consent are silently changed. See https://console.groq.com/docs/structured-outputs and https://console.groq.com/docs/reasoning.
 
 ## Version 0.22.9 — automatic NVIDIA discovery
 
