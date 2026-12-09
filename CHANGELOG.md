@@ -1,12 +1,35 @@
 # Changelog
 
-## 0.23.3 — Local agent discovery and productive routing
+## 0.24.3 — Native agent discovery and productive routing
 
-- Add a bounded, scoped project inventory and literal code search, including automatic read-only inventory before recognized edit tasks.
-- Return bounded source and Python symbol locations for large files, advance whole-file requests to the next range when appropriate, and record actual read ranges.
-- Preserve productive model preference; reject already-known repeated proposals before rewarding validation success and count model request attempts.
-- Include historical operation metadata during explicit continuation without replaying commands or trusting stale hashes.
-- Add regression coverage for local discovery, adaptive reads, model loops and checkpoints. Provider availability and real-project completion remain dependent on live inference.
+- Reconcile the independent native-agent improvements with the Aider coding lab now on main.
+- Add bounded local project inventory and literal code search, adaptive large-file reads, and independent read-only native tool batches (up to four).
+- Prefer productive models, reject known redundant proposals before validation credit, count actual model request attempts, and preserve continuation checkpoints without replaying completed commands.
+- Preserve the coding lab's separate outcome-based routing, full-response requirement, read-only context and independent review. Neither engine gains additional access or premium fallback.
+- Add regression coverage for native discovery, adaptive reads and continuation. Live native-agent project completion remains unverified.
+
+## 0.24.2 — Context-aware patch review
+
+- Discover direct local Python imports without model calls; suggest explicitly approved read-only reference files within the existing context budget.
+- Include these references in Aider and optional isolated acceptance tests, reject modified references and unexpected new non-hidden files, and recheck all approved source for staleness.
+- Preserve source newline conventions to avoid full-file replacement diffs and ignore line-ending-only changes.
+- Reserve two of six global route attempts for an optional distinct-model semantic review (enabled by default in the desktop lab). Validate its structured verdict; concerns or an unavailable review require human review. This is not a substitute for behavioral tests.
+- Increase the bounded-session chat-history threshold to reduce unnecessary summary requests; add regression tests for reference scope, reviewer independence, newline preservation and real Aider read-only context.
+
+## 0.24.1 — Outcome-aware editing retries
+
+- Treat a successful API response without changed files as no edit, not a verified coding result.
+- Retry no-change or invalid edits in fresh snapshots using different eligible models, bounded across the entire task to three editing rounds, four editor requests and six upstream route attempts. Stop on transport or editor errors rather than looping.
+- Rank coding models separately by observed edit proposals and independent acceptance outcomes; mixed-model rounds are not attributed to one model.
+- Show bounded private model responses and Aider diagnostic excerpts separately from the result report. Do not send these excerpts back to models automatically.
+- Add regression tests for no-change recovery, strict response completion and global budgets, including real Aider integration with simulated model responses.
+
+## 0.24.0 — Coding Tools Lab preview
+
+- Add an optional Aider editing engine, local structural search, independent Git patch replay, critical Ruff diagnostics and explicitly approved Docker acceptance tests.
+- Add a bounded synthetic live-model benchmark and a separate graphical lab. Proposals do not automatically modify original project files.
+- Windows Install Studio.cmd now installs or updates pinned Aider, Ruff and ast-grep in a dedicated per-user tool environment, preserves state and prepares a missing official test image on a running local Linux Docker engine. System-level prerequisites remain explicit.
+- Add integration and installer tests; live provider effectiveness is still an evaluation gate.
 
 ## 0.23.2 — Agent recovery and persistent discovery
 

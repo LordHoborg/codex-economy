@@ -27,6 +27,8 @@ import integrations
 import native_runtime
 import tool_gateway
 import agent_runtime
+import aider_pilot
+import quality_tools
 import connections
 import profiles
 import preferences
@@ -278,6 +280,51 @@ class Application:
             subprocess.Popen([sys.executable,str(launcher),"gui"],cwd=str(base),
                              env=dict(os.environ,ECONOMY_REPAIR_BASE=str(base)))
             return {"ok":True}
+        if action=="coding-tools-inventory":
+            return {"tools":quality_tools.inventory(),"note":"Installed executables only; availability does not establish authentication or correctness."}
+        if action=="aider-benchmark":
+            if data.get("confirm") is not True:raise ValueError("Confirm a bounded live free-model benchmark.")
+            try:
+                result=aider_pilot.run_benchmark(event=self.event)
+                diagnostics=result.pop("editor_diagnostics",[])
+                return {**result,"private_diagnostics":diagnostics}
+            finally:
+                with self.progress_lock:self.progress={"state":"idle","model":"","text":""}
+        if action in ("aider-propose","structural-search","coding-dependencies"):
+            if data.get("confirm") is not True:
+                raise ValueError("Confirm the exact selected files and operation.")
+            scope,_=history.execution_scope(chat_id)
+            if not scope or scope["kind"]!="local" or history.execution_access(chat_id)=="none":
+                raise ValueError("Link a local project and select at least Read only access first.")
+            names=data.get("files")
+            if not isinstance(names,list) or not all(isinstance(n,str) for n in names):
+                raise ValueError("Select existing project-relative files.")
+            scope={**scope,"pinned":True}
+            probe=agent_runtime.transport(scope,{"op":"probe"})
+            if not probe.get("ok"):
+                raise ValueError("Saved project directory changed or cannot be verified; link it again.")
+            if action=="coding-dependencies":
+                _,files=aider_pilot.source_snapshot(scope["root"],names)
+                candidates=aider_pilot.dependency_candidates(scope["root"],names)
+                return {"candidates":candidates,"selected_bytes":sum(map(len,files.values())),
+                        "max_files":aider_pilot.MAX_FILES,"max_bytes":aider_pilot.MAX_TOTAL_BYTES,
+                        "model_requests":0}
+            if action=="structural-search":
+                _,files=aider_pilot.source_snapshot(scope["root"],names)
+                return quality_tools.structural_search(files,data.get("pattern"))
+            try:
+                self.event("context","Aider: preparing a temporary source snapshot")
+                result,diff=aider_pilot.run_pilot(scope["root"],names,data.get("task"),event=self.event,
+                                                  acceptance_names=data.get("acceptance_tests",[]),
+                                                  reference_names=data.get("references",[]),
+                                                  independent_review=data.get("independent_review") is True)
+                aider_pilot.save_proposal(result,diff)
+                diagnostics=result.pop("editor_diagnostics",[])
+                # Preview is rendered as text, never HTML or an automatically
+                # executed patch. No unapproved chat history/source injection.
+                return {"report":result,"patch_preview":diff.decode("utf-8"),"private_diagnostics":diagnostics}
+            finally:
+                with self.progress_lock:self.progress={"state":"idle","model":"","text":""}
         if action=="agent-scope-save":
             if data.get("confirm") is not True:
                 raise ValueError("Explicitly approve persistent project access first.")

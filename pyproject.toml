@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codex-economy"
-version = "0.23.3"
+version = "0.24.3"
 description = "Local-first quota guard and free-model helper for coding agents"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,6 +23,7 @@ desktop = ["pywebview>=5.4,<7", "keyring>=25,<26"]
 codex-economy = "economy:main"
 economy-studio = "studio:main"
 economy-repair = "repair_manager:main"
+economy-aider-pilot = "aider_pilot:main"
 
 [tool.setuptools]
-py-modules = ["economy", "smart", "workspace", "studio", "verification", "history", "codex_reader", "project_index", "desktop", "ui_page", "streaming", "connections", "native_window", "profiles", "preferences", "usage", "app_icon", "integrations", "native_runtime", "tool_gateway", "chat_queue", "agent_runtime", "repair_manager", "repair_launcher"]
+py-modules = ["economy", "smart", "workspace", "studio", "verification", "history", "codex_reader", "project_index", "desktop", "ui_page", "streaming", "connections", "native_window", "profiles", "preferences", "usage", "app_icon", "integrations", "native_runtime", "tool_gateway", "chat_queue", "agent_runtime", "aider_pilot", "quality_tools", "repair_manager", "repair_launcher"]
