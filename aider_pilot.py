@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Experimental Aider adapter: explicit file snapshot, Studio free routing, reviewed patch.
 
-No direct editing of the original project, no automatic tests, shell commands,
-commits or dependency installation. Aider is a trusted locally installed program,
+No direct editing of the original project, shell commands, commits or dependency
+installation. Explicitly selected independent acceptance tests may run in Docker. Aider is a trusted locally installed program,
 not an OS sandbox. Only selected existing text files enter the snapshot.
 """
 import argparse
@@ -324,17 +324,56 @@ def save_proposal(result,patch):
         result["patch_sha256"]=hashlib.sha256(patch).hexdigest()
     return result
 
+BENCHMARK_SOURCE="""def normalize_tags(tags):
+    return [tag.strip().lower() for tag in tags]
+"""
+BENCHMARK_TEST="""import unittest
+from tags import normalize_tags
+
+class TagTests(unittest.TestCase):
+    def test_strip_lower_and_filter(self):
+        self.assertEqual(normalize_tags([" Foo ", "", "  ", "BAR"]), ["foo", "bar"])
+    def test_unique_stable_order(self):
+        self.assertEqual(normalize_tags([" B ", "a", "b", "A", "c"]), ["b", "a", "c"])
+    def test_empty(self):
+        self.assertEqual(normalize_tags([]), [])
+"""
+
+def run_benchmark(event=None,**kwargs):
+    """One bounded live synthetic task; no real project source or test mutation."""
+    with tempfile.TemporaryDirectory(prefix="studio-live-benchmark-") as directory:
+        root=Path(directory).resolve()
+        (root/"tags.py").write_bytes(BENCHMARK_SOURCE.encode("utf-8"))
+        (root/"test_tags.py").write_bytes(BENCHMARK_TEST.encode("utf-8"))
+        result,_=run_pilot(root,["tags.py"],
+            "Fix normalize_tags(tags): trim whitespace, lowercase strings, discard empty strings and remove duplicates while preserving first occurrence order. Return a list. Edit tags.py only.",
+            acceptance_names=["test_tags.py"],event=event,**kwargs)
+        passed=(result["status"]=="proposal" and result["changed_files"]==["tags.py"] and
+                result["acceptance"]["status"]=="passed" and
+                result.get("patch_replay",{}).get("status")=="passed")
+        result["benchmark"]="normalize-tags-v1"
+        result["benchmark_passed"]=passed
+        result["data_scope"]="synthetic"
+        return result
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root",required=True)
-    parser.add_argument("--file",action="append",required=True,dest="files")
-    parser.add_argument("--task",required=True)
+    parser.add_argument("--benchmark",action="store_true",help="Run one live synthetic task and its fixed Docker acceptance tests")
+    parser.add_argument("--root")
+    parser.add_argument("--file",action="append",dest="files")
+    parser.add_argument("--task")
     parser.add_argument("--aider",help="Path to trusted installed Aider executable")
     parser.add_argument("--acceptance-test",action="append",default=[],help="Explicit trusted test_*.py file to run in existing restricted local Docker image; never edited by Aider")
     parser.add_argument("--approve-source",action="store_true",help="Authorize selected file contents to currently approved free/private or local providers")
     args=parser.parse_args(argv)
     if not args.approve_source:parser.error("Review selected source and explicitly pass --approve-source.")
     try:
+        if args.benchmark:
+            if args.root or args.files or args.task or args.acceptance_test:parser.error("Benchmark uses only fixed synthetic files.")
+            result=run_benchmark(executable=args.aider)
+            print(json.dumps(result,ensure_ascii=False,indent=2))
+            return 0 if result["benchmark_passed"] else 2
+        if not (args.root and args.files and args.task):parser.error("Select root, files and task.")
         result,patch=run_pilot(args.root,args.files,args.task,args.aider,acceptance_names=args.acceptance_test)
         save_proposal(result,patch)
         print(json.dumps(result,ensure_ascii=False,indent=2))
