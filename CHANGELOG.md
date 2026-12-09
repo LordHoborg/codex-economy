@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.3 — Native agent discovery and productive routing
+
+- Reconcile the independent native-agent improvements with the Aider coding lab now on main.
+- Add bounded local project inventory and literal code search, adaptive large-file reads, and independent read-only native tool batches (up to four).
+- Prefer productive models, reject known redundant proposals before validation credit, count actual model request attempts, and preserve continuation checkpoints without replaying completed commands.
+- Preserve the coding lab's separate outcome-based routing, full-response requirement, read-only context and independent review. Neither engine gains additional access or premium fallback.
+- Add regression coverage for native discovery, adaptive reads and continuation. Live native-agent project completion remains unverified.
+
 ## 0.24.2 — Context-aware patch review
 
 - Discover direct local Python imports without model calls; suggest explicitly approved read-only reference files within the existing context budget.

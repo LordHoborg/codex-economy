@@ -100,13 +100,139 @@ class AgentRuntimeTests(unittest.TestCase):
                 return validate(json.dumps(next(proposals)))
         result=agent_runtime.run(self.chat,"Update value_2",scope,Model())
         self.assertEqual(result["status"],"done",result)
-        self.assertEqual([x["op"] for x in result["steps"]],["list","list","read","read_range","patch"])
+        self.assertEqual([x["op"] for x in result["steps"]],["list","list","read","patch"])
         self.assertEqual(result["steps"][1]["path"],".")
-        self.assertEqual(result["steps"][3]["start"],1)
+        self.assertEqual(result["steps"][2]["actual_range"][0],1)
         self.assertIn("Original directory",prompts[1])
         self.assertIn("Large file inspected",prompts[2])
         self.assertIn("value_2 = 9",path.read_text(encoding="utf-8"))
         self.assertNotIn("Some operations failed or remain unresolved",result["answer"])
+
+    def test_local_inventory_and_literal_search_are_scoped(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        folder=self.root/"studio";folder.mkdir()
+        (folder/"ai.py").write_text("class StrategicAIOrchestrator:\n    pass\n",encoding="utf-8")
+        (self.root/".env").write_text("StrategicAIOrchestrator",encoding="utf-8")
+        hidden=self.root/"credentials";hidden.mkdir()
+        (hidden/"hidden.py").write_text("StrategicAIOrchestrator",encoding="utf-8")
+        inventory=agent_runtime.transport(scope,{"op":"inspect","path":".","query":""})
+        self.assertTrue(inventory["ok"],inventory)
+        self.assertIn("studio/ai.py",[x["path"] for x in inventory["files"]])
+        result=agent_runtime.transport(scope,{"op":"inspect","path":".","query":"strategicaiorchestrator"})
+        self.assertEqual(result["matches"],[{"path":"studio/ai.py","lines":[1]}],result)
+        self.assertNotIn(".env",[x["path"] for x in result["files"]])
+        self.assertNotIn("credentials/hidden.py",[x["path"] for x in result["files"]])
+        self.assertFalse(agent_runtime.transport(scope,{"op":"inspect","path":"..","query":""})["ok"])
+        self.assertFalse(agent_runtime.transport(scope,{"op":"inspect","path":"missing","query":""})["ok"])
+
+    def test_adaptive_read_has_outline_and_advances_on_whole_file_request(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        path=self.root/"large.py"
+        original="".join("value_"+str(i)+" = "+str(i)+"\n" for i in range(1500))+"class Target:\n    pass\n"
+        path.write_bytes(original.encode("utf-8"))
+        proposals=iter([{"op":"read","path":"large.py"},{"op":"read","path":"large.py"},
+                        {"op":"final","status":"done","text":"Inspected."}])
+        prompts=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                prompts.append(prompt)
+                return validate(json.dumps(next(proposals)))
+        result=agent_runtime.run(self.chat,"Inspect large.py",scope,Model())
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual([x["op"] for x in result["steps"]],["read","read_range"])
+        self.assertEqual(result["steps"][0]["actual_range"],[1,120])
+        self.assertEqual(result["steps"][1]["actual_range"][0],121)
+        self.assertIn('"name": "Target"',prompts[1])
+        self.assertEqual(result["steps"][0]["sha256"],result["steps"][1]["sha256"])
+
+    def test_bootstrap_inspects_before_first_model_request(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        calls=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                calls.append("model")
+                self.assert_inventory= "project_inventory" in prompt and "main.py" in prompt
+                return validate('{"op":"final","status":"blocked","text":"A prerequisite is missing."}')
+        def execute(s,a):
+            calls.append(a["op"])
+            return agent_runtime.transport(s,a)
+        model=Model()
+        result=agent_runtime.run(self.chat,"Update answer",scope,model,execute=execute,bootstrap=True)
+        self.assertEqual(calls,["inspect","model"])
+        self.assertTrue(model.assert_inventory)
+        self.assertEqual(result["steps"],[])
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertTrue(receipt["preflight"]["ok"])
+
+    def test_real_router_rejects_repeated_listing_before_credit(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        smart=agent_runtime.smart
+        c=smart.Candidate(smart.Provider("cloudflare","https://example.test","","catalog",private=True),"@cf/zai-org/glm-4.7-flash")
+        router=smart.Router("free",0,False,attempts=3)
+        calls=[]
+        def fixture(provider,endpoint,body):
+            calls.append(body)
+            return {"choices":[{"finish_reason":"tool_calls","message":{"content":None,"tool_calls":[{"type":"function","function":{"name":"list","arguments":json.dumps({"path":"."})}}]}}]}
+        with patch.object(router,"candidates",return_value=[c]),patch.object(smart,"transport",side_effect=fixture):
+            result=agent_runtime.run(self.chat,"Inspect project",scope,router)
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertEqual(len(result["steps"]),1)
+        self.assertEqual(len(calls),2)
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["model_request_attempts"],2)
+        self.assertEqual(receipt["suppressed"][0]["key"],["list","."])
+        self.assertEqual(router.health[c.id]["agent_ok"],1)
+
+    def test_checkpoint_retains_historical_ranges_without_hashes_or_commands(self):
+        receipt={"steps":[{"op":"read_range","path":"main.py","ok":True,"actual_range":[1,20],"sha256":"old-hash"},
+                          {"op":"terminal","ok":True,"exit_code":0,"argv":["python","secret-argument"]},
+                          {"op":"write","path":"main.py","ok":False}]}
+        checkpoint=agent_runtime.continuation_checkpoint(receipt)
+        self.assertIn("main.py",checkpoint)
+        self.assertIn("actual_range",checkpoint)
+        self.assertNotIn("old-hash",checkpoint)
+        self.assertNotIn("secret-argument",checkpoint)
+        self.assertNotIn('"op":"write"',checkpoint)
+
+    def test_inspect_accepts_specific_file_and_returns_only_locations(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        result=agent_runtime.transport(scope,{"op":"inspect","path":"main.py","query":"answer"})
+        self.assertTrue(result["ok"],result)
+        self.assertEqual(result["matches"],[{"path":"main.py","lines":[1]}])
+        self.assertNotIn("text",result)
+
+    def test_batch_is_read_only_and_validates_every_path_before_execution(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        for bad in ({"op":"write","path":"main.py","expected":"missing","text":"bad"},
+                    {"op":"read","path":"../outside.py"},{"op":"command","index":0},
+                    {"op":"read_batch","actions":[{"op":"list","path":"."}]}):
+            with self.assertRaises(agent_runtime.smart.ActionValidationError):
+                agent_runtime.parse_action(json.dumps({"op":"read_batch","actions":[{"op":"read","path":"main.py"},bad]}),scope,{}, {})
+
+    def test_native_read_batch_executes_two_reads_with_one_model_request(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        (self.root/"second.py").write_text("value=2\n",encoding="utf-8")
+        smart=agent_runtime.smart
+        c=smart.Candidate(smart.Provider("cloudflare","https://example.test","","catalog",private=True),"@cf/zai-org/glm-4.7-flash")
+        router=smart.Router("free",0,False,attempts=3)
+        requests=[]
+        def fixture(provider,endpoint,body):
+            requests.append(body)
+            if len(requests)==1:
+                actions=[("read",{"path":"main.py"}),("read",{"path":"second.py"})]
+            else:
+                actions=[("final",{"status":"done","text":"Inspected both files."})]
+            return {"choices":[{"finish_reason":"tool_calls","message":{"content":None,"tool_calls":[{"type":"function","function":{"name":name,"arguments":json.dumps(args)}} for name,args in actions]}}]}
+        with patch.object(router,"candidates",return_value=[c]),patch.object(smart,"transport",side_effect=fixture):
+            result=agent_runtime.run(self.chat,"Inspect two files",scope,router)
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual(len(requests),2)
+        self.assertEqual([x["path"] for x in result["steps"]],["main.py","second.py"])
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["model_request_attempts"],2)
+        self.assertEqual(len(receipt["read_batches"]),1)
 
     def test_generic_blocked_final_after_inspection_is_recovered(self):
         scope=agent_runtime.validate_scope(self.scope,self.chat)
@@ -460,7 +586,7 @@ class AgentRuntimeTests(unittest.TestCase):
     def test_native_tool_schema_respects_access(self):
         readonly=agent_runtime.effective_scope(self.scope,"read")
         names=[t["function"]["name"] for t in agent_runtime.agent_tools(readonly,{},0)]
-        self.assertEqual(names,["list","read","read_range","final"])
+        self.assertEqual(names,["list","inspect","read","read_range","final"])
         names=[t["function"]["name"] for t in agent_runtime.agent_tools(self.scope,{0:2},0)]
         self.assertNotIn("command",names)
         self.assertIn("write",names)
