@@ -62,6 +62,25 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertFalse(agent_runtime.transport(scope,ambiguous)["ok"])
         self.assertIn("value_705 = 999",path.read_text())
 
+    def test_range_read_resolves_whole_file_size_failure_in_real_loop(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        path=self.root/"large.py"
+        original="".join("value_"+str(i)+" = "+str(i)+"\n" for i in range(1500))
+        path.write_bytes(original.encode())
+        observed=agent_runtime.transport(scope,{"op":"read_range","path":"large.py","start":1,"end":10})
+        proposals=iter([{"op":"read","path":"large.py"},
+                        {"op":"read_range","path":"large.py","start":1,"end":10},
+                        {"op":"patch","path":"large.py","expected":observed["sha256"],"old":"value_2 = 2\n","new":"value_2 = 9\n"},
+                        {"op":"final","status":"done","text":"Updated."}])
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate(json.dumps(next(proposals)))
+        result=agent_runtime.run(self.chat,"Update value_2",scope,Model())
+        self.assertEqual(result["status"],"done",result)
+        self.assertIn("Verified file writes: 1",result["answer"])
+        self.assertNotIn("Some operations failed or remain unresolved",result["answer"])
+        self.assertEqual(path.read_bytes(),original.replace("value_2 = 2\n","value_2 = 9\n").encode())
+
     def test_false_unlinked_final_is_rejected_after_successful_read(self):
         scope=agent_runtime.effective_scope(agent_runtime.validate_scope({**self.scope,"full_allowed":True},self.chat),"full")
         raw=agent_runtime.transport(scope,{"op":"read","path":"main.py"})

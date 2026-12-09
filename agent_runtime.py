@@ -792,6 +792,10 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                 break
             if result["ok"]:
                 successful+=1;issues.pop(key,None)
+                # A range read resolves the specific earlier size-limit failure for
+                # this file, not unrelated missing-file, permission or command failures.
+                if op=="read_range" and issues.get(("read",action["path"]))=="File exceeds whole-file text limit; use read_range and patch.":
+                    issues.pop(("read",action["path"]),None)
                 # Count distinct successful operations, not repeated calls, toward
                 # extension. A new verified file version is real progress.
                 signature=(key,result.get("sha256") if op in ("write","patch") else None)
@@ -804,7 +808,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                 if op in ("write","patch") and result.get("verified"):writes+=1
                 if op in ("command","request_command","terminal"):commands_ok+=1
             else:
-                issues[key]=True
+                issues[key]=step.get("error") or True
                 if getattr(router,"last_model",""):stalled_models.add(router.last_model)
             recent.append({"action":{k:v for k,v in action.items() if k not in ("text","old","new")},"result":result})
             # Keep latest result intact (file text is at most 12 KB); drop older full output.
