@@ -86,6 +86,9 @@ class RequestStopped(RuntimeError):
 class ActionValidationError(ValueError):
     """Fixed local rejection reason; never contains raw model output."""
 
+class AgentNoProgress(ActionValidationError):
+    """A known redundant action: prefer another eligible model, not same-model repair."""
+
 AGENT_NATIVE_MODELS={
     "cloudflare":frozenset(("@cf/google/gemma-4-26b-a4b-it","@cf/openai/gpt-oss-20b","@cf/zai-org/glm-4.7-flash")),
     "groq":frozenset(("openai/gpt-oss-20b","openai/gpt-oss-120b")),
@@ -840,6 +843,7 @@ class Router:
                     base+=1.2*(h.get("agent_ok",0)+1)/(h.get("agent_checked",0)+2)
                     if native_agent_supported(x):base+=0.4
                     if x.id in getattr(self,"agent_stalled_models",()):base-=5
+                    elif x.id==getattr(self,"agent_preferred_model",""):base+=3
                 return base,x.id
             # Prefer independent connections before exhausting one provider.
             if agent_tools:
@@ -880,6 +884,7 @@ class Router:
                         request_output=min(request_output,max(1,groq_limit-prompt_tokens-tool_overhead-256))
                     def propose(p):
                         check_stop()
+                        if on_event:on_event("agent_request",c.id)
                         if native:
                             return complete_agent(c,p,request_output,agent_tools)
                         if c.provider.name=="groq" and c.model in GROQ_JSON_MODE:
@@ -935,15 +940,18 @@ class Router:
                                 check_stop()
                             time.sleep(0.5)
                             check_stop()
+                            if on_event:on_event("agent_request",c.id)
                             return stream_complete(c,retry_prompt,limit,receive,strict_action=True)
                     try:
                         answer=propose_with_recovery(request_prompt)
                         check_stop()
                         value=validate(answer)
+                        check_progress=getattr(self,"agent_progress_check",None)
+                        if check_progress:check_progress(c.id,value)
                     except ActionValidationError as e:
                         agent_reason=str(e)[:240]
                         if on_event:on_event("validation",c.id+": "+agent_reason)
-                        if c.premium or repair_used or repair_budget<=0 or time.monotonic()-started>120:
+                        if isinstance(e,AgentNoProgress) or c.premium or repair_used or repair_budget<=0 or time.monotonic()-started>120:
                             raise
                         repair_used=True
                         repair_budget-=1
@@ -955,6 +963,8 @@ class Router:
                         answer=propose_with_recovery(correction)
                         check_stop()
                         value=validate(answer)
+                        check_progress=getattr(self,"agent_progress_check",None)
+                        if check_progress:check_progress(c.id,value)
                 elif images:
                     answer=complete(c,request_prompt,request_output,images=images,allow_partial=True)
                 elif (stream or (c.provider.name=="cloudflare" and len(request_prompt)>4000)) and on_event and validate is None and c.provider.billing != "subscription":
