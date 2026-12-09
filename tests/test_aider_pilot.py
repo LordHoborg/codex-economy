@@ -114,6 +114,98 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(diff,b"")
         self.assertEqual((self.root/"main.py").read_bytes(),b"answer = 1\n")
 
+    def test_no_change_switches_model_on_fresh_snapshot(self):
+        class AlternatingRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                self.calls.append((prompt,kwargs))
+                self.last_model="fixture/second" if self.editor_excluded_models else "fixture/first"
+                kwargs["on_event"]("route",self.last_model)
+                if self.last_model=="fixture/first":return "I can suggest an edit, but no patch."
+                self.assert_excluded=set(self.editor_excluded_models)
+                return "main.py\n<<<<<<< SEARCH\nanswer = 1\n=======\nanswer = 2\n>>>>>>> REPLACE\n"
+        router=AlternatingRouter()
+        seen=[]
+        def fixture(args,cwd,env,**kwargs):
+            self.assertEqual((cwd/"main.py").read_bytes(),b"answer = 1\n")
+            seen.append(cwd)
+            response=send(env["OPENAI_API_BASE"],env["OPENAI_API_KEY"],body())
+            if "<<<<<<< SEARCH" in response["choices"][0]["message"]["content"]:
+                (cwd/"main.py").write_bytes(b"answer = 2\n")
+            kwargs["stdout"].write(b"Local diagnostic "+env["OPENAI_API_KEY"].encode()+b"\n")
+            return subprocess.CompletedProcess(args,0)
+        result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer to 2",
+                                    executable=sys.executable,router=router,run_editor=fixture)
+        self.assertEqual(result["status"],"proposal",result)
+        self.assertEqual(result["models"],["fixture/first","fixture/second"])
+        self.assertEqual(result["route_attempts"],2)
+        self.assertEqual(result["editor_requests"],2)
+        self.assertEqual(router.assert_excluded,{"fixture/first"})
+        self.assertEqual([x["outcome"] for x in result["rounds"]],["no_change","proposal"])
+        self.assertEqual(result["rounds"][0]["reason"],"no_edit_blocks")
+        self.assertIn("no patch",result["editor_diagnostics"][0]["responses"][0]["excerpt"])
+        self.assertIn("[temporary credential withheld]",result["editor_diagnostics"][0]["editor_output"])
+        self.assertNotEqual(seen[0],seen[1])
+        self.assertTrue(diff)
+        self.assertEqual((self.root/"main.py").read_bytes(),b"answer = 1\n")
+
+    def test_no_change_stops_after_three_rounds_even_if_all_models_respond(self):
+        class NoEditRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                self.calls.append((prompt,kwargs))
+                self.last_model="fixture/"+str(len(self.calls))
+                kwargs["on_event"]("route",self.last_model)
+                return "No edits."
+        router=NoEditRouter()
+        def fixture(args,cwd,env,**kwargs):
+            send(env["OPENAI_API_BASE"],env["OPENAI_API_KEY"],body())
+            return subprocess.CompletedProcess(args,0)
+        result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer",
+                                    executable=sys.executable,router=router,run_editor=fixture)
+        self.assertEqual(result["status"],"no_change",result)
+        self.assertEqual(result["editor_requests"],pilot.MAX_EDITOR_ROUNDS)
+        self.assertEqual(result["route_attempts"],pilot.MAX_EDITOR_ROUNDS)
+        self.assertFalse(result["syntax_checked"])
+        self.assertEqual(result["changed_files"],[])
+        self.assertEqual(diff,b"")
+
+    def test_global_route_budget_across_rounds(self):
+        class ExpensiveRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                self.calls.append((prompt,kwargs))
+                for i in range(self.attempts):
+                    self.last_model="fixture/"+str(len(self.calls))+"-"+str(i)
+                    kwargs["on_event"]("route",self.last_model)
+                return "No patch."
+        router=ExpensiveRouter()
+        def fixture(args,cwd,env,**kwargs):
+            send(env["OPENAI_API_BASE"],env["OPENAI_API_KEY"],body())
+            return subprocess.CompletedProcess(args,0)
+        result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer",
+                                    executable=sys.executable,router=router,run_editor=fixture)
+        self.assertEqual(result["route_attempts"],pilot.MAX_ROUTE_ATTEMPTS)
+        self.assertEqual(result["editor_requests"],2)
+        self.assertEqual(result["status"],"no_change")
+        self.assertEqual(diff,b"")
+
+    def test_invalid_python_edit_retried_without_mutating_original(self):
+        class InvalidThenValidRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                self.calls.append((prompt,kwargs))
+                self.last_model="fixture/"+str(len(self.calls))
+                kwargs["on_event"]("route",self.last_model)
+                return "edit block"
+        router=InvalidThenValidRouter()
+        def fixture(args,cwd,env,**kwargs):
+            send(env["OPENAI_API_BASE"],env["OPENAI_API_KEY"],body())
+            (cwd/"main.py").write_bytes(b"answer = \n" if len(router.calls)==1 else b"answer = 2\n")
+            return subprocess.CompletedProcess(args,0)
+        result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer",
+                                    executable=sys.executable,router=router,run_editor=fixture)
+        self.assertEqual([x["outcome"] for x in result["rounds"]],["invalid_edit","proposal"])
+        self.assertEqual(result["status"],"proposal")
+        self.assertEqual((self.root/"main.py").read_bytes(),b"answer = 1\n")
+        self.assertTrue(diff)
+
     def test_acceptance_files_cannot_be_edited_and_results_are_independent(self):
         (self.root/"test_answer.py").write_bytes(b"import unittest\n")
         router=FakeRouter()
@@ -156,6 +248,24 @@ class PilotTests(unittest.TestCase):
         self.assertTrue(result["benchmark_passed"],result)
         self.assertEqual(result["acceptance"]["status"],"passed")
         self.assertEqual(result["data_scope"],"synthetic")
+
+    @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_REAL_TEST")=="1","optional real Aider integration")
+    def test_real_aider_no_change_then_distinct_model_edits(self):
+        class SecondModelRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                self.last_model="fixture/second" if self.editor_excluded_models else "fixture/first"
+                kwargs["on_event"]("route",self.last_model)
+                if self.last_model=="fixture/first":
+                    self.calls.append((prompt,kwargs))
+                    return "No changes made."
+                return super().run(prompt,**kwargs)
+        router=SecondModelRouter()
+        result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer to 2",
+                                    executable=shutil.which("aider"),router=router)
+        self.assertEqual(result["status"],"proposal",result)
+        self.assertEqual([x["outcome"] for x in result["rounds"]],["no_change","proposal"])
+        self.assertEqual(result["models"],["fixture/first","fixture/second"])
+        self.assertTrue(diff)
 
     @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_REAL_TEST")=="1","optional real Aider integration")
     def test_real_aider_binary_applies_edit_to_snapshot_and_patch_is_applicable(self):
