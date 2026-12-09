@@ -278,6 +278,11 @@ class Application:
             return {"ok":True}
         if action=="coding-tools-inventory":
             return {"tools":quality_tools.inventory(),"note":"Installed executables only; availability does not establish authentication or correctness."}
+        if action=="aider-benchmark":
+            if data.get("confirm") is not True:raise ValueError("Confirm a bounded live free-model benchmark.")
+            try:return aider_pilot.run_benchmark(event=self.event)
+            finally:
+                with self.progress_lock:self.progress={"state":"idle","model":"","text":""}
         if action in ("aider-propose","structural-search"):
             if data.get("confirm") is not True:
                 raise ValueError("Confirm the exact selected files and operation.")
