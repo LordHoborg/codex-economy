@@ -348,11 +348,63 @@ class AgentRuntimeTests(unittest.TestCase):
         def execute(s,a):
             calls.append(a);return {"ok":True,"entries":[]}
         result=agent_runtime.run(self.chat,"Inspect project",scope,Model(),execute=execute)
-        self.assertEqual(len(calls),2)
+        self.assertEqual(len(calls),1)
         self.assertEqual(result["status"],"blocked")
         receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
         self.assertEqual(receipt["budget_extensions"],[])
         self.assertTrue(receipt["suppressed"])
+
+    def test_repeated_discovery_preserves_source_and_next_range_for_switched_models(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        actions=iter([{"op":"list","path":"."},
+                      {"op":"read_range","path":"main.py","start":1,"end":120}]
+                     +[{"op":"list","path":"."} for _ in range(5)]
+                     +[{"op":"final","status":"done","text":"Inspected."}])
+        prompts=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                prompts.append(prompt)
+                self.last_model="fixture-"+str(len(prompts))
+                return validate(json.dumps(next(actions)))
+        calls=[]
+        def execute(s,a):
+            calls.append(a)
+            if a["op"]=="list":
+                return {"ok":True,"entries":[{"name":"main.py","type":"file"}]}
+            return {"ok":True,"text":"answer=1\n","sha256":"abc","start":1,"end":1,
+                    "total_lines":500,"next_start":2}
+        result=agent_runtime.run(self.chat,"Inspect main.py",scope,Model(),execute=execute)
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual(len(calls),2)
+        self.assertIn("answer=1",prompts[-1])
+        self.assertIn('"next_start": 2',prompts[-1])
+        self.assertIn("directory_memory",prompts[-1])
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(len(receipt["suppressed"]),5)
+        self.assertEqual(receipt["suppressed"][0]["key"],["list","."])
+        self.assertIn("model",receipt["suppressed"][0])
+
+    def test_directory_memory_invalidates_after_command(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        proposals=iter([{"op":"list","path":"."},{"op":"command","index":0},
+                        {"op":"list","path":"."},{"op":"final","status":"done","text":"Checked."}])
+        calls=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate(json.dumps(next(proposals)))
+        def execute(s,a):
+            calls.append(a)
+            return {"ok":True,"exit_code":0} if a["op"]=="command" else {"ok":True,"entries":[]}
+        result=agent_runtime.run(self.chat,"Check project",scope,Model(),execute=execute)
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual([x["op"] for x in calls],["list","command","list"])
+
+    def test_compact_context_prefers_recent_historical_requirements(self):
+        reference="old history "*1000+"RECENT REQUIREMENT: implement strategist"
+        prompt=agent_runtime.compact_context("Continue the task",self.scope,{},[],[],reference)
+        self.assertIn("RECENT REQUIREMENT: implement strategist",prompt)
+        self.assertIn("Continue the task",prompt)
 
     def test_followup_diagnosis_is_local_and_continuation_keeps_original_objective(self):
         app=desktop.Application()
