@@ -10,7 +10,7 @@ import app_icon
 FILES = ("economy.py","smart.py","workspace.py","studio.py","verification.py",
          "history.py","codex_reader.py","integrations.py","native_runtime.py","tool_gateway.py","chat_queue.py","agent_runtime.py","project_index.py","desktop.py","ui_page.py",
          "streaming.py","connections.py","profiles.py","preferences.py","usage.py","app_icon.py","native_window.py","launch.py","install_desktop.py",
-         "README.md","LICENSE")
+         "README.md","LICENSE","pyproject.toml","repair_manager.py","repair_launcher.py","Repair Studio.cmd")
 
 def install():
     if sys.platform != "win32" or sys.version_info < (3,11):
@@ -32,6 +32,11 @@ def install():
         dst = destination / name
         if src.resolve() != dst.resolve():
             shutil.copy2(src,dst)
+    # Bundle the unchanged trusted tests used by the independent repair gate.
+    (destination/"tests").mkdir(exist_ok=True)
+    for test in (source/"tests").glob("*.py"):
+        if test.name.startswith("test_") or test.name=="browser_smoke.py":
+            shutil.copy2(test,destination/"tests"/test.name)
     app_icon.write_icon(destination/"EconomyStudio.ico")
     # Use environment values rather than interpolating paths into a PowerShell command.
     env = dict(os.environ, ECONOMY_INSTALL_PATH=str(destination))
@@ -45,11 +50,17 @@ foreach ($dir in @($start,$desktop)) {
   if ($dir -and (Test-Path -LiteralPath $dir)) {
     $link = $ws.CreateShortcut((Join-Path $dir 'Economy Studio.lnk'))
     $link.TargetPath = Join-Path $root 'venv\Scripts\pythonw.exe'
-    $link.Arguments = '"' + (Join-Path $root 'native_window.py') + '"'
+    $link.Arguments = '"' + (Join-Path $root 'repair_launcher.py') + '" --native'
     $link.WorkingDirectory = $root
     $link.Description = 'Economy Studio - local AI coding workspace'
     $link.IconLocation = (Join-Path $root 'EconomyStudio.ico') + ',0'
     $link.Save()
+    $repair = $ws.CreateShortcut((Join-Path $dir 'Repair Economy Studio.lnk'))
+    $repair.TargetPath = Join-Path $root 'venv\Scripts\pythonw.exe'
+    $repair.Arguments = '"' + (Join-Path $root 'repair_manager.py') + '" gui'
+    $repair.WorkingDirectory = $root
+    $repair.IconLocation = (Join-Path $root 'EconomyStudio.ico') + ',0'
+    $repair.Save()
   }
 }
 '''

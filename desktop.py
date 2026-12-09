@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -265,6 +266,14 @@ class Application:
     def dispatch(self, data):
         action = data.get("action")
         chat_id = data.get("id", "")
+        if action=="open-self-repair":
+            if data.get("confirm") is not True:raise ValueError("Confirm opening the independent repair workbench.")
+            base=Path(os.environ.get("ECONOMY_REPAIR_BASE") or Path(__file__).parent).resolve()
+            launcher=base/"repair_manager.py"
+            if not launcher.is_file():raise ValueError("Independent repair launcher missing; reinstall Studio.")
+            subprocess.Popen([sys.executable,str(launcher),"gui"],cwd=str(base),
+                             env=dict(os.environ,ECONOMY_REPAIR_BASE=str(base)))
+            return {"ok":True}
         if action=="agent-scope-save":
             if data.get("confirm") is not True:
                 raise ValueError("Explicitly approve persistent project access first.")

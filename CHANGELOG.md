@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.0 — Independent Self-Repair workbench
+
+- Add a separate standard-library repair manager, GUI and stable launcher with offline diagnostics, bounded source patch proposals, diff review and isolated full bundled unit tests.
+- Activate only explicitly reviewed, tested candidate snapshots; retain original install, local settings, history and credentials; support rollback.
+- Install an independent Repair Economy Studio shortcut and bundled tests; add Settings entry and CLI.
+- Model-assisted repair uses existing trusted free/local routing in a separate process; no background autonomous code execution or claim of guaranteed repair.
+
+
 ## 0.22.11 — Agent continuation and local diagnostics
 
 - Recover the exact prior objective on explicit continuation, with fresh inspection and no replay of uncertain execution.

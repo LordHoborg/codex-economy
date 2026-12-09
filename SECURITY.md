@@ -35,6 +35,10 @@ In 0.22.3 a premature write may become a read of the same validated project-rela
 
 Native tools are local proposals only. The same strict action validator and permission gates apply to native and text actions. A single fenced JSON object is accepted; no substring extraction or duplicate keys. Repair prompts carry fixed local validation errors, not raw rejected output. Native compatibility fallback is bounded and does not retry quota or authorization failures. Receipts store rejection metadata, not rejected source text.
 
+## Independent self-repair (0.23.0)
+
+The stable manager and launcher, installer and bundled tests are not model-editable. Repair proposals require explicit source/objective sharing consent and existing private-trusted free/local routing; no history, keys or raw local logs are automatically included. Proposed source is staged in a separate candidate directory. Docker tests use a preinstalled trusted image, network disabled, read-only source, no credential/home mounts and constrained resources; no host execution before explicit activation. Hashes bind tests to the candidate, not to an independent proof of correctness. A model-generated application may still execute arbitrary code under the user's OS permissions after activation; review its diff and trust only changes you understand. The original installation stays intact; rollback only switches the next launcher selection, not external side effects or user data.
+
 ## NVIDIA auto discovery (0.22.9)
 
 Automatic discovery requires current free-only account attestation and live authenticated catalog membership. Public model pages are read anonymously, from a fixed HTTPS host without redirects, with bounded response size and caching. No credentials or conversation data are sent to those pages. Unknown entries require positive free endpoint and hosted chat evidence; missing evidence fails closed. Public metadata or a dated snapshot cannot independently guarantee account-level charges or entitlement.

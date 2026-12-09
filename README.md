@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.22.11 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.23.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,12 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.23.0 — Independent Self-Repair workbench
+
+Open **Settings & quota → Open Self-Repair**, the Windows **Repair Economy Studio** shortcut, or run `python repair_manager.py gui`. Diagnose is offline and reports syntax, bundled test availability and recent execution counts without transmitting chats, keys or raw logs. Enter a concrete repair objective and 1–3 application module/symbol targets (e.g. `smart.py:Router.run`). Explicitly authorize sending selected source excerpts and the objective to existing trusted free/local connections. The independent process uses the original installed router, not the live execution agent. The model proposes bounded exact text replacements; all candidates are separate copies, never direct edits to the running installation. Review the diff; test with an already installed local Docker image `python:3.12-slim` (network disabled, read-only source, no credentials or home mounts). Activation requires a passing test result for the exact candidate and explicit review/authorization. Reopen using the installed Studio shortcut; it selects the tested candidate. Rollback selects the previous verified copy or original installation. A candidate crash requests rollback for the next launch. Manual install upgrades invalidate older candidate pointers. No automatic source upload, commits, dependency installation, paid calls or background repair; generated code is not trusted simply because tests passed. If Docker is missing, diagnosis and proposals remain available but activation is blocked. If the original router or all providers fail, offline diagnosis and rollback remain available, but model-generated fixes cannot be guaranteed.
+
+Portable users can use `python repair_launcher.py` (browser) or `python repair_launcher.py --native` (native) to honor the active repair pointer. The original `launch.py` still starts the unmodified installation directly.
 
 ## Version 0.22.11 — Recover conversational objectives and explain local failures
 
