@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.24.2 — Context-aware patch review
+
+- Discover direct local Python imports without model calls; suggest explicitly approved read-only reference files within the existing context budget.
+- Include these references in Aider and optional isolated acceptance tests, reject modified references and unexpected new non-hidden files, and recheck all approved source for staleness.
+- Preserve source newline conventions to avoid full-file replacement diffs and ignore line-ending-only changes.
+- Reserve two of six global route attempts for an optional distinct-model semantic review (enabled by default in the desktop lab). Validate its structured verdict; concerns or an unavailable review require human review. This is not a substitute for behavioral tests.
+- Increase the bounded-session chat-history threshold to reduce unnecessary summary requests; add regression tests for reference scope, reviewer independence, newline preservation and real Aider read-only context.
+
+## 0.24.1 — Outcome-aware editing retries
+
+- Treat a successful API response without changed files as no edit, not a verified coding result.
+- Retry no-change or invalid edits in fresh snapshots using different eligible models, bounded across the entire task to three editing rounds, four editor requests and six upstream route attempts. Stop on transport or editor errors rather than looping.
+- Rank coding models separately by observed edit proposals and independent acceptance outcomes; mixed-model rounds are not attributed to one model.
+- Show bounded private model responses and Aider diagnostic excerpts separately from the result report. Do not send these excerpts back to models automatically.
+- Add regression tests for no-change recovery, strict response completion and global budgets, including real Aider integration with simulated model responses.
+
+## 0.24.0 — Coding Tools Lab preview
+
+- Add an optional Aider editing engine, local structural search, independent Git patch replay, critical Ruff diagnostics and explicitly approved Docker acceptance tests.
+- Add a bounded synthetic live-model benchmark and a separate graphical lab. Proposals do not automatically modify original project files.
+- Windows Install Studio.cmd now installs or updates pinned Aider, Ruff and ast-grep in a dedicated per-user tool environment, preserves state and prepares a missing official test image on a running local Linux Docker engine. System-level prerequisites remain explicit.
+- Add integration and installer tests; live provider effectiveness is still an evaluation gate.
+
 ## 0.23.2 — Agent recovery and persistent discovery
 
 - Recover bounded directory and large-file inspection failures without a new model decision.

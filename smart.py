@@ -538,6 +538,22 @@ def record(health, candidate, ok, elapsed, cooldown=0, provider_wide=False, vali
         shared["reason"] = str(reason)[:200]
     save_health(health)
 
+def record_editor_outcome(health,models,status,acceptance="not_run"):
+    """Separate evidence about actual editor outcomes from API availability.
+    Mixed-model sessions are not attributable to a single model.
+    """
+    if len(set(models))!=1 or status not in ("proposal","no_change","invalid_edit","review_required"):
+        return
+    model=models[0]
+    item=health.setdefault(model,{})
+    item["editor_checked"]=int(item.get("editor_checked",0))+1
+    item["editor_patch_ok"]=int(item.get("editor_patch_ok",0))+int(status=="proposal")
+    item["editor_no_change"]=int(item.get("editor_no_change",0))+int(status=="no_change")
+    if acceptance in ("passed","failed"):
+        item["editor_tested"]=int(item.get("editor_tested",0))+1
+        item["editor_test_ok"]=int(item.get("editor_test_ok",0))+int(acceptance=="passed")
+    save_health(health)
+
 def complexity(prompt):
     # Routing hint only, not a correctness or security classifier.
     if len(prompt) > 4000 or re.search(r"\b(architecture|race condition|deadlock|migration|security|authentication|cryptography|distributed|concurrency)\b|معماری|امنیت|مهاجرت|همزمانی", prompt, re.I):
@@ -789,7 +805,9 @@ class Router:
         started=time.monotonic()
         candidates = self.candidates()
         check_stop()
-        tried = set()
+        editor_mode=bool(getattr(self,"editor_mode",False))
+        excluded=set(getattr(self,"editor_excluded_models",())) if editor_mode else set()
+        tried = set(excluded)
         oversized=set()
         failures=[]
         failed_validation = False
@@ -835,6 +853,12 @@ class Router:
                 pool = primary
             def ranking(x):
                 base=score(x,self.health,hard)
+                if editor_mode:
+                    h=self.health.get(x.id,{})
+                    # A returned completion is not an edit; prefer observed
+                    # patch and test outcomes without disabling healthy models.
+                    base+=2.5*(h.get("editor_patch_ok",0)+1)/(h.get("editor_checked",0)+2)
+                    base+=1.5*(h.get("editor_test_ok",0)+1)/(h.get("editor_tested",0)+2)
                 if agent_tools:
                     h=self.health.get(x.id,{})
                     base+=1.2*(h.get("agent_ok",0)+1)/(h.get("agent_checked",0)+2)
@@ -955,6 +979,10 @@ class Router:
                         answer=propose_with_recovery(correction)
                         check_stop()
                         value=validate(answer)
+                elif editor_mode:
+                    # An incomplete SEARCH/REPLACE response is unusable.
+                    # Never display raw streaming deltas or accept truncated text.
+                    answer=complete(c,request_prompt,request_output)
                 elif images:
                     answer=complete(c,request_prompt,request_output,images=images,allow_partial=True)
                 elif (stream or (c.provider.name=="cloudflare" and len(request_prompt)>4000)) and on_event and validate is None and c.provider.billing != "subscription":

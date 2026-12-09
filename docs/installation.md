@@ -1,10 +1,10 @@
 # Installation, upgrade and troubleshooting
 
-Economy Studio 0.22 is an independent local source preview. Download only from the [main branch](https://github.com/LordHoborg/codex-economy/tree/main). No published release, signed installer, PyPI package, Codex subscription, or paid provider is required to open the interface. Inference requires a configured eligible model.
+Economy Studio 0.24.0 is a local Coding Tools Lab preview. Download only from the [main branch](https://github.com/LordHoborg/codex-economy/tree/main). No published release, signed installer, PyPI package, Codex subscription, or paid provider is required to open the interface. Inference requires a configured eligible model.
 
 ## Requirements
 
-- Python 3.11 or newer (3.12 recommended); Git is optional for ZIP installation, useful for existing repositories.
+- Python 3.11 or 3.12 for the tested Windows installer (3.12 recommended); Git is optional for ZIP installation but required for independent patch replay and the live benchmark. Docker Desktop is an optional system prerequisite for isolated acceptance tests. The installer does not silently install Python, Git, Docker Desktop, WebView2 or OS drivers.
 - Windows desktop: Microsoft Edge WebView2 runtime, internet for initial Python dependencies, per-user installation without administrator privileges.
 - macOS/Linux desktop: Python virtual environment, a supported pywebview system backend; Linux may need GTK/WebKit or Qt dependencies as described in the [upstream installation guide](https://pywebview.flowrl.com/guide/installation.html).
 - Portable browser mode: standard Python only. Optional keyring requires a working OS credential vault.
@@ -13,7 +13,7 @@ Economy Studio 0.22 is an independent local source preview. Download only from t
 ## Windows
 
 1. Download [main.zip](https://github.com/LordHoborg/codex-economy/archive/refs/heads/main.zip), extract the whole archive, and close running Studio windows.
-2. In the extracted directory, run `Install Studio.cmd`. Review installation output. The installer uses a per-user isolated environment under `%LOCALAPPDATA%\EconomyStudio` and installs pywebview/keyring from PyPI. It creates Start menu and Desktop shortcuts.
+2. In the extracted directory, run `Install Studio.cmd`. Review installation output. The installer uses a per-user isolated environment under `%LOCALAPPDATA%\EconomyStudio` and installs pywebview/keyring from PyPI. It also creates or reuses `tool-env` inside the configured Studio state directory and installs the tested Aider, Ruff and ast-grep versions automatically. If a local Linux Docker engine is already running, it downloads the missing `python:3.12-slim` test image. It creates Start menu and Desktop shortcuts.
 3. Launch Economy Studio from the Start menu. If the desktop renderer is unavailable, install the official [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) or use `Start Studio.cmd` from the extracted source directory for portable browser mode.
 
 ## macOS/Linux
@@ -51,7 +51,7 @@ Import existing history using [the history guide](history.md), verify the worksp
 
 Close Studio first. Local state is separate from application files: by default `~/.codex-economy` (or your configured `CODEX_ECONOMY_HOME`); remembered credentials remain in the OS vault. Keep that directory outside Git and back it up securely while Studio is closed. It contains private plaintext conversation data. Do not overwrite or reset it to fix an upgrade.
 
-For a ZIP installation, download and extract fresh main, then run the same installer or portable launcher from the new folder. For a Git installation, check `git status` before updating; preserve local modifications. On a clean checkout use:
+For a ZIP installation, download and extract the new source into a separate folder, then run the same installer. Do not delete the previous installation or state. The installer updates the application and reuses the tool environment; if a tool download fails before copying app files, the previous app code remains intact. Do not overwrite locally modified source checkouts. For a Git installation, check `git status` before updating; preserve local modifications. On a clean checkout use:
 
 ```sh
 git switch main

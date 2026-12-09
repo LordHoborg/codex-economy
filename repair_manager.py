@@ -27,7 +27,7 @@ EDITABLE = frozenset(("smart.py","streaming.py","agent_runtime.py","desktop.py",
     "native_runtime.py","codex_reader.py","integrations.py","tool_gateway.py",
     "economy.py","studio.py","native_window.py","app_icon.py"))
 APP_FILES = EDITABLE | {"launch.py","repair_manager.py","repair_launcher.py",
-    "install_desktop.py","README.md","LICENSE","pyproject.toml"}
+    "install_desktop.py","aider_pilot.py","quality_tools.py","README.md","LICENSE","pyproject.toml"}
 REQUIRED = {"economy.py","smart.py","agent_runtime.py","native_window.py",
     "desktop.py","launch.py","repair_manager.py","repair_launcher.py"}
 MAX_BYTES = 2_000_000
