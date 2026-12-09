@@ -65,7 +65,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $state | Out-Null
           Set-Content -LiteralPath (Join-Path $state 'upgrade-sentinel.txt') -Value 'preserve-me' -NoNewline
           "CODEX_ECONOMY_HOME=$state" >> $env:GITHUB_ENV
-      - run: python install_desktop.py
+      - name: Run the one-click Windows installer
+        shell: cmd
+        run: call "Install Studio.cmd" --no-pause
       - shell: pwsh
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'EconomyStudio'
