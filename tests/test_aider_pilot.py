@@ -114,6 +114,95 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(diff,b"")
         self.assertEqual((self.root/"main.py").read_bytes(),b"answer = 1\n")
 
+    def test_direct_local_dependency_discovery_returns_only_paths(self):
+        package=self.root/"studio";package.mkdir()
+        (package/"ai.py").write_text("from .rubric import SCHEMA\nfrom . import store\nimport json\nfrom .credentials import KEY\n",encoding="utf-8")
+        (package/"rubric.py").write_text("SCHEMA = {}\n",encoding="utf-8")
+        (package/"store.py").write_text("def save(): pass\n",encoding="utf-8")
+        (package/"credentials.py").write_text("KEY = 'fixture'\n",encoding="utf-8")
+        rows=pilot.dependency_candidates(self.root,["studio/ai.py"])
+        self.assertEqual([x["path"] for x in rows],["studio/rubric.py","studio/store.py"])
+        self.assertTrue(all(set(x)=={"path","imported_by","bytes","eligible_size"} for x in rows))
+
+    def test_reference_is_not_editable_and_source_is_preserved(self):
+        (self.root/"contract.py").write_bytes(b"ANSWER = 2\n")
+        class ReferenceRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                self.calls.append((prompt,kwargs))
+                self.last_model="fixture/"+str(len(self.calls))
+                kwargs["on_event"]("route",self.last_model)
+                return "edit block"
+        router=ReferenceRouter()
+        def fixture(args,cwd,env,**kwargs):
+            self.assertIn("--read",args)
+            self.assertEqual(args[args.index("--read")+1],"contract.py")
+            self.assertEqual((cwd/"contract.py").read_bytes(),b"ANSWER = 2\n")
+            send(env["OPENAI_API_BASE"],env["OPENAI_API_KEY"],body())
+            (cwd/"main.py").write_bytes(b"answer = 2\n")
+            (cwd/"contract.py").write_bytes(b"ANSWER = 3\n")
+            return subprocess.CompletedProcess(args,0)
+        result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer",
+                                    executable=sys.executable,router=router,run_editor=fixture,
+                                    reference_names=["contract.py"])
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertTrue(all(x["outcome"]=="invalid_edit" for x in result["rounds"]))
+        self.assertEqual(result["reference_files"],["contract.py"])
+        self.assertEqual(diff,b"")
+        self.assertEqual((self.root/"contract.py").read_bytes(),b"ANSWER = 2\n")
+        self.assertEqual((self.root/"main.py").read_bytes(),b"answer = 1\n")
+
+    def test_reference_cannot_overlap_editable_or_acceptance_file(self):
+        with self.assertRaises(ValueError):
+            pilot.run_pilot(self.root,["main.py"],"Change answer",executable=sys.executable,
+                            router=FakeRouter(),reference_names=["main.py"])
+
+    def test_newline_conversion_alone_is_not_an_edit(self):
+        self.assertEqual(pilot.preserve_line_endings(b"one\ntwo\n",b"one\r\ntwo\r\n"),b"one\ntwo\n")
+        self.assertEqual(pilot.preserve_line_endings(b"one\r\ntwo\r\n",b"one\nthree\n"),b"one\r\nthree\r\n")
+        self.assertEqual(pilot.preserve_line_endings(b"one\ntwo\n",b"one\r\nthree\r\n"),b"one\nthree\n")
+        before={"main.py":b"answer = 1\n"}
+        after={"main.py":pilot.preserve_line_endings(before["main.py"],b"answer = 2\r\n")}
+        self.assertEqual(pilot.patch_bytes(before,after),b"--- a/main.py\n+++ b/main.py\n@@ -1 +1 @@\n-answer = 1\n+answer = 2\n")
+
+    def test_independent_reviewer_flags_logical_regression_without_claiming_tests(self):
+        (self.root/"contract.py").write_bytes(b"ANSWER = 1\n")
+        class ReviewingRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                self.calls.append((prompt,kwargs))
+                if self.editor_excluded_models:
+                    self.last_model="fixture/reviewer"
+                    self.assert_excluded=set(self.editor_excluded_models)
+                    self.review_prompt=prompt
+                    kwargs["on_event"]("route",self.last_model)
+                    return '{"verdict":"concerns","findings":["The value contradicts the supplied contract."]}'
+                self.last_model="fixture/editor"
+                kwargs["on_event"]("route",self.last_model)
+                return "edit block"
+        router=ReviewingRouter()
+        def fixture(args,cwd,env,**kwargs):
+            send(env["OPENAI_API_BASE"],env["OPENAI_API_KEY"],body())
+            (cwd/"main.py").write_bytes(b"answer = 2\n")
+            return subprocess.CompletedProcess(args,0)
+        result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer",
+                                    executable=sys.executable,router=router,run_editor=fixture,
+                                    reference_names=["contract.py"],independent_review=True)
+        self.assertEqual(result["status"],"review_required",result)
+        self.assertEqual(result["semantic_review"]["status"],"concerns")
+        self.assertEqual(result["semantic_review"]["model"],"fixture/reviewer")
+        self.assertEqual(result["models"],["fixture/editor"])
+        self.assertEqual(result["route_attempts"],2)
+        self.assertEqual(router.assert_excluded,{"fixture/editor"})
+        self.assertIn("contract.py",router.review_prompt)
+        self.assertIn("+answer = 2",router.review_prompt)
+        self.assertFalse(result["tests_executed"])
+        self.assertTrue(diff)
+
+    def test_review_parser_refuses_invalid_or_inconsistent_verdicts(self):
+        self.assertEqual(pilot.parse_semantic_review('{"verdict":"no_concerns","findings":[]}')["verdict"],"no_concerns")
+        for value in ('looks good','{"verdict":"no_concerns","findings":["bad"]}',
+                      '{"verdict":"concerns","findings":[]}'):
+            with self.assertRaises(ValueError):pilot.parse_semantic_review(value)
+
     def test_no_change_switches_model_on_fresh_snapshot(self):
         class AlternatingRouter(FakeRouter):
             def run(self,prompt,**kwargs):
@@ -266,6 +355,19 @@ class PilotTests(unittest.TestCase):
         self.assertEqual([x["outcome"] for x in result["rounds"]],["no_change","proposal"])
         self.assertEqual(result["models"],["fixture/first","fixture/second"])
         self.assertTrue(diff)
+
+    @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_REAL_TEST")=="1","optional real Aider integration")
+    def test_real_aider_reads_reference_and_preserves_line_endings(self):
+        (self.root/"contract.py").write_bytes(b"ANSWER = 2\n")
+        router=FakeRouter()
+        result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer using contract.py",
+                                  executable=shutil.which("aider"),router=router,reference_names=["contract.py"])
+        self.assertEqual(result["status"],"proposal",result)
+        self.assertEqual(result["reference_files"],["contract.py"])
+        self.assertIn("ANSWER = 2",router.calls[0][0])
+        self.assertIn("contract.py",router.calls[0][0])
+        self.assertEqual(diff,b"--- a/main.py\n+++ b/main.py\n@@ -1 +1 @@\n-answer = 1\n+answer = 2\n")
+        self.assertEqual((self.root/"contract.py").read_bytes(),b"ANSWER = 2\n")
 
     @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_REAL_TEST")=="1","optional real Aider integration")
     def test_real_aider_binary_applies_edit_to_snapshot_and_patch_is_applicable(self):
