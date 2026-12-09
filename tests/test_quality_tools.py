@@ -76,6 +76,31 @@ class QualityTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[1],["main.py"])
         self.assertEqual((self.root/"main.py").read_bytes(),b"answer = 1\n")
 
+    def test_desktop_dependency_scan_and_readonly_context_require_explicit_scope(self):
+        (self.root/"main.py").write_text("from contract import ANSWER\nanswer = ANSWER\n",encoding="utf-8")
+        (self.root/"contract.py").write_text("ANSWER = 1\n",encoding="utf-8")
+        app=desktop.Application()
+        identifier=history.create_chat("Context test",str(self.root))
+        data={"action":"coding-dependencies","id":identifier,"files":["main.py"]}
+        with self.assertRaises(ValueError):app.dispatch({**data,"confirm":True})
+        scope={"kind":"local","target":"","root":str(self.root),"write":False,"commands":[]}
+        app.dispatch({"action":"agent-scope-save","id":identifier,"scope":scope,"confirm":True})
+        history.set_execution_access(identifier,"read")
+        with patch.object(aider_pilot,"run_pilot") as run:
+            with self.assertRaises(ValueError):app.dispatch(data)
+            result=app.dispatch({**data,"confirm":True})
+            self.assertEqual(result["model_requests"],0)
+            self.assertEqual([x["path"] for x in result["candidates"]],["contract.py"])
+            run.assert_not_called()
+        report={"status":"review_required","editor_diagnostics":[{"private":"fixture"}]}
+        with patch.object(aider_pilot,"run_pilot",return_value=(report,b"patch")) as run,patch.object(aider_pilot,"save_proposal"):
+            result=app.dispatch({**data,"action":"aider-propose","task":"Change answer",
+                                 "references":["contract.py"],"independent_review":True,"confirm":True})
+            self.assertEqual(run.call_args.kwargs["reference_names"],["contract.py"])
+            self.assertIs(run.call_args.kwargs["independent_review"],True)
+            self.assertNotIn("editor_diagnostics",result["report"])
+            self.assertEqual(result["private_diagnostics"],[{"private":"fixture"}])
+
     def test_desktop_structural_search_never_calls_model(self):
         app=desktop.Application()
         identifier=history.create_chat("Search test",str(self.root))
