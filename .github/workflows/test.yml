@@ -58,10 +58,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Prepare existing user data fixture
+        shell: pwsh
+        run: |
+          $state = Join-Path $env:RUNNER_TEMP 'studio-install-state'
+          New-Item -ItemType Directory -Force -Path $state | Out-Null
+          Set-Content -LiteralPath (Join-Path $state 'upgrade-sentinel.txt') -Value 'preserve-me' -NoNewline
+          "CODEX_ECONOMY_HOME=$state" >> $env:GITHUB_ENV
       - run: python install_desktop.py
       - shell: pwsh
         run: |
           $root = Join-Path $env:LOCALAPPDATA 'EconomyStudio'
+          $tools = Join-Path $env:CODEX_ECONOMY_HOME 'tool-env\Scripts'
+          foreach ($name in @('aider.exe','ruff.exe','ast-grep.exe')) {
+            if (!(Test-Path -LiteralPath (Join-Path $tools $name))) { throw "Tool missing: $name" }
+          }
+          if ((Get-Content -Raw -LiteralPath (Join-Path $env:CODEX_ECONOMY_HOME 'upgrade-sentinel.txt')) -ne 'preserve-me') { throw 'Existing state changed' }
+          & (Join-Path $tools 'python.exe') -c "from importlib.metadata import version; assert version('aider-chat')=='0.84.0'; assert version('ruff')=='0.11.13'; assert version('ast-grep-cli')=='0.51.3'; print('Coding tools verified')"
+          if ($LASTEXITCODE -ne 0) { throw 'Tool versions invalid' }
           if (!(Test-Path (Join-Path $root 'native_window.py'))) { throw 'Launcher missing' }
           if (!(Test-Path (Join-Path $root 'repair_manager.py'))) { throw 'Repair manager missing' }
           if (!(Test-Path (Join-Path $root 'tests\test_repair_manager.py'))) { throw 'Repair tests missing' }
