@@ -73,6 +73,34 @@ preserves message order and role labels in the existing Router text interface,
 rather than sending native role-separated messages. That translation is a
 compatibility limitation to evaluate.
 
+## Project context and independent review
+
+In the desktop lab, select the files to edit, then click **Find local Python
+imports**. The scanner inspects the selected Python source locally and suggests
+existing direct imports. It makes no model requests and does not discover
+dynamic imports or a complete dependency graph. Review the suggested read-only
+references before confirming the edit. The editable and read-only files share
+the existing limit of six files / 48 KB total, 32 KB per file.
+Aider receives references via its read-only option; changes to these references
+or unexpected new visible files in the disposable snapshot are rejected.
+References also participate in optional Docker tests, but tests remain separate
+from the model's editing context. CLI users can supply repeatable --reference
+paths.
+
+Independent semantic review is enabled by default in the desktop lab
+(--independent-review on the CLI). It reserves two of the six total upstream
+route attempts. It reviews the actual normalized patch, task and approved
+source with a distinct eligible routing identity, not the editor's claims.
+It checks for possible schema mismatches, missing wiring, credential and quota
+handling regressions, and other logical problems. A concern or unavailable
+review produces review_required rather than an ordinary proposal. Review
+findings are shown in the private diagnostics panel; a no-concerns result is
+not proof of correctness. Existing behavioral tests remain the stronger gate.
+
+Newline-only differences are not edits. The candidate preserves the original
+LF/CRLF convention, including unchanged lines of mixed files, so real edits
+do not appear as gratuitous full-file replacements.
+
 ## Review and apply
 
 A successful process exit is not success by itself. A valid proposal requires
