@@ -35,6 +35,10 @@ In 0.22.3 a premature write may become a read of the same validated project-rela
 
 Native tools are local proposals only. The same strict action validator and permission gates apply to native and text actions. A single fenced JSON object is accepted; no substring extraction or duplicate keys. Repair prompts carry fixed local validation errors, not raw rejected output. Native compatibility fallback is bounded and does not retry quota or authorization failures. Receipts store rejection metadata, not rejected source text.
 
+## Full access automation (0.22.6)
+
+Explicit Full access grants can authorize a conservative fixed set of routine commands without another prompt. Old grants require explicit upgrade. This is not a security sandbox: trusted project build/test code and installed executables can have side effects under the OS account. Unknown commands, shell programs, arbitrary interpreter code, destructive/privileged and network commands require exact manual approval. Use dedicated least-privilege accounts and trusted project code. Read only and workspace permissions remain unchanged.
+
 ## Full access (0.21)
 
 Full access is a separate explicit permission ceiling. New terminal commands outside the project require exact one-use approval showing destination and working directory. Commands run under the selected account's OS permissions, not in a sandbox, and are not privilege elevation or GUI automation. Project-only typed file tools retain their path restrictions. SSH hints are inert and never replay old commands or credentials. Verify the destination and host key. No project disables execution without revoking the saved grant.

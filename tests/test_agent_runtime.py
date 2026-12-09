@@ -123,6 +123,39 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertIn("fixture",value["output"])
         with self.assertRaises(ValueError):agent_runtime.effective_scope(self.scope,"full")
 
+    def test_full_auto_commands_do_not_ask_for_each_ordinary_command(self):
+        scope=agent_runtime.effective_scope(agent_runtime.validate_scope({**self.scope,"full_allowed":True,"full_auto":True},self.chat),"full")
+        actions=iter([{"op":"request_command","argv":["git","status"]},
+                      {"op":"terminal","cwd":".","argv":["python3","-m","pytest","-q"]},
+                      {"op":"terminal","cwd":".","argv":["sudo","systemctl","restart","fixture"]},
+                      {"op":"final","status":"done","text":"Checked."}])
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate(json.dumps(next(actions)))
+        approvals=[];executed=[]
+        def approve(argv,cwd=None):
+            approvals.append(argv);return True
+        def execute(s,a):
+            executed.append(a);return {"ok":True,"exit_code":0}
+        result=agent_runtime.run(self.chat,"Check project",scope,Model(),execute=execute,approve=approve)
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual(approvals,[["sudo","systemctl","restart","fixture"]])
+        self.assertEqual(len(executed),3)
+        self.assertEqual([x["approval"] for x in result["steps"]],["saved_full_access","saved_full_access","allow_once"])
+
+    def test_automatic_policy_respects_explicit_grant_and_scope(self):
+        raw={**self.scope,"full_allowed":True,"full_auto":True}
+        full=agent_runtime.effective_scope(agent_runtime.validate_scope(raw,self.chat),"full")
+        root=full["root"]
+        for argv in (["git","status","--short"],["npm","run","build"],["docker","ps"],["python3","-m","unittest"]):
+            self.assertTrue(agent_runtime.automatic_command(full,argv,root),argv)
+        for argv in (["rm","-rf","/"],["bash","-c","echo test"],["python3","-c","print(1)"],["git","push"],["git","-c","core.pager=sh","status"],["docker","compose","down"],["npm","install"],["/tmp/git","status"]):
+            self.assertFalse(agent_runtime.automatic_command(full,argv,root),argv)
+        self.assertFalse(agent_runtime.automatic_command(full,["npm","test"],str(Path(root).parent)))
+        self.assertFalse(agent_runtime.automatic_command({**full,"full_auto":False},["git","status"],root))
+        for mode in ("read","workspace"):
+            self.assertFalse(agent_runtime.automatic_command(agent_runtime.effective_scope(raw,mode),["git","status"],root))
+
     def test_action_decoder_accepts_single_fence_not_ambiguous_commands(self):
         raw='{"op":"read","path":"main.py"}'
         fence=chr(96)*3

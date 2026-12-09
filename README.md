@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.22.5 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.22.6 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.22.6 — Full access ordinary command automation
+
+Full access grants now authorize a conservative set of ordinary machine inspection and trusted project build/test commands without repeated approval. Existing Full access grants require a one-time explicit upgrade on the next send. Unknown, shell, privileged, destructive, installation, network transfer and other commands outside the fixed policy still require exact approval; the policy is not a sandbox. Build/test commands execute project code and may have side effects. Read only and Can edit project retain their previous permissions. Automatic commands do not count against the manual approval limit; all commands remain subject to the overall run budget. Receipts record the approval mode.
 
 ## Version 0.22.5 — provider list cleanup
 

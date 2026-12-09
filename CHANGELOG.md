@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.6 — Full access ordinary command automation
+
+- Authorize fixed ordinary inspection and project build/test commands without per-command prompts under an explicitly upgraded Full access grant.
+- Preserve exact approvals for unknown and sensitive commands, read-only/workspace limits, and overall run limits.
+- Record approval mode in execution receipts.
+
+
 ## 0.22.5 — Provider list cleanup
 
 - Temporarily remove direct Anthropic API from provider selection and routing without deleting saved credentials, settings or historical usage.

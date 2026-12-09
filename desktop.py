@@ -264,6 +264,16 @@ class Application:
             scope=agent_runtime.validate_scope({**scope,"root":resolved},c)
             history.save_execution_scope(chat_id,scope)
             return {"scope":scope,"access":history.execution_access(chat_id)}
+        if action=="agent-full-upgrade":
+            if data.get("confirm") is not True:raise ValueError("Confirm automatic ordinary commands under Full access.")
+            scope,revision=history.execution_scope(chat_id)
+            if not scope or not scope.get("full_allowed") or scope!=data.get("scope"):
+                raise ValueError("Project access changed; review the linked machine again.")
+            prior=history.execution_access(chat_id)
+            scope=agent_runtime.validate_scope({**scope,"full_auto":True},history.get_chat(chat_id))
+            history.save_execution_scope(chat_id,scope)
+            history.set_execution_access(chat_id,prior)
+            return {"scope":scope,"access":prior}
         if action=="agent-access-set":
             history.set_execution_access(chat_id,data.get("access"))
             return {"access":history.execution_access(chat_id)}
