@@ -3,12 +3,16 @@ on:
   push:
     paths:
       - aider_pilot.py
+      - quality_tools.py
+      - tests/test_quality_tools.py
       - tests/test_aider_pilot.py
       - .github/workflows/aider-pilot.yml
       - smart.py
   pull_request:
     paths:
       - aider_pilot.py
+      - quality_tools.py
+      - tests/test_quality_tools.py
       - tests/test_aider_pilot.py
       - .github/workflows/aider-pilot.yml
       - smart.py
@@ -28,7 +32,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install aider-chat==0.84.0
+      - run: python -m pip install aider-chat==0.84.0 ruff==0.11.13 ast-grep-cli==0.51.3
+      - run: python -m unittest discover -s tests -p test_quality_tools.py -v
+        env:
+          ECONOMY_AIDER_REAL_TEST: '1'
       - run: python -m unittest discover -s tests -p test_aider_pilot.py -v
         env:
           ECONOMY_AIDER_REAL_TEST: '1'
