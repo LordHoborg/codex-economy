@@ -232,7 +232,7 @@ def editor_command(executable,home,gateway,names,task):
 def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.run,event=None):
     if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
         raise ValueError("Provide a bounded, non-sensitive coding task.")
-    executable=executable or shutil.which("aider")
+    executable=executable or quality_tools.find_tool("aider")
     if not executable:raise ValueError("Aider is not installed. Install the optional pinned editor first.")
     executable=Path(executable).resolve(strict=True)
     root,originals=source_snapshot(root,names)
