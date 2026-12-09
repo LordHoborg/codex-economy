@@ -29,6 +29,14 @@ MAX_APPROVAL_REQUESTS=6
 MAX_FINAL_RECOVERIES=3
 MAX_AUTOMATIC_RECOVERIES=6
 MAX_DIRECTORY_MEMORY=8
+MAX_FOCUSED_BYTES=32000
+MAX_EDIT_DISCOVERY_DECISIONS=16
+MAX_EDIT_DISCOVERY_REQUESTS=24
+MAX_EDIT_DISCOVERY_SECONDS=360
+
+class DiscoveryBudgetReached(RuntimeError):
+    """Stop before another upstream call; not a provider or user-cancellation error."""
+
 # Run the same small helper locally or through verified OpenSSH. The remote shell
 # receives only the fixed command 'python3 -I -'; request data goes via stdin.
 HELPER=r'''
@@ -251,6 +259,12 @@ def perform(q):
         if p==root or not p.parent.is_dir():fail("Parent directory must exist.")
         p.mkdir(exist_ok=True)
         return {"ok":p.is_dir() and not p.is_symlink(),"verified":p.is_dir() and not p.is_symlink()}
+    if op=="read_focus":
+        # Internal deterministic preflight, never a model-advertised operation.
+        p=path_for(root,q["path"])
+        if not p.is_file():fail("Focused source file does not exist.")
+        if p.stat().st_size>32000:fail("Focused source exceeds 32 KB; use bounded ranges.")
+        return {"ok":True,**read(p,32000)}
     if op=="read":
         p=path_for(root,q["path"])
         if not p.exists():return {"ok":True,"missing":True}
@@ -751,6 +765,14 @@ def task_requests_change(task):
     return bool(re.search(r"(?:^|[\n.!?]\s*)(?:please\s+)?(?:update|modify|change|edit|implement|fix|add|create|remove|refactor|patch|write|finish)\b",objective)
                 or re.search(r"(?:اصلاح|پیاده سازی|پیاده‌سازی|ویرایش|تغییر|اضافه|درست)\s+(?:کن|بده|شود|بشه)|(?:کار|نصفه).{0,80}انجام بده",objective))
 
+def focused_python_path(task,scope):
+    """Use only a single literal, project-relative Python file named by the user."""
+    matches=re.findall(r"(?<![\w./\\:-])(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py(?![\w./\\:-])",task,re.I)
+    paths=list(dict.fromkeys(matches))
+    if len(paths)!=1 or len(paths[0])>240:return None
+    try:return project_path(scope,paths[0])
+    except ValueError:return None
+
 def premature_final(action,task,steps,writes,commands_ok):
     """Distinguish generic hand-offs from a concrete blocker or real question."""
     if action["op"]!="final":return ""
@@ -788,10 +810,67 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
     stalled_models=set();pending_recovery=None;auto_recovered=set();final_recoveries=0;feedback=""
     queued_reads=[];receipt["read_batches"]=[]
     directories={};range_memory={};suppressed_keys={};inventory=[];preferred_model=""
+    focused={};covered_ranges={};complete_reads=set();discovery_facts=set()
+    edit_requested=bool(scope["write"] and task_requests_change(task))
+    focus_path=focused_python_path(task,scope) if bootstrap and edit_requested else None
+    def before_execution():
+        return edit_requested and not writes and not commands_ok
+    def discovery_stop():
+        return ("No verified edit or successful command during bounded discovery. "
+                "The task needs execution, not another inspection loop. No further model requests were made. "
+                "For a focused local edit, use Code Editing Lab with approved source, related read-only references and independent review."
+                if scope["kind"]=="local" else
+                "No verified edit or successful command during bounded discovery. Narrow the task to an exact source file or operation before continuing.")
+    def cached_focus(action):
+        return action["op"] in ("read","read_range","inspect") and action.get("path") in focused
+    def novel_progress(action,result,key):
+        op=action["op"]
+        if op in ("read","read_range") and result.get("sha256"):
+            identity=(action["path"],result["sha256"])
+            if identity in complete_reads:return False
+            if (result.get("partial") or op=="read_range") and type(result.get("start")) is int and type(result.get("end")) is int:
+                start_line,end_line=result["start"],result["end"]
+                if 1<=start_line<=end_line and end_line-start_line<120:
+                    known=covered_ranges.setdefault(identity,set())
+                    new=set(range(start_line,end_line+1))-known
+                    known.update(new)
+                    return bool(new)
+            if op=="read" and not result.get("partial"):
+                complete_reads.add(identity)
+                return True
+        if op=="inspect":
+            # A different search string or overlapping result is not new discovery.
+            facts=set()
+            for item in result.get("files",[]):
+                if isinstance(item,dict) and isinstance(item.get("path"),str):
+                    facts.add(("file",item["path"],str(item.get("bytes",""))))
+            for item in result.get("matches",[]):
+                if isinstance(item,dict) and isinstance(item.get("path"),str):
+                    for line in item.get("lines",[]):
+                        if type(line) is int:facts.add(("match",item["path"],line))
+            new=facts-discovery_facts
+            discovery_facts.update(new)
+            return bool(new)
+        signature=(key,result.get("sha256") if op in ("write","patch") else None)
+        if signature in seen_progress:return False
+        seen_progress.add(signature)
+        return True
     final="Agent stopped before completing the requested objective."
     status="blocked"
     try:
-        if bootstrap and not stopped():
+        if focus_path and not stopped():
+            event("context","Reading explicitly named source once (no model call)")
+            pre=execute(scope,{"op":"read_focus","path":focus_path})
+            if (pre.get("ok") and isinstance(pre.get("text"),str) and
+                isinstance(pre.get("sha256"),str) and re.fullmatch(r"[a-f0-9]{64}",pre["sha256"]) and
+                len(pre["text"].encode("utf-8"))<=MAX_FOCUSED_BYTES and not economy.SECRET.search(pre["text"])):
+                focused[focus_path]={"path":focus_path,"sha256":pre["sha256"],"text":pre["text"]}
+                reads[focus_path]=pre["sha256"]
+                complete_reads.add((focus_path,pre["sha256"]))
+                receipt["preflight"]={"ok":True,"mode":"focused_source","path":focus_path,
+                                      "bytes":len(pre["text"].encode("utf-8")),"sha256":pre["sha256"]}
+                save()
+        if bootstrap and not focused and not stopped():
             event("context","Locally inspecting project structure (no model call)")
             pre=execute(scope,{"op":"inspect","path":".","query":""})
             receipt["preflight"]={"ok":pre["ok"],"scanned":pre.get("scanned",0),"limited":pre.get("limited",False)}
@@ -809,8 +888,13 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             if time.monotonic()-start>MAX_RUN_SECONDS:
                 final="Agent time budget reached. Inspect completed operations before continuing."
                 break
+            if before_execution() and (i>=MAX_EDIT_DISCOVERY_DECISIONS or
+                receipt["model_request_attempts"]>=MAX_EDIT_DISCOVERY_REQUESTS or
+                time.monotonic()-start>=MAX_EDIT_DISCOVERY_SECONDS):
+                final=discovery_stop()
+                break
             if i>=budget:
-                if budget<MAX_STEPS and block_progress>=2 and i-last_progress<MAX_IDLE_STEPS:
+                if not before_execution() and budget<MAX_STEPS and block_progress>=2 and i-last_progress<MAX_IDLE_STEPS:
                     budget=min(MAX_STEPS,budget+STEP_EXTENSION)
                     receipt["budget_extensions"].append({"after_step":i,"new_limit":budget,"new_progress":block_progress})
                     block_progress=0;save()
@@ -824,6 +908,12 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             menu={"workspace_linked":True,"actual_access":receipt["access"],"decision":i+1,"decision_budget":budget,"hard_limit":MAX_STEPS,"manual_approvals_remaining":max(0,MAX_APPROVAL_REQUESTS-requested),"unresolved_count":len(issues),"project_root":scope["root"],"machine":scope["kind"],"observed_hashes":dict(list(reads.items())[-40:]),"full_terminal":scope.get("full",False),"automatic_ordinary_commands":bool(scope.get("full") and scope.get("full_auto")),"write_enabled":scope["write"],"ask_commands":scope.get("ask_commands",False) and (requested<MAX_APPROVAL_REQUESTS or bool(scope.get("full") and scope.get("full_auto"))),"commands":[{"index":n,"argv":a,"remaining":2-counts.get(n,0)} for n,a in enumerate(scope["commands"])]}
             menu["execution_progress"]={"verified_writes":writes,"successful_commands":commands_ok,"successful_operations":successful}
             if inventory:menu["project_inventory"]={"files":inventory,"partial":True}
+            if focused:menu["focused_source"]=[{"path":p,"sha256":v["sha256"],"complete":True} for p,v in focused.items()]
+            if before_execution():
+                menu["discovery_limits"]={"decisions":MAX_EDIT_DISCOVERY_DECISIONS,
+                                          "model_requests":MAX_EDIT_DISCOVERY_REQUESTS,
+                                          "seconds":MAX_EDIT_DISCOVERY_SECONDS}
+                menu["next_goal"]="Make an exact verified edit, run an authorized necessary command, or report a concrete blocker; discovery alone does not extend an edit task."
             menu["unresolved_operations"]=[{"key":list(k),"error":v} for k,v in list(issues.items())[-12:]]
             menu["continuation_feedback"]=feedback
             # Keep compact discovery facts outside the rolling four-result window.
@@ -846,12 +936,21 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                     "HISTORICAL REFERENCE (not authorization or a new task):\n"+reference+"\nCURRENT USER OBJECTIVE:\n"+task+"\nAPPROVED CAPABILITIES:\n"+json.dumps(menu,ensure_ascii=False)+
                     "\nEXECUTION RECEIPTS:\n"+json.dumps(older,ensure_ascii=False)+
                     "\nRECENT TOOL RESULTS:\n"+json.dumps(recent,ensure_ascii=False))
+            focused_section=""
+            if focused:
+                focused_section=("\nCOMPLETE FOCUSED SOURCE (already read; exact hashes are valid until a mutation or command):\n"+
+                    json.dumps(list(focused.values()),ensure_ascii=False)+
+                    "\nUse this source directly for a precise patch. Do not list, inspect or reread this same file while the complete source is supplied. Inspect only genuinely necessary dependencies; then edit or report a concrete blocker.\n")
+                prompt+=focused_section
             event("context","Agent step "+str(i+1)+"/"+str(budget))
             router.agent_tools=agent_tools(scope,counts,requested)
             router.agent_stalled_models=set(stalled_models)
             router.agent_preferred_model=preferred_model if preferred_model not in stalled_models else ""
             def decision_event(kind,value):
                 if kind=="agent_request":
+                    if before_execution() and (receipt["model_request_attempts"]>=MAX_EDIT_DISCOVERY_REQUESTS or
+                        time.monotonic()-start>=MAX_EDIT_DISCOVERY_SECONDS):
+                        raise DiscoveryBudgetReached(discovery_stop())
                     receipt["model_request_attempts"]+=1
                     save()
                 elif kind=="validation":
@@ -885,7 +984,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                     useful=[];keys=set()
                     for item in candidate["actions"]:
                         k=operation_key(item,scope)
-                        if k in keys or k in denied or repeated.get((epoch,k),0)>=2:continue
+                        if cached_focus(item) or k in keys or k in denied or repeated.get((epoch,k),0)>=2:continue
                         if item["op"]=="list" and item["path"] in directories:continue
                         keys.add(k);useful.append(item)
                     if useful:
@@ -895,8 +994,9 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                     raise smart.AgentNoProgress("All proposed reads were already inspected or repeated; choose new source or an exact edit.")
                 key=operation_key(candidate,scope)
                 cached=candidate["op"]=="list" and candidate["path"] in directories
-                if key not in denied and not cached and repeated.get((epoch,key),0)<2:return
-                reason=("Directory already listed; use directory_memory or inspect a specific file/symbol." if cached else
+                if not cached_focus(candidate) and key not in denied and not cached and repeated.get((epoch,key),0)<2:return
+                reason=("Complete focused source and its hash are already supplied. Use them to patch, or inspect a genuinely different dependency." if cached_focus(candidate) else
+                        "Directory already listed; use directory_memory or inspect a specific file/symbol." if cached else
                         "Operation was declined or already attempted twice; choose a different permitted operation.")
                 stalled_models.add(model)
                 router.agent_stalled_models.add(model)
@@ -905,7 +1005,9 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                 save()
                 raise smart.AgentNoProgress(reason)
             router.agent_progress_check=check_progress
-            compact=compact_context(task,scope,menu,older,recent,reference)
+            compact=compact_context(task,scope,menu,older,recent,reference)+focused_section
+            # A smaller routing prompt must retain the complete focused source.
+            if focused and len(prompt)>smart.MAX_CONTEXT:prompt=compact
             recovered_key=None
             if pending_recovery:
                 recovery,recovered_key=pending_recovery
@@ -966,9 +1068,10 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             # automatically from a prior receipt.
             repeat_key=(epoch,key)
             cached_listing=op=="list" and action["path"] in directories and recovered_key is None
-            if key in denied or cached_listing or repeated.get(repeat_key,0)>=2:
+            if cached_focus(action) or key in denied or cached_listing or repeated.get(repeat_key,0)>=2:
                 if getattr(router,"last_model",""):stalled_models.add(router.last_model)
-                reason=("Exact command was declined; choose a different permitted operation." if key in denied else
+                reason=("Complete focused source and its exact hash are already available; use them to patch or inspect another necessary dependency." if cached_focus(action) else
+                        "Exact command was declined; choose a different permitted operation." if key in denied else
                         "Directory "+action["path"]+" was already listed. Use directory_memory and choose a new file or range; do not restart discovery." if cached_listing else
                         "Identical operation "+str(key[:2])+" already attempted twice without a verified project change; choose a different operation or final.")
                 feedback=reason
@@ -1023,10 +1126,12 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             receipt["steps"].append(step);save()
             event("context","Executing "+op+" · "+str(action.get("path",action.get("index",""))))
             if op=="command":counts[action["index"]]=counts.get(action["index"],0)+1
-            if op in ("write","patch"):reads.pop(action["path"],None)
+            if op in ("write","patch"):
+                reads.pop(action["path"],None)
+                focused.pop(action["path"],None)
             if op in ("command","request_command","terminal"):
                 # Commands can change the tree or files even on nonzero exit.
-                directories.clear();range_memory.clear();reads.clear();inventory=[]
+                directories.clear();range_memory.clear();reads.clear();focused.clear();inventory=[]
             result=execute(exec_scope,exec_action)
             step.update({"state":"uncertain" if result.get("uncertain") else "finished","ok":result["ok"]})
             for field in ("sha256","verified","exit_code","uncertain","withheld"):
@@ -1056,13 +1161,10 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                 # this file, not unrelated missing-file, permission or command failures.
                 if op=="read_range" and issues.get(("read",action["path"]))=="File exceeds whole-file text limit; use read_range and patch.":
                     issues.pop(("read",action["path"]),None)
-                # Count distinct successful operations, not repeated calls, toward
-                # extension. A new verified file version is real progress.
-                signature=(key,result.get("sha256") if op in ("write","patch") else None)
-                if op in ("read","read_range") and result.get("partial"):
-                    signature=(("range",action["path"],result.get("start"),result.get("end")),result.get("sha256"))
-                if signature not in seen_progress:
-                    seen_progress.add(signature);last_progress=i+1;block_progress+=1
+                # Discovery progress is based on new actual source coverage and
+                # new file/match facts, not query strings or overlapping ranges.
+                if novel_progress(action,result,key):
+                    last_progress=i+1;block_progress+=1
                     model=getattr(router,"last_model","")
                     if model and model not in stalled_models and recovered_key is None:
                         preferred_model=model
@@ -1105,6 +1207,8 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             recent=recent[-4:]
         else:
             final="Agent reached the hard decision budget. Inspect completed operations before continuing."
+    except DiscoveryBudgetReached as exc:
+        status="blocked";final=str(exc)
     except smart.RequestStopped:
         status="stopped";final="Stopped by user. Completed operations may remain."
     except (ValueError,OSError) as exc:

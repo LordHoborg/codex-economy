@@ -432,6 +432,131 @@ class AgentRuntimeTests(unittest.TestCase):
         for mode in ("read","workspace"):
             self.assertFalse(agent_runtime.automatic_command(agent_runtime.effective_scope(raw,mode),["git","status"],root))
 
+    def test_focused_source_is_preloaded_once_with_full_text_and_real_hash(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        path=self.root/"large.py"
+        original="".join("value_"+str(i)+" = "+str(i)+" # source fixture\n" for i in range(516))
+        path.write_bytes(original.encode())
+        self.assertGreater(path.stat().st_size,12000)
+        self.assertLessEqual(path.stat().st_size,32000)
+        import hashlib
+        sha=hashlib.sha256(original.encode()).hexdigest()
+        task="ابتدا فایل large.py را بررسی کن و تغییر ضروری را واقعاً پیاده‌سازی کن."
+        proposals=iter([{"op":"patch","path":"large.py","expected":sha,
+                         "old":"value_515 = 515","new":"value_515 = 999"},
+                        {"op":"final","status":"done","text":"Updated."}])
+        prompts=[];calls=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                prompts.append(prompt)
+                if len(prompts)==1:
+                    self.first_fallback=kw.get("fallback_prompt")
+                return validate(json.dumps(next(proposals)))
+        def execute(s,a):
+            calls.append(a["op"])
+            return agent_runtime.transport(s,a)
+        model=Model()
+        result=agent_runtime.run(self.chat,task,scope,model,execute=execute,bootstrap=True)
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual(calls,["read_focus","patch"])
+        self.assertIn("COMPLETE FOCUSED SOURCE",prompts[0])
+        self.assertIn("value_0 = 0",prompts[0])
+        self.assertIn("value_515 = 515",prompts[0])
+        self.assertIn(sha,prompts[0])
+        if model.first_fallback:
+            self.assertIn("value_515 = 515",model.first_fallback)
+        self.assertNotIn("COMPLETE FOCUSED SOURCE",prompts[1])
+        self.assertIn("value_515 = 999",path.read_text())
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["preflight"]["mode"],"focused_source")
+        self.assertNotIn("text",receipt["preflight"])
+
+    def test_focused_read_repetitions_do_not_execute_or_extend(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        calls=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                return validate('{"op":"inspect","path":"main.py","query":"answer"}')
+        def execute(s,a):
+            calls.append(a["op"])
+            return agent_runtime.transport(s,a)
+        result=agent_runtime.run(self.chat,"Update main.py",scope,Model(),execute=execute,bootstrap=True)
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertEqual(calls,["read_focus"])
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["budget_extensions"],[])
+        self.assertTrue(receipt["suppressed"])
+
+    def test_changing_inspect_query_without_new_results_is_not_progress(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            n=0
+            def run(self,prompt,validate,**kw):
+                self.n+=1
+                return validate(json.dumps({"op":"inspect","path":"main.py","query":"query"+str(self.n)}))
+        def execute(s,a):
+            return {"ok":True,"files":[{"path":"main.py","bytes":9}],"matches":[{"path":"main.py","lines":[1]}]}
+        result=agent_runtime.run(self.chat,"Update answer",scope,Model(),execute=execute)
+        self.assertEqual(result["status"],"blocked")
+        self.assertLessEqual(len(result["steps"]),1+agent_runtime.MAX_IDLE_STEPS)
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["budget_extensions"],[])
+
+    def test_overlapping_read_ranges_do_not_count_as_new_progress(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            n=0
+            def run(self,prompt,validate,**kw):
+                self.n+=1
+                return validate(json.dumps({"op":"read_range","path":"main.py","start":self.n,"end":120}))
+        def execute(s,a):
+            return {"ok":True,"text":"fixture\n","sha256":"abc","partial":True,
+                    "start":a["start"],"end":a["end"],"total_lines":516,"next_start":121}
+        result=agent_runtime.run(self.chat,"Update answer",scope,Model(),execute=execute)
+        self.assertEqual(result["status"],"blocked")
+        self.assertLessEqual(len(result["steps"]),1+agent_runtime.MAX_IDLE_STEPS)
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["budget_extensions"],[])
+
+    def test_edit_discovery_does_not_extend_even_with_unique_reads(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            n=0
+            def run(self,prompt,validate,**kw):
+                self.n+=1
+                kw["on_event"]("agent_request",self.last_model)
+                return validate(json.dumps({"op":"read","path":"file"+str(self.n)+".py"}))
+        def execute(s,a):return {"ok":True,"text":"fixture","sha256":"abc"}
+        result=agent_runtime.run(self.chat,"Update answer",scope,Model(),execute=execute)
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertEqual(len(result["steps"]),agent_runtime.MAX_EDIT_DISCOVERY_DECISIONS)
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["budget_extensions"],[])
+        self.assertIn("No verified edit",receipt["stop_reason"])
+
+    def test_edit_request_budget_stops_before_another_upstream_call(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        calls=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                for i in range(agent_runtime.MAX_EDIT_DISCOVERY_REQUESTS+1):
+                    kw["on_event"]("agent_request",self.last_model)
+                    calls.append(i)
+                raise AssertionError("Budget should stop before this point")
+        result=agent_runtime.run(self.chat,"Update answer",scope,Model())
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertEqual(len(calls),agent_runtime.MAX_EDIT_DISCOVERY_REQUESTS)
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["model_request_attempts"],agent_runtime.MAX_EDIT_DISCOVERY_REQUESTS)
+        self.assertEqual(receipt["steps"],[])
+        self.assertEqual(receipt["budget_extensions"],[])
+
     def test_progress_extends_past_sixteen_decisions_without_reapproval(self):
         scope=agent_runtime.validate_scope(self.scope,self.chat)
         actions=iter([{"op":"read","path":"file"+str(i)+".py"} for i in range(20)]+[
