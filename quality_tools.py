@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 
+import economy
+
 TOOL_NAMES={"aider":"aider","opencode":"opencode","ruff":"ruff",
             "ast_grep":"ast-grep","git":"git","docker":"docker","ripgrep":"rg"}
 LANGUAGES={".py":"python",".js":"javascript",".jsx":"jsx",".ts":"typescript",
@@ -16,8 +18,15 @@ LANGUAGES={".py":"python",".js":"javascript",".jsx":"jsx",".ts":"typescript",
            ".yaml":"yaml",".yml":"yaml"}
 MAX_RESULT=2_000_000
 
+def find_tool(name):
+    exe=TOOL_NAMES[name]
+    base=economy.state_dir()/"tool-env"
+    local=base/("Scripts" if os.name=="nt" else "bin")/(exe+(".exe" if os.name=="nt" else ""))
+    if local.is_file():return str(local.resolve())
+    return shutil.which(exe)
+
 def inventory():
-    return {name:bool(shutil.which(exe)) for name,exe in TOOL_NAMES.items()}
+    return {name:bool(find_tool(name)) for name in TOOL_NAMES}
 
 def clean_env(home):
     # Prevent project/user configs, provider credentials and inherited Git
@@ -48,7 +57,7 @@ def local_run(executable,args,raw,home):
 def verify_patch(originals,after,patch,executable=None):
     """Independently replay only our generated patch on a second disposable copy."""
     if not patch:return {"status":"not_applicable"}
-    executable=executable or shutil.which("git")
+    executable=executable or find_tool("git")
     if not executable:return {"status":"unavailable"}
     try:
         with tempfile.TemporaryDirectory(prefix="studio-patch-check-") as directory:
@@ -88,7 +97,7 @@ def ruff_diagnostics(executable,name,raw,home):
 def ruff_regressions(originals,after,executable=None):
     names=[name for name in after if name.endswith(".py") and originals[name]!=after[name]]
     if not names:return {"status":"not_applicable"}
-    executable=executable or shutil.which("ruff")
+    executable=executable or find_tool("ruff")
     if not executable:return {"status":"unavailable"}
     try:
         results=[];total_new=0;total_current=0
@@ -113,7 +122,7 @@ def structural_search(files,pattern,executable=None):
     """Find syntax patterns in explicitly selected in-memory source; never rewrite."""
     if not isinstance(pattern,str) or not pattern.strip() or len(pattern)>500 or "\0" in pattern:
         raise ValueError("Enter a bounded ast-grep syntax pattern.")
-    executable=executable or shutil.which("ast-grep")
+    executable=executable or find_tool("ast_grep")
     if not executable:raise ValueError("Install the optional ast-grep CLI first.")
     results=[];skipped=[];limited=False
     with tempfile.TemporaryDirectory(prefix="studio-ast-search-") as directory:
