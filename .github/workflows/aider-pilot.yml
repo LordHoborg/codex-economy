@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - aider_pilot.py
+      - chat_editor.py
+      - tests/test_chat_editor.py
       - quality_tools.py
       - tests/test_quality_tools.py
       - tests/test_aider_pilot.py
@@ -11,6 +13,8 @@ on:
   pull_request:
     paths:
       - aider_pilot.py
+      - chat_editor.py
+      - tests/test_chat_editor.py
       - quality_tools.py
       - tests/test_quality_tools.py
       - tests/test_aider_pilot.py
@@ -37,6 +41,9 @@ jobs:
         env:
           ECONOMY_AIDER_REAL_TEST: '1'
       - run: python -m unittest discover -s tests -p test_aider_pilot.py -v
+        env:
+          ECONOMY_AIDER_REAL_TEST: '1'
+      - run: python -m unittest discover -s tests -p test_chat_editor.py -v
         env:
           ECONOMY_AIDER_REAL_TEST: '1'
       - name: Real editor and isolated behavioral acceptance

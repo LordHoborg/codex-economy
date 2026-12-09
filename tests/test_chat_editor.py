@@ -1,0 +1,174 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import shutil
+
+import agent_runtime
+import aider_pilot
+import chat_editor
+import desktop
+import history
+
+class ChatEditorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        base=Path(self.temp.name).resolve()
+        env=patch.dict(os.environ,{"CODEX_ECONOMY_HOME":str(base/"state")})
+        env.start();self.addCleanup(env.stop)
+        self.root=base/"project";self.root.mkdir()
+        (self.root/"main.py").write_bytes(b"from contract import LIMIT\nanswer = 1\n")
+        (self.root/"contract.py").write_bytes(b"LIMIT = 2\n")
+        (self.root/"test_main.py").write_bytes(
+            b"import unittest\nfrom main import answer\nfrom contract import LIMIT\nclass TestAnswer(unittest.TestCase):\n    def test_answer(self):\n        self.assertEqual(answer, LIMIT)\n")
+        self.chat=history.get_chat(history.create_chat("Chat editor fixture",str(self.root)))
+        self.saved={"kind":"local","target":"","root":str(self.root),"write":True,
+                    "commands":[["python","-m","unittest","test_main"]]}
+        self.scope={**self.saved,"pinned":True}
+        self.task="Fix main.py so answer equals LIMIT; run tests."
+        self.approvals=[]
+
+    def candidate(self,root,names,task,**kwargs):
+        self.assertEqual(names,["main.py"])
+        self.assertEqual(kwargs["reference_names"],["contract.py"])
+        self.assertTrue(kwargs["independent_review"])
+        before={n:(root/n).read_bytes() for n in [*names,*kwargs["reference_names"]]}
+        after={"main.py":before["main.py"].replace(b"answer = 1",b"answer = LIMIT")}
+        kwargs["candidate_sink"](before,after)
+        return {"status":"proposal","changed_files":["main.py"],"syntax_checked":True,
+                "reference_files":kwargs["reference_names"],"models":["fixture/editor"],
+                "semantic_review":{"status":"no_concerns_reported","model":"fixture/reviewer"},
+                "patch_replay":{"status":"passed"},"ruff":{"status":"no_new_critical_diagnostics"},
+                "route_attempts":2},aider_pilot.patch_bytes({"main.py":before["main.py"]},after)
+
+    def approve(self,details):
+        self.approvals.append(details)
+        self.assertIn("+answer = LIMIT",details["patch"])
+        self.assertIn("contract.py",details["references"])
+        self.assertEqual((self.root/"main.py").read_bytes(),b"from contract import LIMIT\nanswer = 1\n")
+        return True
+
+    def run_fixture(self,**kwargs):
+        options={"pilot":self.candidate,"approve":self.approve}
+        options.update(kwargs)
+        return chat_editor.run(self.chat,self.task,self.scope,"main.py",**options)
+
+    def test_real_scoped_write_and_existing_test_after_one_approval(self):
+        result=self.run_fixture()
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual(len(self.approvals),1)
+        self.assertEqual(self.approvals[0]["test_argv"],["python","-m","unittest","test_main"])
+        self.assertEqual([x["op"] for x in result["steps"]],["patch","command"])
+        self.assertTrue(result["steps"][0]["verified"])
+        self.assertIn("Behavioral test: passed",result["answer"])
+        self.assertEqual((self.root/"main.py").read_bytes(),b"from contract import LIMIT\nanswer = LIMIT\n")
+        self.assertEqual((self.root/"contract.py").read_bytes(),b"LIMIT = 2\n")
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text(encoding="utf-8"))
+        self.assertEqual(receipt["engine"],"aider")
+        self.assertEqual(receipt["behavioral_test"],"passed")
+        self.assertNotIn("editor_diagnostics",receipt["editor_report"])
+        self.assertNotIn("text",receipt["steps"][0])
+
+    def test_denial_never_changes_original_or_executes_test(self):
+        result=self.run_fixture(approve=lambda details:False)
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertEqual(result["steps"],[])
+        self.assertEqual((self.root/"main.py").read_bytes(),b"from contract import LIMIT\nanswer = 1\n")
+
+    def test_reviewer_concern_prevents_approval_and_mutation(self):
+        def pilot(*args,**kwargs):
+            report,diff=self.candidate(*args,**kwargs)
+            report["status"]="review_required"
+            report["semantic_review"]={"status":"concerns"}
+            report["editor_diagnostics"]=[{"review_findings":["Missing schema contract."]}]
+            return report,diff
+        result=self.run_fixture(pilot=pilot,approve=lambda _:self.fail("Do not approve an unsuitable candidate"))
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertIn("Missing schema contract",result["answer"])
+        self.assertEqual(result["steps"],[])
+        self.assertEqual((self.root/"main.py").read_bytes(),b"from contract import LIMIT\nanswer = 1\n")
+
+    def test_changed_reference_after_approval_blocks_write(self):
+        def approve(details):
+            (self.root/"contract.py").write_bytes(b"LIMIT = 3\n")
+            return True
+        result=self.run_fixture(approve=approve)
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertEqual(result["steps"],[])
+        self.assertEqual((self.root/"main.py").read_bytes(),b"from contract import LIMIT\nanswer = 1\n")
+
+    def test_no_test_is_not_task_completion(self):
+        (self.root/"test_main.py").unlink()
+        result=self.run_fixture()
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertTrue(result["steps"][0]["verified"])
+        self.assertIn("Behavioral test: not_run",result["answer"])
+        self.assertIsNone(self.approvals[0]["test_argv"])
+
+    def test_failed_or_zero_test_result_is_not_completion(self):
+        (self.root/"test_main.py").write_bytes(
+            b"import unittest\nclass TestWrong(unittest.TestCase):\n    def test_wrong(self): self.assertEqual(1,2)\n")
+        result=self.run_fixture()
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertIn("Behavioral test: failed_or_unverified",result["answer"])
+        self.assertTrue(result["steps"][0]["verified"])
+        self.assertFalse(chat_editor.test_evidence({"ok":True,"output":"Ran 0 tests\nOK"}))
+        self.assertFalse(chat_editor.test_evidence({"ok":True,"output":"Ran 2 tests\nOK (skipped=2)"}))
+
+    def test_read_only_and_nonfocused_messages_do_not_route_to_editor(self):
+        self.assertIsNone(chat_editor.target_for("Explain main.py",self.scope))
+        self.assertIsNone(chat_editor.target_for(self.task,{**self.scope,"write":False}))
+        self.assertIsNone(chat_editor.target_for(self.task,{**self.scope,"kind":"ssh"}))
+        self.assertIsNone(chat_editor.target_for("Fix main.py and contract.py",self.scope))
+        self.assertEqual(chat_editor.target_for(self.task,self.scope),"main.py")
+        self.assertEqual(chat_editor.target_for("Fix main.py and run test_main.py",self.scope),"main.py")
+
+    def test_internal_reviewed_write_cannot_be_proposed_by_model_or_read_only_scope(self):
+        raw=(self.root/"main.py").read_bytes()
+        digest=hashlib.sha256(raw).hexdigest()
+        action={"op":"apply_reviewed_candidate","path":"main.py","expected":digest,
+                "guards":{"main.py":digest},"text":"answer=2\n"}
+        with self.assertRaises(ValueError):agent_runtime.parse_action(json.dumps(action),self.scope,{}, {})
+        with self.assertRaises(ValueError):agent_runtime.transport({**self.scope,"write":False},action)
+        with self.assertRaises(ValueError):agent_runtime.transport({**self.scope,"pinned":False},action)
+
+    def test_ordinary_chat_routes_directly_to_specialist_not_native_discovery(self):
+        app=desktop.Application()
+        app.dispatch({"action":"agent-scope-save","id":self.chat["id"],"scope":self.saved,"confirm":True})
+        actual=chat_editor.run
+        def run(*args,**kwargs):return actual(*args,**kwargs,pilot=self.candidate)
+        with patch.object(chat_editor,"run",side_effect=run),patch.object(app,"_approve_chat_patch",side_effect=lambda i,s,d,stopped:self.approve(d)),patch.object(agent_runtime,"run",side_effect=AssertionError("Native discovery must not run")):
+            result=app.dispatch({"action":"chat","id":self.chat["id"],"task":self.task})
+        self.assertEqual(result["status"],"done",result)
+        self.assertIn("Engine: Aider",result["answer"])
+        receipt,objective=agent_runtime.prior_run(history.get_chat(self.chat["id"]),self.scope)
+        self.assertEqual(objective,self.task)
+        self.assertEqual(receipt["engine"],"aider")
+
+    @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_REAL_TEST")=="1","optional actual Aider, Git and Ruff integration")
+    def test_real_aider_to_normal_chat_write_and_behavioral_test(self):
+        class FixtureRouter:
+            mode="free";premium_left=0;public=False;last_model=""
+            def run(self,prompt,**kwargs):
+                if kwargs.get("validate"):
+                    self.last_model="fixture/reviewer"
+                    kwargs["on_event"]("route",self.last_model)
+                    return kwargs["validate"]('{"verdict":"no_concerns","findings":[]}')
+                self.last_model="fixture/editor"
+                kwargs["on_event"]("route",self.last_model)
+                return "main.py\n"+chr(96)*3+"python\n<<<<<<< SEARCH\nanswer = 1\n=======\nanswer = LIMIT\n>>>>>>> REPLACE\n"+chr(96)*3+"\n"
+        actual=chat_editor.run
+        def real_pilot(*args,**kwargs):
+            return aider_pilot.run_pilot(*args,**kwargs,executable=shutil.which("aider"),router=FixtureRouter())
+        def run(*args,**kwargs):return actual(*args,**kwargs,pilot=real_pilot)
+        app=desktop.Application()
+        app.dispatch({"action":"agent-scope-save","id":self.chat["id"],"scope":self.saved,"confirm":True})
+        with patch.object(chat_editor,"run",side_effect=run),patch.object(app,"_approve_chat_patch",side_effect=lambda i,s,d,stopped:self.approve(d)),patch.object(agent_runtime,"run",side_effect=AssertionError("No native discovery")):
+            result=app.dispatch({"action":"chat","id":self.chat["id"],"task":self.task})
+        self.assertEqual(result["status"],"done",result)
+        self.assertIn("Behavioral test: passed",result["answer"])
+        self.assertEqual((self.root/"main.py").read_bytes(),b"from contract import LIMIT\nanswer = LIMIT\n")
