@@ -81,6 +81,89 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertNotIn("Some operations failed or remain unresolved",result["answer"])
         self.assertEqual(path.read_bytes(),original.replace("value_2 = 2\n","value_2 = 9\n").encode())
 
+    def test_runtime_auto_recovers_large_read_and_missing_directory(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        path=self.root/"large.py"
+        original="".join("value_"+str(i)+" = "+str(i)+"\n" for i in range(1500))
+        path.write_bytes(original.encode("utf-8"))
+        observed=agent_runtime.transport(scope,{"op":"read_range","path":"large.py","start":1,"end":10})
+        proposals=iter([{"op":"list","path":"not-a-real-directory"},
+                        {"op":"read","path":"large.py"},
+                        {"op":"patch","path":"large.py","expected":observed["sha256"],
+                         "old":"value_2 = 2\n","new":"value_2 = 9\n"},
+                        {"op":"final","status":"done","text":"Updated."}])
+        prompts=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                prompts.append(prompt)
+                return validate(json.dumps(next(proposals)))
+        result=agent_runtime.run(self.chat,"Update value_2",scope,Model())
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual([x["op"] for x in result["steps"]],["list","list","read","read_range","patch"])
+        self.assertEqual(result["steps"][1]["path"],".")
+        self.assertEqual(result["steps"][3]["start"],1)
+        self.assertIn("Original directory",prompts[1])
+        self.assertIn("Large file inspected",prompts[2])
+        self.assertIn("value_2 = 9",path.read_text(encoding="utf-8"))
+        self.assertNotIn("Some operations failed or remain unresolved",result["answer"])
+
+    def test_generic_blocked_final_after_inspection_is_recovered(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        observed=agent_runtime.transport(scope,{"op":"read","path":"main.py"})
+        proposals=iter([{"op":"read","path":"main.py"},
+                        {"op":"final","status":"blocked","text":"I'm ready to help. Which of these would you like to start with?"},
+                        {"op":"patch","path":"main.py","expected":observed["sha256"],"old":"answer=1","new":"answer=2"},
+                        {"op":"final","status":"done","text":"Updated."}])
+        prompts=[]
+        stalled=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                prompts.append(prompt)
+                stalled.append(set(self.agent_stalled_models))
+                return validate(json.dumps(next(proposals)))
+        result=agent_runtime.run(self.chat,"Update answer",scope,Model())
+        self.assertEqual(result["status"],"done",result)
+        self.assertIn("current objective is already supplied",prompts[2])
+        self.assertIn("fixture",stalled[2])
+        self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["suppressed"][0]["op"],"final")
+
+    def test_unverified_mutation_claim_is_bounded_and_not_done(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                return validate('{"op":"final","status":"done","text":"Updated."}')
+        result=agent_runtime.run(self.chat,"Update answer",scope,Model())
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertIn("repeatedly attempted to stop",result["answer"])
+        self.assertEqual((self.root/"main.py").read_text(),"answer=1\n")
+
+    def test_terminal_failure_feedback_without_automatic_command_replay(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        calls=[]
+        proposals=iter([{"op":"command","index":0},
+                        {"op":"final","status":"blocked","text":"I'm ready to help. Which of these would you like to start with?"},
+                        {"op":"final","status":"blocked","text":"The approved check failed; the required dependency is missing."}])
+        prompts=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                prompts.append(prompt)
+                return validate(json.dumps(next(proposals)))
+        def execute(scope,action):
+            calls.append(action)
+            return {"ok":False,"exit_code":2,"output":"missing dependency","uncertain":False}
+        result=agent_runtime.run(self.chat,"Check project",scope,Model(),execute=execute)
+        self.assertEqual(result["status"],"blocked")
+        self.assertEqual(calls,[{"op":"command","index":0}])
+        self.assertIn("Command failed (exit code 2)",prompts[1])
+        self.assertIn("missing dependency",prompts[2])
+        self.assertIn("required dependency is missing",result["answer"])
+
     def test_false_unlinked_final_is_rejected_after_successful_read(self):
         scope=agent_runtime.effective_scope(agent_runtime.validate_scope({**self.scope,"full_allowed":True},self.chat),"full")
         raw=agent_runtime.transport(scope,{"op":"read","path":"main.py"})
