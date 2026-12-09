@@ -174,7 +174,7 @@ class PilotTests(unittest.TestCase):
                     self.assert_excluded=set(self.editor_excluded_models)
                     self.review_prompt=prompt
                     kwargs["on_event"]("route",self.last_model)
-                    return '{"verdict":"concerns","findings":["The value contradicts the supplied contract."]}'
+                    return kwargs["validate"]('{"verdict":"concerns","findings":["The value contradicts the supplied contract."]}')
                 self.last_model="fixture/editor"
                 kwargs["on_event"]("route",self.last_model)
                 return "edit block"
@@ -195,6 +195,26 @@ class PilotTests(unittest.TestCase):
         self.assertIn("contract.py",router.review_prompt)
         self.assertIn("+answer = 2",router.review_prompt)
         self.assertFalse(result["tests_executed"])
+        self.assertTrue(diff)
+
+    def test_review_cannot_accept_editing_model_as_independent(self):
+        class SameModelRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                self.calls.append((prompt,kwargs))
+                self.last_model="fixture/same"
+                kwargs["on_event"]("route",self.last_model)
+                if self.editor_excluded_models:
+                    return kwargs["validate"]('{"verdict":"no_concerns","findings":[]}')
+                return "edit block"
+        def fixture(args,cwd,env,**kwargs):
+            send(env["OPENAI_API_BASE"],env["OPENAI_API_KEY"],body())
+            (cwd/"main.py").write_bytes(b"answer = 2\n")
+            return subprocess.CompletedProcess(args,0)
+        result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer",
+                                    executable=sys.executable,router=SameModelRouter(),
+                                    run_editor=fixture,independent_review=True)
+        self.assertEqual(result["status"],"review_required",result)
+        self.assertEqual(result["semantic_review"]["status"],"unavailable")
         self.assertTrue(diff)
 
     def test_review_parser_refuses_invalid_or_inconsistent_verdicts(self):
