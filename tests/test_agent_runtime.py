@@ -400,6 +400,20 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(result["status"],"done",result)
         self.assertEqual([x["op"] for x in calls],["list","command","list"])
 
+    def test_oversized_range_is_safely_narrowed(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        proposed={"op":"read_range","path":"main.py","start":101,"end":1000}
+        action=agent_runtime.parse_action(json.dumps(proposed),scope,{}, {})
+        self.assertEqual(action["start"],101)
+        self.assertEqual(action["end"],220)
+        with self.assertRaises(ValueError):
+            agent_runtime.parse_action(json.dumps({**proposed,"start":0}),scope,{}, {})
+
+    def test_persian_continuation_does_not_accept_read_only_completion(self):
+        task="هر کاری نصفه مونده انجام بده."
+        action={"op":"final","status":"done","text":"Done"}
+        self.assertTrue(agent_runtime.premature_final(action,task,[{"op":"list"}],0,0))
+
     def test_compact_context_prefers_recent_historical_requirements(self):
         reference="old history "*1000+"RECENT REQUIREMENT: implement strategist"
         prompt=agent_runtime.compact_context("Continue the task",self.scope,{},[],[],reference)
