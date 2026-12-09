@@ -75,6 +75,33 @@ class SmartTests(unittest.TestCase):
         self.assertNotIn("private upstream details",str(failures))
         self.assertNotIn("private upstream details",str(exhausted))
 
+    def test_documented_nvidia_editor_uses_one_strict_stream_with_larger_output(self):
+        import streaming
+        from dataclasses import replace
+        p=smart.Provider("nvidia","https://example.test","",
+                         "verified-free",private=True,verified_until=str(dt.date.today()))
+        c=smart.Candidate(p,"poolside/laguna-xs-2.1",262144)
+        router=smart.Router("free",0,False,attempts=1)
+        router.editor_mode=True
+        events=[]
+        with patch.object(router,"candidates",return_value=[c]),patch.object(streaming,"stream_complete",return_value="complete edit") as stream,patch.object(smart,"complete") as plain:
+            result=router.run("Edit source",output_tokens=8192,on_event=lambda k,v:events.append((k,v)))
+        self.assertEqual(result,"complete edit")
+        self.assertEqual(stream.call_args.args[2],8192)
+        self.assertTrue(stream.call_args.kwargs["strict_editor"])
+        self.assertEqual(events,[("route",c.id)])
+        plain.assert_not_called()
+
+    def test_other_editor_providers_keep_original_output_ceiling(self):
+        c=candidate("other",private=True)
+        router=smart.Router("free",0,False,attempts=1)
+        router.editor_mode=True
+        with patch.object(router,"candidates",return_value=[c]),patch.object(smart,"complete",return_value="edit") as plain:
+            self.assertEqual(router.run("Edit source",output_tokens=8192),"edit")
+        self.assertEqual(plain.call_args.args[2],smart.MAX_OUTPUT)
+        router.editor_mode=False
+        with self.assertRaises(ValueError):router.run("Edit source",output_tokens=8192)
+
     def test_editor_ranking_uses_patch_and_test_outcomes_separately_from_api_health(self):
         r=smart.Router("free",0,False,attempts=1)
         first=candidate("first",private=True)

@@ -178,10 +178,10 @@ def prompt_from_messages(body):
             json.dumps([{"role":m["role"],"content":m["content"]} for m in messages],ensure_ascii=False))
     if len(prompt)>smart.MAX_CONTEXT or economy.SECRET.search(prompt):
         raise ValueError("Oversized or potentially sensitive editor context.")
-    limit=body.get("max_completion_tokens",body.get("max_tokens",smart.MAX_OUTPUT))
-    if limit is None:limit=smart.MAX_OUTPUT
+    limit=body.get("max_completion_tokens",body.get("max_tokens",smart.EDITOR_MAX_OUTPUT))
+    if limit is None:limit=smart.EDITOR_MAX_OUTPUT
     if type(limit) is not int or limit<1:raise ValueError("Invalid output budget.")
-    return prompt,min(limit,smart.MAX_OUTPUT)
+    return prompt,min(limit,smart.EDITOR_MAX_OUTPUT)
 
 def diagnostic_excerpt(value,key=""):
     """Local-only bounded excerpt; not safe for automatic sharing."""
@@ -288,7 +288,7 @@ def editor_command(executable,home,gateway,names,task,reference_names=()):
     config=home/"empty.yml";config.write_text("{}\n",encoding="utf-8")
     dotenv=home/"empty.env";dotenv.write_text("",encoding="utf-8")
     metadata=home/"metadata.json";metadata.write_text(json.dumps({"openai/"+MODEL:{
-        "max_tokens":smart.MAX_OUTPUT,"max_input_tokens":32000,"max_output_tokens":smart.MAX_OUTPUT,
+        "max_tokens":smart.EDITOR_MAX_OUTPUT,"max_input_tokens":32000,"max_output_tokens":smart.EDITOR_MAX_OUTPUT,
         "input_cost_per_token":0,"output_cost_per_token":0,"litellm_provider":"openai","mode":"chat"}}),encoding="utf-8")
     args=[str(executable),"--config",str(config),"--env-file",str(dotenv),
           "--model-metadata-file",str(metadata),"--model","openai/"+MODEL,
@@ -297,7 +297,7 @@ def editor_command(executable,home,gateway,names,task,reference_names=()):
           "--no-suggest-shell-commands","--no-detect-urls","--no-check-update",
           "--no-show-release-notes","--analytics-disable","--no-stream","--no-fancy-input",
           "--no-pretty","--no-show-model-warnings","--no-restore-chat-history",
-          "--map-tokens","0","--max-chat-history-tokens","65536","--timeout","240","--yes-always","--message-file",str(message)]
+          "--map-tokens","0","--max-chat-history-tokens","65536","--timeout","360","--yes-always","--message-file",str(message)]
     for name in names:args.extend(["--file",name])
     for name in reference_names:args.extend(["--read",name])
     return args
