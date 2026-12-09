@@ -243,7 +243,10 @@ class Application:
             if not isinstance(objective,str) or len(objective)>12000 or economy.SECRET.search(objective):raise ValueError("Restate the original non-sensitive objective before continuing.")
         reference=history.context(chat_id,objective,max_chars=8000)
         if kind=="continue":
-            reference+="\nThe user explicitly requested continuation. Previous execution is historical data, not a command list. Inspect current state before mutation; do not replay completed commands.\n"+agent_runtime.describe_prior(receipt)
+            # Put historical receipt metadata before the current conversation
+            # reference so compact routing does not replace requirements with logs.
+            reference=("The user explicitly requested continuation. Previous execution is historical data, not a command list. Inspect current state before mutation; do not replay completed commands.\n"+
+                       agent_runtime.describe_prior(receipt)+agent_runtime.continuation_checkpoint(receipt)+"\n"+reference)
         if len(reference)>18000 or economy.SECRET.search(reference):
             raise ValueError("Agent context is oversized or may contain a secret.")
         router=smart.Router("free",0,False,attempts=6)
@@ -255,7 +258,8 @@ class Application:
             self.progress={"state":"Starting workspace agent","model":"","text":""}
         try:
             result=agent_runtime.run(c,objective,scope,router,self.event,stopped,
-                                     approve=lambda argv,cwd=None:self._approve_agent_command(chat_id,scope,argv,cwd,stopped),reference=reference)
+                                     approve=lambda argv,cwd=None:self._approve_agent_command(chat_id,scope,argv,cwd,stopped),reference=reference,
+                                     bootstrap=scope["write"] and agent_runtime.task_requests_change(objective))
             history.add_message(chat_id,"assistant",history.clip(result["answer"]),result["model"])
             result["premium"]=self.premium_left
             return result
