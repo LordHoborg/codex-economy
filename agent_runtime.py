@@ -145,6 +145,7 @@ def read_range(path,start,end):
     last=start+len(selected)-1
     result={"ok":True,"text":"".join(selected),"sha256":record["sha256"],
             "start":start,"end":last,"total_lines":len(lines),"partial":True,
+            "file_bytes":len(record["text"].encode("utf-8")),
             "next_start":last+1 if last<len(lines) else None}
     if path.suffix.lower()==".py":
         symbols=[]
@@ -886,7 +887,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             # read-only cursor instead of repeatedly failing the whole-file limit.
             if op=="read" and action["path"] in range_memory:
                 observed=range_memory[action["path"]]
-                if observed.get("next_start"):
+                if observed.get("file_bytes",0)>MAX_FILE and observed.get("next_start"):
                     begin=observed["next_start"]
                     action={"op":"read_range","path":action["path"],"start":begin,"end":begin+119}
                     op="read_range"
@@ -1031,7 +1032,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                     while len(directories)>MAX_DIRECTORY_MEMORY:directories.pop(next(iter(directories)))
                 if op=="read_range" or (op=="read" and result.get("partial")):
                     range_memory.pop(action["path"],None)
-                    range_memory[action["path"]]={k:result[k] for k in ("start","end","total_lines","next_start","sha256") if k in result}
+                    range_memory[action["path"]]={k:result[k] for k in ("start","end","total_lines","next_start","sha256","file_bytes") if k in result}
                     if op=="read":
                         feedback="Large file inspected using a bounded range; use outline line numbers or inspect search to jump to the relevant code, and use exact patch anchors."
                 elif op=="read":
