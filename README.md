@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.22.6 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.22.7 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.22.7 — progress-aware agent budget
+
+The agent starts with 16 decisions and extends in 16-decision blocks up to 64 when distinct successful operations demonstrate progress. A 30-minute cooperative time budget and an eight-decision stagnation limit bound work. Identical declined commands are not proposed to the user again in the same run; repeated exact operations without a verified project change are bounded. The operation identity includes exact argv and cwd, so a different successful command no longer clears an unrelated failure. Receipts record budget extensions and suppressed repeats. These are decision budgets, not hard provider token limits; a decision can involve several model requests. No additional permission is granted; manual approvals and uncertain execution stopping rules remain in force.
 
 ## Version 0.22.6 — Full access ordinary command automation
 

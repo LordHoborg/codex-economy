@@ -35,6 +35,10 @@ In 0.22.3 a premature write may become a read of the same validated project-rela
 
 Native tools are local proposals only. The same strict action validator and permission gates apply to native and text actions. A single fenced JSON object is accepted; no substring extraction or duplicate keys. Repair prompts carry fixed local validation errors, not raw rejected output. Native compatibility fallback is bounded and does not retry quota or authorization failures. Receipts store rejection metadata, not rejected source text.
 
+## Agent budget (0.22.7)
+
+Progress may extend the current authorized run up to 64 model decisions; no additional permissions are conferred. Exact denied commands are not re-approved automatically. Repeated operations are bounded and uncertain execution outcomes still stop the run. The decision budget is not a token/cost guarantee; free-only routing remains enforced.
+
 ## Full access automation (0.22.6)
 
 Explicit Full access grants can authorize a conservative fixed set of routine commands without another prompt. Old grants require explicit upgrade. This is not a security sandbox: trusted project build/test code and installed executables can have side effects under the OS account. Unknown commands, shell programs, arbitrary interpreter code, destructive/privileged and network commands require exact manual approval. Use dedicated least-privilege accounts and trusted project code. Read only and workspace permissions remain unchanged.

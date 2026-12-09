@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.7 — Progress-aware agent budget
+
+- Extend the initial 16-decision budget automatically on genuine progress up to 64 decisions, with a 30-minute cooperative ceiling and stagnation detection.
+- Suppress repeated declined commands and bound identical operations without verified project changes; distinguish exact command outcomes.
+- Record extensions and suppression in execution receipts; fix provider count browser regression.
+
+
 ## 0.22.6 — Full access ordinary command automation
 
 - Authorize fixed ordinary inspection and project build/test commands without per-command prompts under an explicitly upgraded Full access grant.

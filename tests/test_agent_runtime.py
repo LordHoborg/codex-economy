@@ -156,6 +156,54 @@ class AgentRuntimeTests(unittest.TestCase):
         for mode in ("read","workspace"):
             self.assertFalse(agent_runtime.automatic_command(agent_runtime.effective_scope(raw,mode),["git","status"],root))
 
+    def test_progress_extends_past_sixteen_decisions_without_reapproval(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        actions=iter([{"op":"read","path":"file"+str(i)+".py"} for i in range(20)]+[
+            {"op":"final","status":"done","text":"Inspected twenty files."}])
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate(json.dumps(next(actions)))
+        calls=[]
+        def execute(s,a):
+            calls.append(a)
+            return {"ok":True,"text":"fixture","sha256":"abc"}
+        result=agent_runtime.run(self.chat,"Inspect twenty files",scope,Model(),execute=execute)
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual(len(calls),20)
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["decision_budget"],32)
+        self.assertEqual(len(receipt["budget_extensions"]),1)
+
+    def test_identical_denied_command_never_prompts_again_and_stalls(self):
+        scope={**self.scope,"ask_commands":True}
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate('{"op":"request_command","argv":["git","push"]}')
+        approvals=[]
+        def approve(argv):
+            approvals.append(argv);return False
+        def execute(s,a):self.fail("Denied command must not run")
+        result=agent_runtime.run(self.chat,"Inspect project",scope,Model(),execute=execute,approve=approve)
+        self.assertEqual(approvals,[["git","push"]])
+        self.assertEqual(result["status"],"blocked")
+        self.assertIn("without new successful progress",result["answer"])
+        self.assertEqual(result["steps"],[])
+
+    def test_repeat_inspection_is_bounded_even_if_model_never_finishes(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):return validate('{"op":"list","path":"."}')
+        calls=[]
+        def execute(s,a):
+            calls.append(a);return {"ok":True,"entries":[]}
+        result=agent_runtime.run(self.chat,"Inspect project",scope,Model(),execute=execute)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(result["status"],"blocked")
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["budget_extensions"],[])
+        self.assertTrue(receipt["suppressed"])
+
     def test_action_decoder_accepts_single_fence_not_ambiguous_commands(self):
         raw='{"op":"read","path":"main.py"}'
         fence=chr(96)*3
