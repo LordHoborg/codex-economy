@@ -35,6 +35,10 @@ In 0.22.3 a premature write may become a read of the same validated project-rela
 
 Native tools are local proposals only. The same strict action validator and permission gates apply to native and text actions. A single fenced JSON object is accepted; no substring extraction or duplicate keys. Repair prompts carry fixed local validation errors, not raw rejected output. Native compatibility fallback is bounded and does not retry quota or authorization failures. Receipts store rejection metadata, not rejected source text.
 
+## Agent partial file editing (0.23.1)
+
+Range reads and exact patches stay within existing approved paths and permission checks. Existing UTF-8 files up to 1 MB can be read in bounded excerpts; each patch requires the observed whole-file hash, one unique exact anchor and syntax/readback validation. No arbitrary shell evaluation or new permission. A stale hash, ambiguous anchor, blocked path or uncertain write must not be bypassed.
+
 ## Independent self-repair (0.23.0)
 
 The stable manager and launcher, installer and bundled tests are not model-editable. Repair proposals require explicit source/objective sharing consent and existing private-trusted free/local routing; no history, keys or raw local logs are automatically included. Proposed source is staged in a separate candidate directory. Docker tests use a preinstalled trusted image, network disabled, read-only source, no credential/home mounts and constrained resources; no host execution before explicit activation. Hashes bind tests to the candidate, not to an independent proof of correctness. A model-generated application may still execute arbitrary code under the user's OS permissions after activation; review its diff and trust only changes you understand. The original installation stays intact; rollback only switches the next launcher selection, not external side effects or user data.

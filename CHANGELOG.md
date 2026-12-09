@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.1 — Effective access and partial file editing
+
+- Record effective link and access facts, reject explicit contradictory unlinked-workspace reports after successful tools, and display concrete tool errors.
+- Add bounded range reads and exact hash-checked patches for larger project files, preserving permission gates and uncertain-write review.
+- Correct the UI to show selected effective access.
+
+
 ## 0.23.0 — Independent Self-Repair workbench
 
 - Add a separate standard-library repair manager, GUI and stable launcher with offline diagnostics, suggested repair targets, bounded source patch proposals, diff review and isolated full bundled unit tests. Repair & test allows at most two explicitly authorized proposal rounds.

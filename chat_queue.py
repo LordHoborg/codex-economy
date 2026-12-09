@@ -114,10 +114,10 @@ class ChatQueue:
                         self._changed(job["chat"])
                     result=self.app.dispatch({**job["payload"],"_stop_requested":job["stop_event"].is_set})
                     if result.get("status")=="stopped":
-                        review=any(s.get("op") in ("write","mkdir","command","request_command","terminal") for s in result.get("steps",[]))
+                        review=any(s.get("op") in ("write","patch","mkdir","command","request_command","terminal") for s in result.get("steps",[]))
                         outcome={"state":"failed" if review else "stopped","review_required":review,"error":"Stopped by user. Review completed operations before continuing." if review else "Stopped by user."}
                     elif result.get("status") in ("blocked","uncertain") and result.get("run_id"):
-                        review=result["status"]=="uncertain" or any(s.get("op") in ("write","mkdir","command","request_command","terminal") for s in result.get("steps",[]))
+                        review=result["status"]=="uncertain" or any(s.get("op") in ("write","patch","mkdir","command","request_command","terminal") for s in result.get("steps",[]))
                         outcome={"state":"failed","review_required":review,"error":"Agent "+result["status"]+". Inspect the saved execution result (run "+result["run_id"]+"). Do not blindly replay this task."}
                     else:outcome={"state":"done","model":result.get("model","")}
                 except Exception as exc:

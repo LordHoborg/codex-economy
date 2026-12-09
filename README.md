@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.23.0 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.23.1 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.23.1 — Evidence-backed access and partial file edits
+
+Linked agent prompts and receipts include authoritative effective access, and the UI reports the selected access rather than just the saved write checkbox. Explicit false claims of an unlinked workspace after successful tools are rejected locally and enter the existing bounded model correction/fallback path. Genuine permission and tool failures still stop as appropriate. For existing UTF-8 files up to 1 MB, read_range returns up to 120 lines/6 KB of exact text with a full-file hash; patch replaces a unique exact substring (up to 6 KB), checks the observed hash, validates Python/JSON syntax and atomically writes with readback. Full replacement remains limited to 12 KB. No expanded filesystem or command permission is granted; blocked/sensitive paths, symlinks, hardlinks and uncertain writes remain guarded. The receipt includes bounded actual failure details.
 
 ## Version 0.23.0 — Independent Self-Repair workbench
 

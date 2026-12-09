@@ -35,6 +35,54 @@ class AgentRuntimeTests(unittest.TestCase):
         stale=agent_runtime.transport(scope,{"op":"write","path":"main.py","expected":read["sha256"],"text":"answer=3\n"})
         self.assertFalse(stale["ok"])
         self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
+    def test_large_file_range_patch_and_permission_guards(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        path=self.root/"large.py"
+        original="".join("value_"+str(i)+" = "+str(i)+"\n" for i in range(1500))
+        path.write_bytes(original.encode())
+        self.assertGreater(path.stat().st_size,12000)
+        self.assertFalse(agent_runtime.transport(scope,{"op":"read","path":"large.py"})["ok"])
+        observed=agent_runtime.transport(scope,{"op":"read_range","path":"large.py","start":701,"end":720})
+        self.assertTrue(observed["ok"],observed)
+        self.assertEqual(observed["start"],701)
+        self.assertTrue(observed["partial"])
+        self.assertIn("value_705 = 705\n",observed["text"])
+        edit={"op":"patch","path":"large.py","expected":observed["sha256"],"old":"value_705 = 705\n","new":"value_705 = 999\n"}
+        readonly=agent_runtime.effective_scope(scope,"read")
+        with self.assertRaises(ValueError):agent_runtime.parse_action(json.dumps(edit),readonly,{"large.py":observed["sha256"]},{})
+        with self.assertRaises(ValueError):agent_runtime.transport(readonly,edit)
+        with self.assertRaises(ValueError):agent_runtime.parse_action(json.dumps(edit),scope,{}, {})
+        result=agent_runtime.transport(scope,agent_runtime.parse_action(json.dumps(edit),scope,{"large.py":observed["sha256"]},{}))
+        self.assertTrue(result["verified"],result)
+        self.assertEqual(path.read_bytes(),original.replace("value_705 = 705\n","value_705 = 999\n").encode())
+        self.assertFalse(agent_runtime.transport(scope,edit)["ok"])
+        invalid={**edit,"expected":result["sha256"],"old":"value_705 = 999\n","new":"value_705 =\n"}
+        self.assertFalse(agent_runtime.transport(scope,invalid)["ok"])
+        ambiguous={**edit,"expected":result["sha256"],"old":"value_","new":"other_"}
+        self.assertFalse(agent_runtime.transport(scope,ambiguous)["ok"])
+        self.assertIn("value_705 = 999",path.read_text())
+
+    def test_false_unlinked_final_is_rejected_after_successful_read(self):
+        scope=agent_runtime.effective_scope(agent_runtime.validate_scope({**self.scope,"full_allowed":True},self.chat),"full")
+        raw=agent_runtime.transport(scope,{"op":"read","path":"main.py"})
+        proposals=iter([{"op":"read","path":"main.py"},{"op":"final","status":"blocked","text":"workspace در Studio هنوز به صورت فعال مرتبط نشده است."},
+                        {"op":"patch","path":"main.py","expected":raw["sha256"],"old":"answer=1","new":"answer=2"},
+                        {"op":"final","status":"done","text":"Updated."}])
+        rejected=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                proposal=next(proposals)
+                try:return validate(json.dumps(proposal))
+                except agent_runtime.smart.ActionValidationError as e:
+                    rejected.append(str(e));return validate(json.dumps(next(proposals)))
+        result=agent_runtime.run(self.chat,"Update answer",scope,Model())
+        self.assertEqual(result["status"],"done",result)
+        self.assertIn("Workspace IS linked",rejected[0])
+        self.assertEqual((self.root/"main.py").read_text(),"answer=2\n")
+        self.assertIn("Verified file writes: 1",result["answer"])
+        self.assertIn("file edits: allowed; full terminal: allowed",result["answer"])
+
     def test_agent_real_loop_and_receipt(self):
         scope=agent_runtime.validate_scope(self.scope,self.chat)
         sha=agent_runtime.transport(scope,{"op":"read","path":"main.py"})["sha256"]
@@ -244,7 +292,7 @@ class AgentRuntimeTests(unittest.TestCase):
     def test_native_tool_schema_respects_access(self):
         readonly=agent_runtime.effective_scope(self.scope,"read")
         names=[t["function"]["name"] for t in agent_runtime.agent_tools(readonly,{},0)]
-        self.assertEqual(names,["list","read","final"])
+        self.assertEqual(names,["list","read","read_range","final"])
         names=[t["function"]["name"] for t in agent_runtime.agent_tools(self.scope,{0:2},0)]
         self.assertNotIn("command",names)
         self.assertIn("write",names)
