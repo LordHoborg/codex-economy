@@ -290,8 +290,13 @@ def automatic_command(scope,argv,cwd):
         p=path_type(cwd)
         root=path_type(scope["root"])
         if not p.is_absolute() or ".." in p.parts:return False
+        if scope["kind"]=="local":
+            # Compare actual local directories, including Windows extended drive
+            # spelling. Resolve before checking containment, not before approval.
+            p=p.resolve(strict=True)
+            root=root.resolve(strict=True)
         p.relative_to(root)
-    except (ValueError,TypeError):return False
+    except (ValueError,TypeError,OSError,RuntimeError):return False
     if name=="git" and args:
         return (args[0]=="status" and all(x in ("--short","-s","--porcelain","--branch","-b") for x in args[1:]) or
                 args[0]=="diff" and all(x in ("--stat","--name-only","--name-status","--cached","--staged","--check","--no-ext-diff","--no-textconv") for x in args[1:]) or
@@ -417,8 +422,10 @@ def _parse_action(answer,scope,reads,counts):
     if op=="read_range" and set(obj)=={"op","path","start","end"}:
         obj["path"]=project_path(scope,obj["path"])
         start,end=obj["start"],obj["end"]
-        if obj["path"]=="." or type(start) is not int or type(end) is not int or not 1<=start<=end or end-start>=120:
-            raise ValueError("Select a file and a 1-based inclusive range of up to 120 lines.")
+        if obj["path"]=="." or type(start) is not int or type(end) is not int or not 1<=start<=end:
+            raise ValueError("Select a file and a valid 1-based inclusive range; for example start=1, end=120.")
+        # Safe narrowing of an oversized read; never expand the requested range.
+        obj["end"]=min(end,start+119)
         return obj
     if op=="patch" and set(obj)=={"op","path","expected","old","new"}:
         if not scope["write"]:raise ValueError("Patch is not authorized by the selected access level.")
@@ -636,8 +643,8 @@ def premature_final(action,task,steps,writes,commands_ok):
     if action["op"]!="final":return ""
     text=re.sub(r"[\s\u200c]+"," ",action["text"].casefold())
     objective=task.casefold()
-    change_requested=bool(re.search(r"(?:^|[\n.!?]\s*)(?:please\s+)?(?:update|modify|change|edit|implement|fix|add|create|remove|refactor|patch|write)\b",objective)
-                          or re.search(r"(?:اصلاح|پیاده سازی|پیاده‌سازی|ویرایش|تغییر|اضافه|درست)\s+(?:کن|بده|شود|بشه)",objective))
+    change_requested=bool(re.search(r"(?:^|[\n.!?]\s*)(?:please\s+)?(?:update|modify|change|edit|implement|fix|add|create|remove|refactor|patch|write|finish)\b",objective)
+                          or re.search(r"(?:اصلاح|پیاده سازی|پیاده‌سازی|ویرایش|تغییر|اضافه|درست)\s+(?:کن|بده|شود|بشه)|(?:کار|نصفه).{0,80}انجام بده",objective))
     generic=bool(re.search(r"ready to help|which (?:of these|step|option).{0,90}(?:start|begin|choose)|where (?:would you like|should we) to start|let me know and i.ll execute|از کجا (?:شروع|آغاز) کنیم|کدام.{0,60}(?:شروع|آغاز) کنیم",text))
     if action["status"]!="done" and generic and (steps or change_requested):
         return "The current objective is already supplied. Do not restart or ask which step to begin; choose the next permitted tool, or state the exact missing prerequisite."
