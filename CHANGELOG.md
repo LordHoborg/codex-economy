@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.1 — Outcome-aware editing retries
+
+- Treat a successful API response without changed files as no edit, not a verified coding result.
+- Retry no-change or invalid edits in fresh snapshots using different eligible models, bounded across the entire task to three editing rounds, four editor requests and six upstream route attempts. Stop on transport or editor errors rather than looping.
+- Rank coding models separately by observed edit proposals and independent acceptance outcomes; mixed-model rounds are not attributed to one model.
+- Show bounded private model responses and Aider diagnostic excerpts separately from the result report. Do not send these excerpts back to models automatically.
+- Add regression tests for no-change recovery, strict response completion and global budgets, including real Aider integration with simulated model responses.
+
 ## 0.24.0 — Coding Tools Lab preview
 
 - Add an optional Aider editing engine, local structural search, independent Git patch replay, critical Ruff diagnostics and explicitly approved Docker acceptance tests.
