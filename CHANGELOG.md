@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.8 — NVIDIA onboarding and progress tracking
+
+- Accept NVIDIA key-only saves and guide users through official catalog lookup, model approval and free-only verification without sending inference.
+- Use the entered key directly when fetching a direct-provider catalog.
+- Fix the agent progress identity being overwritten during execution-receipt field copying, restoring distinct-operation budget extensions.
+
+
 ## 0.22.7 — Progress-aware agent budget
 
 - Extend the initial 16-decision budget automatically on genuine progress up to 64 decisions, with a 30-minute cooperative ceiling and stagnation detection.

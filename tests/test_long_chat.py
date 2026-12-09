@@ -23,6 +23,25 @@ class LongChatTests(unittest.TestCase):
         self.ids=["@cf/google/gemma-4-26b-a4b-it","@cf/zai-org/glm-4.7-flash","@cf/openai/gpt-oss-20b"]
         smart.configure("cloudflare",self.ids,str(dt.date.today()),account_id="a"*32,private=True)
 
+    def test_nvidia_key_first_setup_and_catalog_without_inference(self):
+        app=desktop.Application()
+        with patch.dict(os.environ,{"NVIDIA_API_KEY":""}):
+            saved=app.dispatch({"action":"setup","name":"nvidia","key":"fixture-nvidia-key","models":"","remember":False})
+            self.assertTrue(saved["pending_models"])
+            self.assertEqual(os.environ["NVIDIA_API_KEY"],"fixture-nvidia-key")
+            self.assertNotIn("nvidia",{p.name for p in smart.providers()})
+            with patch.object(smart,"transport",return_value={"data":[{"id":"fixture/model-a"},{"id":"fixture/model-b"}]}) as request:
+                result=app.dispatch({"action":"direct-catalog","name":"nvidia"})
+                self.assertEqual(result["models"],["fixture/model-a","fixture/model-b"])
+                request.assert_called_once()
+                self.assertEqual(request.call_args.args[1],"/models")
+            with self.assertRaisesRegex(ValueError,"Confirm free-only"):
+                app.dispatch({"action":"setup","name":"nvidia","models":"fixture/model-a"})
+            result=app.dispatch({"action":"setup","name":"nvidia","models":"fixture/model-a","confirm_free":True})
+            self.assertTrue(result["saved"]["ready"])
+            self.assertEqual(result["saved"]["models"],["fixture/model-a"])
+            self.assertFalse(result["saved"]["auto"])
+
     def test_explicit_models_saved_and_read_back(self):
         app=desktop.Application()
         result=app.dispatch({"action":"setup","name":"cloudflare","models":", ".join(self.ids),"account_id":"a"*32,"confirm_free":True,"private":True,"auto":False})

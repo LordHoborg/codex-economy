@@ -653,8 +653,8 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             if op=="write":reads.pop(action["path"],None)
             result=execute(exec_scope,exec_action)
             step.update({"state":"uncertain" if result.get("uncertain") else "finished","ok":result["ok"]})
-            for key in ("sha256","verified","exit_code","uncertain","withheld"):
-                if key in result:step[key]=result[key]
+            for field in ("sha256","verified","exit_code","uncertain","withheld"):
+                if field in result:step[field]=result[field]
             save()
             if result.get("uncertain"):
                 final="An execution outcome is uncertain. Automatic continuation stopped. Inspect the actual workspace before retrying."

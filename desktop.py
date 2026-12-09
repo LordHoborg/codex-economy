@@ -535,6 +535,20 @@ class Application:
         if action == "setup":
             name = data["name"]
             models = [m.strip() for m in data.get("models", "").split(",") if m.strip()]
+            # NVIDIA catalog access and inference authorization are separate.
+            # A key-only save must not require a model ID or free-tier attestation.
+            if name=="nvidia" and not models:
+                if data.get("auto") is True:
+                    raise ValueError("NVIDIA requires explicitly approved model IDs; automatic inference discovery is not supported.")
+                key=data.get("key","")
+                if key:
+                    connections.save_key(name,key,data.get("remember") is True)
+                    self.routers.clear()
+                if not profiles.get_key(name,smart.PRESETS[name][1]):
+                    raise ValueError("Enter or select an NVIDIA API key first.")
+                return {"ok":True,"pending_models":True,"name":name,
+                        "profile":profiles.active_id(name),
+                        "note":"Key available. Fetch the catalog and approve eligible models before enabling new inference settings."}
             verified = ""
             if name in ("groq", "nvidia", "cloudflare"):
                 if data.get("confirm_free") is not True:
