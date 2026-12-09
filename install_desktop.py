@@ -8,7 +8,7 @@ import venv
 import app_icon
 
 FILES = ("economy.py","smart.py","workspace.py","studio.py","verification.py",
-         "history.py","codex_reader.py","integrations.py","native_runtime.py","tool_gateway.py","chat_queue.py","agent_runtime.py","aider_pilot.py","project_index.py","desktop.py","ui_page.py",
+         "history.py","codex_reader.py","integrations.py","native_runtime.py","tool_gateway.py","chat_queue.py","agent_runtime.py","aider_pilot.py","quality_tools.py","project_index.py","desktop.py","ui_page.py",
          "streaming.py","connections.py","profiles.py","preferences.py","usage.py","app_icon.py","native_window.py","launch.py","install_desktop.py",
          "README.md","LICENSE","pyproject.toml","repair_manager.py","repair_launcher.py","Repair Studio.cmd")
 
