@@ -296,7 +296,8 @@ class Application:
                 return quality_tools.structural_search(files,data.get("pattern"))
             try:
                 self.event("context","Aider: preparing a temporary source snapshot")
-                result,diff=aider_pilot.run_pilot(scope["root"],names,data.get("task"),event=self.event)
+                result,diff=aider_pilot.run_pilot(scope["root"],names,data.get("task"),event=self.event,
+                                                  acceptance_names=data.get("acceptance_tests",[]))
                 aider_pilot.save_proposal(result,diff)
                 # Preview is rendered as text, never HTML or an automatically
                 # executed patch. No unapproved chat history/source injection.
