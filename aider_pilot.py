@@ -277,7 +277,8 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
     router.editor_mode=True
     report={"editor_exit":None,"changed_files":[],"status":"blocked",
             "original_files_modified":False,"syntax_checked":False,"tests_executed":False,
-            "acceptance":{"status":"not_run"}}
+            "acceptance":{"status":"not_run"},"patch_replay":{"status":"not_applicable"},
+            "ruff":{"status":"not_applicable"}}
     def finish(patch=b""):
         report.update({"editor_requests":editor_requests,
             "successful_editor_responses":successful_responses,
@@ -359,18 +360,22 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                 report["editor_exit"]=proc.returncode
                 if timed_out or not gateway_idle:
                     row["outcome"]="timeout"
+                    report["status"]="blocked"
                     return finish()
                 if gateway.failed or not gateway.successes:
                     row["outcome"]="routing_failed" if gateway.failed else "no_model_response"
+                    report["status"]="blocked"
                     return finish()
                 if proc.returncode:
                     row["outcome"]="editor_error"
+                    report["status"]="blocked"
                     # A local executable/configuration failure is not model evidence.
                     return finish()
             try:
                 after=checked_proposal(snapshot,originals)
             except (SyntaxError,ValueError,OSError):
                 row["outcome"]="invalid_edit"
+                report["status"]="blocked"
                 score_round(row["models"],"invalid_edit")
                 continue
             if any(read_checked(root,name)!=raw for name,raw in originals.items()):
