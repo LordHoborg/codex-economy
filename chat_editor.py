@@ -122,6 +122,21 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
                "Model route attempts: "+str(report.get("route_attempts",0))+".",
                "Read-only references: "+(", ".join(report.get("reference_files",[])) or "none")+".",
                "Run ID: "+run_id]
+        if report:
+            rounds=report.get("rounds",[])
+            outcome=rounds[-1].get("outcome","unknown") if rounds else "not_run"
+            lines.append("Last editing outcome: "+outcome+"; successful editor responses: "+str(report.get("successful_editor_responses",0))+".")
+            lines.append("Checks: syntax="+("passed" if report.get("syntax_checked") else "not_run")+
+                "; Git="+report.get("patch_replay",{}).get("status","not_run")+
+                "; Ruff="+report.get("ruff",{}).get("status","not_run")+
+                "; independent review="+report.get("semantic_review",{}).get("status","not_run")+".")
+            for failure in report.get("routing_failures",[]):
+                lines.append("Routing failure ("+failure["stage"]+"): "+failure["model"]+" / "+failure["category"])
+            for exhausted in report.get("routing_exhausted",[]):
+                lines.append("Eligible providers ("+exhausted["stage"]+"): "+(", ".join(exhausted["eligible_providers"]) or "none")+
+                    "; discovered: "+(", ".join(exhausted["discovered_providers"]) or "none")+
+                    "; request-size-limited: "+(", ".join(exhausted["request_size_limited_providers"]) or "none")+
+                    "; estimated input tokens: "+str(exhausted["estimated_input_tokens"])+".")
         if report.get("patch_path"):lines.append("Reviewable local patch: "+report["patch_path"])
         if receipt.get("review_findings"):
             lines.extend(["Independent review findings:"]+["- "+x for x in receipt["review_findings"]])
@@ -151,7 +166,15 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
             or report.get("ruff",{}).get("status")!="no_new_critical_diagnostics"
             or report.get("syntax_checked") is not True or report.get("changed_files")!=[target]
             or len(captured)!=1 or not patch):
-            reason="No candidate passed the editing, Git, Ruff and independent-review gates. Original source was not changed; no fallback to the discovery agent."
+            rounds=report.get("rounds",[])
+            outcome=rounds[-1].get("outcome") if rounds else None
+            if outcome in ("routing_failed","no_model_response"):
+                reason="The editor did not receive a usable model response for the current editing round. See routing diagnostics; original source was not changed."
+            elif report.get("status")=="no_change":
+                reason="The editor received responses but produced no actual code change. Original source was not changed."
+            else:
+                reason="No candidate passed the editing, Git, Ruff and independent-review gates. Original source was not changed."
+            reason+=" No fallback to the discovery agent."
             return finish()
         before,after=captured[0]
         if set(before)!={target,*references} or set(after)!={target} or before[target]==after[target]:

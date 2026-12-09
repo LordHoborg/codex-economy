@@ -178,10 +178,10 @@ def prompt_from_messages(body):
             json.dumps([{"role":m["role"],"content":m["content"]} for m in messages],ensure_ascii=False))
     if len(prompt)>smart.MAX_CONTEXT or economy.SECRET.search(prompt):
         raise ValueError("Oversized or potentially sensitive editor context.")
-    limit=body.get("max_completion_tokens",body.get("max_tokens",smart.MAX_OUTPUT))
-    if limit is None:limit=smart.MAX_OUTPUT
+    limit=body.get("max_completion_tokens",body.get("max_tokens",smart.EDITOR_MAX_OUTPUT))
+    if limit is None:limit=smart.EDITOR_MAX_OUTPUT
     if type(limit) is not int or limit<1:raise ValueError("Invalid output budget.")
-    return prompt,min(limit,smart.MAX_OUTPUT)
+    return prompt,min(limit,smart.EDITOR_MAX_OUTPUT)
 
 def diagnostic_excerpt(value,key=""):
     """Local-only bounded excerpt; not safe for automatic sharing."""
@@ -288,7 +288,7 @@ def editor_command(executable,home,gateway,names,task,reference_names=()):
     config=home/"empty.yml";config.write_text("{}\n",encoding="utf-8")
     dotenv=home/"empty.env";dotenv.write_text("",encoding="utf-8")
     metadata=home/"metadata.json";metadata.write_text(json.dumps({"openai/"+MODEL:{
-        "max_tokens":smart.MAX_OUTPUT,"max_input_tokens":32000,"max_output_tokens":smart.MAX_OUTPUT,
+        "max_tokens":smart.EDITOR_MAX_OUTPUT,"max_input_tokens":32000,"max_output_tokens":smart.EDITOR_MAX_OUTPUT,
         "input_cost_per_token":0,"output_cost_per_token":0,"litellm_provider":"openai","mode":"chat"}}),encoding="utf-8")
     args=[str(executable),"--config",str(config),"--env-file",str(dotenv),
           "--model-metadata-file",str(metadata),"--model","openai/"+MODEL,
@@ -297,7 +297,7 @@ def editor_command(executable,home,gateway,names,task,reference_names=()):
           "--no-suggest-shell-commands","--no-detect-urls","--no-check-update",
           "--no-show-release-notes","--analytics-disable","--no-stream","--no-fancy-input",
           "--no-pretty","--no-show-model-warnings","--no-restore-chat-history",
-          "--map-tokens","0","--max-chat-history-tokens","65536","--timeout","240","--yes-always","--message-file",str(message)]
+          "--map-tokens","0","--max-chat-history-tokens","65536","--timeout","360","--yes-always","--message-file",str(message)]
     for name in names:args.extend(["--file",name])
     for name in reference_names:args.extend(["--read",name])
     return args
@@ -329,6 +329,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
     if router.mode!="free" or router.premium_left!=0 or router.public:
         raise ValueError("Pilot requires free/local routing and private-project consent.")
     route_attempts=[];rounds=[];diagnostics=[];excluded=set()
+    routing_failures=[];routing_exhausted=[]
     editor_requests=0;successful_responses=0;all_models=[]
     max_route_per_request=min(3,max(1,getattr(router,"attempts",3)))
     editor_route_limit=MAX_ROUTE_ATTEMPTS-(2 if independent_review else 0)
@@ -345,6 +346,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
             "attempted_models":list(dict.fromkeys(route_attempts)),
             "elapsed_seconds":round(time.monotonic()-started,2),
             "rounds":rounds,"editor_diagnostics":diagnostics,
+            "routing_failures":routing_failures,"routing_exhausted":routing_exhausted,
             "limits":{"rounds":MAX_EDITOR_ROUNDS,"editor_requests":MAX_GATEWAY_CALLS,
                       "route_attempts":MAX_ROUTE_ATTEMPTS}})
         return report,patch
@@ -367,7 +369,11 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
         round_start=len(route_attempts)
         def record_event(kind,value):
             if kind=="route":route_attempts.append(str(value))
-            if event:event(kind,value)
+            if kind=="editor_failure":
+                routing_failures.append({"stage":"edit",**value})
+            elif kind=="editor_route_exhausted":
+                routing_exhausted.append({"stage":"edit",**value})
+            elif event:event(kind,value)
         def route(prompt,limit):
             allowance=editor_route_limit-len(route_attempts)
             if allowance<=0 or cancelled.is_set() or stopped() or time.monotonic()-started>=MAX_PROCESS_SECONDS:
@@ -503,7 +509,11 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                     before=len(route_attempts)
                     def review_event(kind,value):
                         if kind=="route":route_attempts.append(str(value))
-                        if event:event(kind,value)
+                        if kind=="editor_failure":
+                            routing_failures.append({"stage":"review",**value})
+                        elif kind=="editor_route_exhausted":
+                            routing_exhausted.append({"stage":"review",**value})
+                        elif event:event(kind,value)
                     try:
                         review_prompt=semantic_review_prompt(task,approved,patch)
                         review=router.run(review_prompt,output_tokens=1200,task_hint="independent code review",

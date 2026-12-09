@@ -70,6 +70,14 @@ GROQ_JSON_MODE=frozenset(("openai/gpt-oss-20b","openai/gpt-oss-120b","qwen/qwen3
 GROQ_FREE_TPM = {"qwen/qwen3.8-27b":8000,"openai/gpt-oss-20b":8000,"openai/gpt-oss-120b":8000}
 MAX_CONTEXT = 110000
 MAX_OUTPUT = 4096
+# Hosted API references for these exact NVIDIA models support streaming and
+# at least 8192 output tokens. Other providers retain their existing limits.
+EDITOR_MAX_OUTPUT = 8192
+EDITOR_STREAM_MODELS = frozenset((
+    "poolside/laguna-xs-2.1",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+))
 MAX_ATTEMPTS = 5
 NAME = re.compile(r"^[A-Za-z0-9_-]{1,48}$")
 MODEL = re.compile(r"^[A-Za-z0-9_./:+-]{1,180}$")
@@ -79,6 +87,23 @@ class Unavailable(Exception):
         super().__init__(reason)
         self.cooldown = cooldown
         self.provider_wide = provider_wide
+
+def editor_failure_category(reason):
+    """Fixed diagnostic codes only; never persist response text or credentials."""
+    reason=str(reason).casefold()
+    code=re.match(r"^http ([1-5]\d\d)\b",reason)
+    if code:return "http_"+code[1]
+    if reason.startswith("timeout waiting"):return "timeout"
+    if reason.startswith("dns lookup"):return "dns"
+    if reason.startswith("tls certificate"):return "tls"
+    if reason.startswith(("connection closed","connection or response failure")):return "connection"
+    if reason.startswith("editor output token limit"):return "output_limit"
+    if reason.startswith("editor response filtered"):return "content_filter"
+    if reason.startswith(("incomplete","empty completion","empty non-stream")):return "incomplete_completion"
+    if reason.startswith(("invalid completion","invalid provider response","provider returned invalid json")):return "invalid_response"
+    if reason.startswith("response too large"):return "response_limit"
+    if reason.startswith("missing api key"):return "missing_key"
+    return "unavailable"
 
 class RequestStopped(RuntimeError):
     """Cooperative local cancellation, never a provider failure."""
@@ -802,7 +827,8 @@ class Router:
             if getattr(self,"stop_requested",lambda:False)():
                 raise RequestStopped("Stopped by user.")
         check_stop()
-        if not prompt.strip() or len(prompt) > MAX_CONTEXT or not 1 <= output_tokens <= MAX_OUTPUT:
+        editor_mode=bool(getattr(self,"editor_mode",False))
+        if not prompt.strip() or len(prompt) > MAX_CONTEXT or not 1 <= output_tokens <= (EDITOR_MAX_OUTPUT if editor_mode else MAX_OUTPUT):
             raise ValueError("Empty or oversized task/output.")
         if economy.SECRET.search(prompt):
             raise ValueError("Possible secret detected; remove before routing.")
@@ -816,7 +842,6 @@ class Router:
         started=time.monotonic()
         candidates = self.candidates()
         check_stop()
-        editor_mode=bool(getattr(self,"editor_mode",False))
         excluded=set(getattr(self,"editor_excluded_models",())) if editor_mode else set()
         tried = set(excluded)
         oversized=set()
@@ -830,6 +855,7 @@ class Router:
         agent_transport_recovered=False
         attempted_providers=set()
         stream_recovered=False
+        editor_eligible=set();editor_size_limited=set()
         for attempt in range(self.attempts):
             check_stop()
             if time.monotonic()-started>240:
@@ -838,16 +864,24 @@ class Router:
             choices = [c for c in candidates if c.id not in tried and (not images or c.vision) and eligible(
                 c, self.health, self.public, self.mode, self.premium_left, min(full_size,fallback_size))]
             choices=[c for c in choices if c.provider.name not in oversized]
+            if editor_mode:
+                # The editor may request more output than ordinary chat; only
+                # documented models get the larger budget and enough context.
+                choices=[c for c in choices if not c.context or c.context >=
+                    min(full_size,fallback_size)+min(output_tokens,EDITOR_MAX_OUTPUT if
+                    c.provider.name=="nvidia" and c.model in EDITOR_STREAM_MODELS else MAX_OUTPUT)]
             # Known free Groq TPM is a request budget, not the advertised context window.
             # Leave space for system framing and a usable response; preserve the task.
             rejected=[c for c in choices if c.provider.name=="groq" and c.model in GROQ_FREE_TPM and min(full_size,fallback_size)+512+256>GROQ_FREE_TPM[c.model]]
             if rejected:
+                if editor_mode:editor_size_limited.update(c.provider.name for c in rejected)
                 note="Groq: even the available reduced context exceeds its estimated free-tier request budget" if agent_tools else "Groq: current prompt exceeds estimated free-tier request budget; use a larger eligible provider or shorten the task"
                 if note not in failures:failures.append(note)
                 choices=[c for c in choices if c not in rejected]
             if not choices:
                 break
             free = [c for c in choices if not c.premium]
+            if editor_mode:editor_eligible.update(c.provider.name for c in free)
             paid = [c for c in choices if c.premium]
             primary = [c for c in free if c.provider.access != "fallback"]
             fallback = [c for c in free if c.provider.access == "fallback"]
@@ -877,6 +911,14 @@ class Router:
                     if x.id in getattr(self,"agent_stalled_models",()):base-=5
                     elif x.id==getattr(self,"agent_preferred_model",""):base+=3
                 return base,x.id
+            # Keep the first-choice ranking, but after a failed editor request
+            # try a different eligible free connection before another model on
+            # the same service (including an explicitly permitted fallback).
+            if editor_mode and attempted_providers:
+                fresh=[x for x in pool if x.provider.name not in attempted_providers and not x.premium]
+                if not fresh:
+                    fresh=[x for x in free if x.provider.name not in attempted_providers]
+                if fresh:pool=fresh
             # Prefer independent connections before exhausting one provider.
             if agent_tools:
                 fresh=[x for x in pool if x.provider.name not in attempted_providers]
@@ -896,12 +938,13 @@ class Router:
             if on_event:
                 on_event("route", c.id)
             try:
-                request_output=output_tokens
+                editor_stream=editor_mode and c.provider.name=="nvidia" and c.model in EDITOR_STREAM_MODELS
+                request_output=min(output_tokens,EDITOR_MAX_OUTPUT if editor_stream else MAX_OUTPUT) if editor_mode else output_tokens
                 groq_limit=GROQ_FREE_TPM.get(c.model) if c.provider.name=="groq" else None
                 use_small=bool(fallback_prompt and ((c.context and c.context<full_size+MAX_OUTPUT) or (groq_limit and full_size+output_tokens+256>groq_limit)))
                 selected_prompt = fallback_prompt if use_small else prompt
                 if groq_limit:
-                    request_output=min(output_tokens,max(1,groq_limit-(fallback_size if use_small else full_size)-256))
+                    request_output=min(request_output,max(1,groq_limit-(fallback_size if use_small else full_size)-256))
                 if selected_prompt is not prompt and on_event:
                     on_event("context", "Reduced context to fit model")
                 request_prompt = selected_prompt + ("\nPrevious candidate failed local validation. Produce a corrected result following the requested format." if failed_validation else "")
@@ -998,9 +1041,16 @@ class Router:
                         check_progress=getattr(self,"agent_progress_check",None)
                         if check_progress:check_progress(c.id,value)
                 elif editor_mode:
-                    # An incomplete SEARCH/REPLACE response is unusable.
-                    # Never display raw streaming deltas or accept truncated text.
-                    answer=complete(c,request_prompt,request_output)
+                    # Aider only receives a complete final answer. For the
+                    # documented NVIDIA models consume SSE privately, starting
+                    # with one streaming request rather than retrying a timed-out
+                    # non-stream request. Reasoning deltas never reach the editor.
+                    if editor_stream:
+                        from streaming import stream_complete
+                        answer=stream_complete(c,request_prompt,request_output,lambda _:check_stop(),
+                                               strict_editor=True,stopped=getattr(self,"stop_requested",lambda:False))
+                    else:
+                        answer=complete(c,request_prompt,request_output)
                 elif images:
                     answer=complete(c,request_prompt,request_output,images=images,allow_partial=True)
                 elif (stream or (c.provider.name=="cloudflare" and len(request_prompt)>4000)) and on_event and validate is None and c.provider.billing != "subscription":
@@ -1027,6 +1077,8 @@ class Router:
                 if not agent_tools:value = validate(answer) if validate else answer
             except Unavailable as e:
                 check_stop()
+                if editor_mode and on_event:
+                    on_event("editor_failure",{"model":c.id,"category":editor_failure_category(e),"provider_wide":e.provider_wide})
                 record(self.health, c, False, time.monotonic() - start, e.cooldown, e.provider_wide,reason=str(e))
                 if str(e).startswith("HTTP 413"):
                     if fallback_prompt and selected_prompt==prompt and fallback_size<full_size:
@@ -1042,6 +1094,8 @@ class Router:
                 continue
             except ValueError as exc:
                 check_stop()
+                if editor_mode and on_event:
+                    on_event("editor_failure",{"model":c.id,"category":"validation_failed","provider_wide":False})
                 reason=str(exc)[:240] if isinstance(exc,ActionValidationError) else "response validation failed"
                 if agent_tools and isinstance(exc,ActionValidationError):
                     agent_reason=reason
@@ -1065,6 +1119,13 @@ class Router:
             return value
         check_stop()
         not_tried=[c for c in candidates if c.id not in tried and (not images or c.vision) and eligible(c,self.health,self.public,self.mode,self.premium_left,min(full_size,fallback_size))]
+        if editor_mode and on_event:
+            on_event("editor_route_exhausted",{
+                "estimated_input_tokens":min(full_size,fallback_size),
+                "discovered_providers":sorted({c.provider.name for c in candidates if not c.premium}),
+                "eligible_providers":sorted(editor_eligible),
+                "request_size_limited_providers":sorted(editor_size_limited),
+                "untried_providers":sorted({c.provider.name for c in not_tried if not c.premium})})
         if agent_tools and not_tried:
             failures.append("Untried eligible candidates at decision stop: "+", ".join(sorted({c.provider.name for c in not_tried})))
         notes=list(dict.fromkeys(getattr(self,"discovery_notes",[])+failures)) if agent_tools else list(dict.fromkeys(failures+getattr(self,"discovery_notes",[])))

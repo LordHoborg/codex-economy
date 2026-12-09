@@ -79,6 +79,20 @@ class ChatEditorTests(unittest.TestCase):
         self.assertEqual(result["steps"],[])
         self.assertEqual((self.root/"main.py").read_bytes(),b"from contract import LIMIT\nanswer = 1\n")
 
+    def test_routing_failure_is_visible_without_claiming_review_ran(self):
+        def pilot(*args,**kwargs):
+            return {"status":"blocked","rounds":[{"outcome":"routing_failed"}],
+                    "successful_editor_responses":0,"routing_failures":[{"stage":"edit","model":"fixture/local","category":"timeout","provider_wide":False}],
+                    "routing_exhausted":[{"stage":"edit","estimated_input_tokens":20000,"discovered_providers":["fixture"],"eligible_providers":["fixture"],"request_size_limited_providers":[],"untried_providers":[]}],
+                    "semantic_review":{"status":"not_run"},"patch_replay":{"status":"not_applicable"},"ruff":{"status":"not_applicable"}},b""
+        result=self.run_fixture(pilot=pilot,approve=lambda _:self.fail("No candidate to approve"))
+        self.assertEqual(result["status"],"blocked")
+        self.assertIn("did not receive a usable model response",result["answer"])
+        self.assertIn("fixture/local / timeout",result["answer"])
+        self.assertIn("independent review=not_run",result["answer"])
+        self.assertIn("Eligible providers (edit): fixture",result["answer"])
+        self.assertEqual(result["steps"],[])
+
     def test_reviewer_concern_prevents_approval_and_mutation(self):
         def pilot(*args,**kwargs):
             report,diff=self.candidate(*args,**kwargs)

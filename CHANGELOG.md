@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.25.1 — Editor provider failover and diagnostics
+
+- After an unsuccessful editor-model attempt, prefer a different eligible free/private or local provider, including an already approved fallback, before another model from the same provider. Preserve existing permission checks and request budgets.
+- Record fixed per-route failure categories (HTTP status, timeout, DNS, TLS, incomplete response, validation), and provider eligibility/context summaries, separately from private model and editor excerpts.
+- Show the actual failed editing stage and individual quality-check statuses in normal chat. A routing failure is not a rejected code proposal.
+- For the three documented NVIDIA editor models, privately collect complete SSE responses instead of waiting for a single non-streaming response, with an 8192-token maximum and explicit final-stop validation. Other models keep the existing output ceiling. Increase the gateway client timeout to avoid premature abandonment of bounded routing. No additional per-request retries.
+- Add regression tests for provider diversification, privacy-safe diagnostics and chat failure reporting. Provider availability and live model correctness remain external dependencies.
+
 ## 0.25.0 — Focused coding from ordinary chat
 
 - Route a recognized edit of one named existing local Python file directly to Aider from normal linked write-enabled chat. Select direct local imports as bounded read-only context without a planning-model call. No automatic fallback to the old discovery loop when this specialist fails.

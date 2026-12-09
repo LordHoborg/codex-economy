@@ -13,11 +13,14 @@ import usage
 
 MAX_STREAM = 2_000_000
 
-def consume(response, anthropic, emit, reported=None, allow_partial=False):
+def consume(response, anthropic, emit, reported=None, allow_partial=False,
+            strict_editor=False, stopped=lambda:False):
     chunks, total, finished, start = [], 0, False, time.monotonic()
     limited=False
-    while time.monotonic() - start < 180:
+    while time.monotonic() - start < (120 if strict_editor else 180):
+        if stopped():raise smart.RequestStopped("Stopped by user.")
         raw = response.readline(262145)
+        if stopped():raise smart.RequestStopped("Stopped by user.")
         if not raw:
             break
         total += len(raw)
@@ -27,7 +30,7 @@ def consume(response, anthropic, emit, reported=None, allow_partial=False):
             continue
         data = raw[5:].strip()
         if data == b"[DONE]":
-            finished = True
+            if not strict_editor:finished = True
             break
         try:
             obj = json.loads(data)
@@ -64,6 +67,10 @@ def consume(response, anthropic, emit, reported=None, allow_partial=False):
             choices = obj.get("choices", [])
             if choices and isinstance(choices[0], dict):
                 choice = choices[0]
+                if strict_editor and choice.get("finish_reason")=="length":
+                    raise smart.Unavailable("Editor output token limit reached")
+                if strict_editor and choice.get("finish_reason")=="content_filter":
+                    raise smart.Unavailable("Editor response filtered")
                 if choice.get("finish_reason") in ("length", "content_filter"):
                     if allow_partial and choice["finish_reason"]=="length":
                         limited=True; finished=True
@@ -72,18 +79,26 @@ def consume(response, anthropic, emit, reported=None, allow_partial=False):
                 text = choice.get("delta", {}).get("content", "")
                 if choice.get("finish_reason") == "stop":
                     finished = True
+                elif strict_editor and choice.get("finish_reason") is not None:
+                    raise smart.Unavailable("Incomplete editor response")
         if isinstance(text, str) and text:
             chunks.append(text)
             emit(text)
     answer = "".join(chunks)
+    if strict_editor and not finished and time.monotonic()-start>=120:
+        raise smart.Unavailable("Timeout waiting for editor completion",30,False)
     if not finished or not answer.strip():
         raise smart.Unavailable("Incomplete or empty stream")
     return answer+("\n\n[Output limit reached; ask to continue.]" if limited else "")
 
-def stream_complete(candidate, prompt, output_tokens, emit, strict_action=False):
+def stream_complete(candidate, prompt, output_tokens, emit, strict_action=False,
+                    strict_editor=False, stopped=lambda:False):
     p = candidate.provider
     if p.access == "discovery":
         raise smart.Unavailable("Discovery-only provider cannot perform inference")
+    if strict_editor and (p.name!="nvidia" or candidate.model not in smart.EDITOR_STREAM_MODELS):
+        raise ValueError("Strict editor streaming is not enabled for this model.")
+    if stopped():raise smart.RequestStopped("Stopped by user.")
     if p.billing == "subscription":
         return smart.complete(candidate, prompt, output_tokens)
     anthropic = p.name == "anthropic"
@@ -111,7 +126,7 @@ def stream_complete(candidate, prompt, output_tokens, emit, strict_action=False)
     state="error"
     try:
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
-        with smart.open_with_dns_retry(opener,req,45 if strict_action else (120 if p.name=="cloudflare" else 45)) as response:
+        with smart.open_with_dns_retry(opener,req,60 if strict_editor else (45 if strict_action else (120 if p.name=="cloudflare" else 45))) as response:
             observed_headers=response.headers
             if "text/event-stream" not in response.headers.get("Content-Type",""):
                 raw=response.read(economy.MAX_RESPONSE+1)
@@ -132,12 +147,17 @@ def stream_complete(candidate, prompt, output_tokens, emit, strict_action=False)
                     answer=choice.get("message",{}).get("content","")
                     limited=choice.get("finish_reason")=="length"
                     if choice.get("finish_reason")=="content_filter":raise smart.Unavailable("Filtered response")
+                    if strict_editor and limited:raise smart.Unavailable("Editor output token limit reached")
+                    if strict_editor and choice.get("finish_reason")!="stop":raise smart.Unavailable("Incomplete editor response")
                     if strict_action and choice.get("finish_reason")!="stop":raise smart.Unavailable("Incomplete agent response")
+                if stopped():raise smart.RequestStopped("Stopped by user.")
                 if not isinstance(answer,str) or not answer.strip():raise smart.Unavailable("Empty non-stream response")
                 if limited:answer+="\n\n[Output limit reached; ask to continue.]"
                 emit(answer)
             else:
-                answer=consume(response, anthropic, emit, reported,allow_partial=not strict_action)
+                answer=consume(response, anthropic, emit, reported,
+                               allow_partial=not (strict_action or strict_editor),
+                               strict_editor=strict_editor,stopped=stopped)
             state="ok"
             return answer
     except urllib.error.HTTPError as error:
