@@ -634,6 +634,18 @@ def describe_prior(receipt,persian=False):
     summary+=("\nاین پاسخ از گزارش محلی تهیه شده؛ هیچ مدل یا فرمان جدیدی اجرا نشده است." if persian else "\nRead from the local receipt; no new model request or command was executed.")
     return summary
 
+def continuation_checkpoint(receipt):
+    """Bounded historical facts for an explicit new run, not authorization or hashes."""
+    rows=[]
+    for step in reversed(receipt.get("steps",[])):
+        if not step.get("ok"):continue
+        row={k:step[k] for k in ("op","path","actual_range","start","end","next_start","verified","exit_code") if k in step}
+        if row not in rows:
+            if len(json.dumps(rows+[row],ensure_ascii=False).encode("utf-8"))>1100:break
+            rows.append(row)
+    return ("\nPrior verified operation metadata (historical only; re-read current files before any edit, never replay commands):\n"+
+            json.dumps(list(reversed(rows)),ensure_ascii=False,separators=(",",":")))
+
 def compact_context(task,scope,menu,older,recent,reference):
     """Keep the exact current objective; omit bulky historical and tool context explicitly."""
     base=("Act using one allowed local tool, or return one JSON action with an op field. "
@@ -686,7 +698,7 @@ def operation_key(action,scope):
         argv=scope["commands"][action["index"]] if op=="command" else action["argv"]
         cwd=action.get("cwd",scope["root"])
         return ("command",cwd,hashlib.sha256(json.dumps(argv,ensure_ascii=False).encode()).hexdigest())
-    if op=="inspect":return (op,action["path"],action["query"].casefold())
+    if op=="inspect":return (op,action["path"],hashlib.sha256(action["query"].casefold().encode()).hexdigest())
     if op=="read_range":return (op,action["path"],action["start"],action["end"])
     if op=="patch":return (op,action["path"],hashlib.sha256(action["old"].encode()).hexdigest())
     return (op,action.get("path",""))
@@ -707,13 +719,17 @@ def recovery_action(action,result):
         return {"op":"list","path":str(PurePosixPath(action["path"]).parent)}
     return None
 
+def task_requests_change(task):
+    """Heuristic for read-only preflight and evidence checks, never authorization."""
+    objective=task.casefold()
+    return bool(re.search(r"(?:^|[\n.!?]\s*)(?:please\s+)?(?:update|modify|change|edit|implement|fix|add|create|remove|refactor|patch|write|finish)\b",objective)
+                or re.search(r"(?:اصلاح|پیاده سازی|پیاده‌سازی|ویرایش|تغییر|اضافه|درست)\s+(?:کن|بده|شود|بشه)|(?:کار|نصفه).{0,80}انجام بده",objective))
+
 def premature_final(action,task,steps,writes,commands_ok):
     """Distinguish generic hand-offs from a concrete blocker or real question."""
     if action["op"]!="final":return ""
     text=re.sub(r"[\s\u200c]+"," ",action["text"].casefold())
-    objective=task.casefold()
-    change_requested=bool(re.search(r"(?:^|[\n.!?]\s*)(?:please\s+)?(?:update|modify|change|edit|implement|fix|add|create|remove|refactor|patch|write|finish)\b",objective)
-                          or re.search(r"(?:اصلاح|پیاده سازی|پیاده‌سازی|ویرایش|تغییر|اضافه|درست)\s+(?:کن|بده|شود|بشه)|(?:کار|نصفه).{0,80}انجام بده",objective))
+    change_requested=task_requests_change(task)
     generic=bool(re.search(r"ready to help|which (?:of these|step|option).{0,90}(?:start|begin|choose)|where (?:would you like|should we) to start|let me know and i.ll execute|از کجا (?:شروع|آغاز) کنیم|کدام.{0,60}(?:شروع|آغاز) کنیم",text))
     if action["status"]!="done" and generic and (steps or change_requested):
         return "The current objective is already supplied. Do not restart or ask which step to begin; choose the next permitted tool, or state the exact missing prerequisite."
@@ -742,7 +758,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
     reads={};counts={};recent=[];issues={};writes=0;commands_ok=0;successful=0;requested=0;recoveries={};receipt["recoveries"]=[]
     start=time.monotonic()
     budget=INITIAL_STEPS;last_progress=0;block_progress=0;seen_progress=set();denied=set();repeated={};epoch=0
-    receipt["budget_extensions"]=[];receipt["suppressed"]=[]
+    receipt["budget_extensions"]=[];receipt["suppressed"]=[];receipt["model_request_attempts"]=0
     stalled_models=set();pending_recovery=None;auto_recovered=set();final_recoveries=0;feedback=""
     directories={};range_memory={};suppressed_keys={};inventory=[];preferred_model=""
     final="Agent stopped before completing the requested objective."
@@ -808,7 +824,10 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             router.agent_stalled_models=set(stalled_models)
             router.agent_preferred_model=preferred_model if preferred_model not in stalled_models else ""
             def decision_event(kind,value):
-                if kind=="validation":
+                if kind=="agent_request":
+                    receipt["model_request_attempts"]+=1
+                    save()
+                elif kind=="validation":
                     receipt["decision_errors"].append({"step":i+1,"reason":str(value)[:350]})
                     save()
                     event("context","Correcting invalid model action")
@@ -830,6 +849,22 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                     save()
                     event("context","Reading required file before allowing an edit")
                     return recovery
+            def check_progress(model,candidate):
+                # Called by the real router before awarding validation credit.
+                # No mutation or new command is executed here.
+                if candidate["op"]=="final":return
+                key=operation_key(candidate,scope)
+                cached=candidate["op"]=="list" and candidate["path"] in directories
+                if key not in denied and not cached and repeated.get((epoch,key),0)<2:return
+                reason=("Directory already listed; use directory_memory or inspect a specific file/symbol." if cached else
+                        "Operation was declined or already attempted twice; choose a different permitted operation.")
+                stalled_models.add(model)
+                router.agent_stalled_models.add(model)
+                suppressed_keys[key]=suppressed_keys.get(key,0)+1
+                receipt["suppressed"].append({"step":i+1,"op":candidate["op"],"key":list(key),"model":model,"reason":reason})
+                save()
+                raise smart.AgentNoProgress(reason)
+            router.agent_progress_check=check_progress
             compact=compact_context(task,scope,menu,older,recent,reference)
             recovered_key=None
             if pending_recovery:
@@ -994,7 +1029,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                     directories.pop(action["path"],None)
                     directories[action["path"]]={"entries":[{"name":x.get("name",""),"type":x.get("type","")} for x in entries[:24] if isinstance(x,dict)],"limited":bool(result.get("limited") or len(entries)>24)}
                     while len(directories)>MAX_DIRECTORY_MEMORY:directories.pop(next(iter(directories)))
-                if op in ("read","read_range") and result.get("partial"):
+                if op=="read_range" or (op=="read" and result.get("partial")):
                     range_memory.pop(action["path"],None)
                     range_memory[action["path"]]={k:result[k] for k in ("start","end","total_lines","next_start","sha256") if k in result}
                     if op=="read":
@@ -1033,7 +1068,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
     evidence=("\n\nExecution evidence (generated by Studio, not the model): "+status+
               "\nWorkspace linked for this run: yes; file edits: "+("allowed" if scope["write"] else "not allowed")+"; full terminal: "+("allowed" if scope.get("full") else "not allowed")+"."+
               "\nVerified file writes: "+str(writes)+"; successful approved commands: "+str(commands_ok)+
-              "; successful tool operations: "+str(successful)+".\nDecision budget: "+str(budget)+"; automatic extensions: "+str(len(receipt["budget_extensions"]))+".\nRun ID: "+run_id+
+              "; successful tool operations: "+str(successful)+".\nDecision budget: "+str(budget)+"; automatic extensions: "+str(len(receipt["budget_extensions"]))+"; model request attempts: "+str(receipt["model_request_attempts"])+".\nRun ID: "+run_id+
               ("\nNo successful test or deployment command was observed." if not commands_ok else
                "\nCommand success does not by itself establish deployment or application health.")+
               ("\nSome operations failed or remain unresolved." if issues else "")+
