@@ -36,7 +36,8 @@ def install():
     (destination/"tests").mkdir(exist_ok=True)
     for test in (source/"tests").glob("*.py"):
         if test.name.startswith("test_") or test.name=="browser_smoke.py":
-            shutil.copy2(test,destination/"tests"/test.name)
+            dst=destination/"tests"/test.name
+            if test.resolve()!=dst.resolve():shutil.copy2(test,dst)
     app_icon.write_icon(destination/"EconomyStudio.ico")
     # Use environment values rather than interpolating paths into a PowerShell command.
     env = dict(os.environ, ECONOMY_INSTALL_PATH=str(destination))

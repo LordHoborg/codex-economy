@@ -63,6 +63,13 @@ class RepairTests(unittest.TestCase):
         self.manager.rollback(True)
         self.assertEqual(self.manager.active_root(),self.root.resolve())
 
+    def test_review_preserves_crlf_source_on_windows(self):
+        (self.root/"smart.py").write_bytes(b"value = 1\r\n")
+        identifier=self.stage()
+        self.assertIn("+value = 2",self.manager.review(identifier))
+        root,_=self.manager.manifest(identifier)
+        self.assertEqual((root/"app"/"smart.py").read_bytes(),b"value = 2\r\n")
+
     def test_changed_candidate_or_base_cannot_activate(self):
         identifier=self.stage()
         root,_=self.manager.manifest(identifier)

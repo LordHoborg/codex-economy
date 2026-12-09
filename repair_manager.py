@@ -278,7 +278,7 @@ class Manager:
                 original[n].decode("utf-8").splitlines(keepends=True),
                 updated[n].decode("utf-8").splitlines(keepends=True),
                 fromfile="before/"+n,tofile="after/"+n)) for n in changed)
-            (tmp/"review.diff").write_text(diff,encoding="utf-8")
+            (tmp/"review.diff").write_bytes(diff.encode("utf-8"))
             meta={"id":identifier,"base":self.base_hash(),"parent":parent,"hash":fingerprint(updated),
                   "original_hash":fingerprint(original),"changed":changed,"diff_hash":sha(diff.encode("utf-8")),
                   "created":time.time(),"tested_hash":"","test_count":0}
@@ -291,9 +291,8 @@ class Manager:
     def review(self,identifier):
         root,meta=self.manifest(identifier)
         raw=safe_bytes(root/"review.diff")
-        # Universal newlines are normalized by write_text on Windows.
-        diff=raw.decode("utf-8").replace("\r\n","\n")
-        if sha(diff.encode("utf-8"))!=meta["diff_hash"]:
+        diff=raw.decode("utf-8")
+        if sha(raw)!=meta["diff_hash"]:
             raise ValueError("Review diff changed.")
         return diff
 
@@ -442,7 +441,9 @@ def gui(manager):
         ("Propose repair",propose),("Review diff",review),("Test",test),("Activate",activate),
         ("Rollback",rollback),("Open Studio",launch)]:
         b=ttk.Button(buttons,text=label,command=fn);b.pack(side="left",padx=2);controls.append(b)
-    show(manager.diagnose());poll();window.mainloop()
+    try:show(manager.diagnose())
+    except (OSError,ValueError) as e:show("Local diagnosis failed: "+str(e))
+    poll();window.mainloop()
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
