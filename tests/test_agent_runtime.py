@@ -468,7 +468,7 @@ class AgentRuntimeTests(unittest.TestCase):
             self.assertIn("value_515 = 515",model.first_fallback)
         self.assertNotIn("COMPLETE FOCUSED SOURCE",prompts[1])
         self.assertIn("value_515 = 999",path.read_text())
-        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text(encoding="utf-8"))
         self.assertEqual(receipt["preflight"]["mode"],"focused_source")
         self.assertNotIn("text",receipt["preflight"])
 
