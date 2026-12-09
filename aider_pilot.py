@@ -441,8 +441,11 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                     if path.is_file() and relative.as_posix() not in approved:
                         raise ValueError("Unapproved new file in editor snapshot.")
                 after=checked_proposal(snapshot,originals)
-            except (SyntaxError,ValueError,OSError):
+            except (SyntaxError,ValueError,OSError) as exc:
                 row["outcome"]="invalid_edit"
+                row["reason"]=(str(exc) if type(exc) is ValueError and str(exc) in
+                    ("Read-only reference was altered.","Unapproved new file in editor snapshot.")
+                    else "Candidate syntax or file validation failed.")
                 report["status"]="blocked"
                 score_round(row["models"],"invalid_edit")
                 continue
@@ -496,13 +499,13 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                         if event:event(kind,value)
                     try:
                         review_prompt=semantic_review_prompt(task,approved,patch)
-                        answer=router.run(review_prompt,output_tokens=1200,task_hint="independent code review",
-                                          on_event=review_event)
+                        review=router.run(review_prompt,output_tokens=1200,task_hint="independent code review",
+                                          on_event=review_event,validate=parse_semantic_review)
                         reviewer=getattr(router,"last_model","")
                         if before==len(route_attempts):route_attempts.append(reviewer or "unreported")
                         if not reviewer or reviewer in reviewer_excluded:
                             raise ValueError("No independent reviewer.")
-                        review=parse_semantic_review(answer)
+                        if not isinstance(review,dict):raise ValueError("Invalid review result.")
                         report["semantic_review"]={"status":"concerns" if review["verdict"]=="concerns" else "no_concerns_reported",
                             "model":reviewer,"finding_count":len(review["findings"])}
                         diagnostics.append({"reviewer":reviewer,"review_findings":review["findings"]})
