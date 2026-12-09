@@ -20,8 +20,7 @@ and OpenAI-compatible API support are documented at:
 
 ## Install and invoke
 
-Use a dedicated Python 3.11 or 3.12 environment. Install the tested target
-version separately; the normal Studio installation does not download Aider.
+On Windows, run `Install Studio.cmd` from the extracted preview. It automatically installs the pinned Aider, Ruff and ast-grep packages into a separate tool environment and prepares a missing official test image if the local Linux Docker engine is running. Python 3.11/3.12 and any needed system-level Git/Docker Desktop installation remain prerequisites. The following manual instructions are only a fallback or for portable setups.
 
 On Windows PowerShell, create a separate tool environment under the Studio state
 directory (honors CODEX_ECONOMY_HOME). These versions are pinned for the
@@ -34,7 +33,7 @@ integration tests, not claimed to be the newest versions.
 If Python 3.11 is unavailable, use Python 3.12. Studio detects executables in
 this environment before looking on PATH. The tool inventory also detects
 OpenCode, Git, Docker and ripgrep, but detection is not engine integration.
-No automatic package installation occurs.
+The normal Windows installer now handles these pinned packages. The editor itself never installs dependencies.
 
 Run from the Studio source directory (or use the installed
 economy-aider-pilot entry point). Example on Windows PowerShell:
@@ -116,6 +115,6 @@ The pilot never deploys or auto-applies code to the original project.
    verified changes, request counts, elapsed time and task-specific tests.
 4. Only after live evaluation: consider making the optional desktop lab the default coding workflow.
 
-The pilot deliberately does not install dependencies, auto-apply code, support
+The editing engine deliberately does not install project dependencies, auto-apply code, support
 SSH projects or silently replace the existing engine. The prior native
 runtime changes are independent of this branch.
