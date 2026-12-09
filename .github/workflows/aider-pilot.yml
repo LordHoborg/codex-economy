@@ -39,3 +39,11 @@ jobs:
       - run: python -m unittest discover -s tests -p test_aider_pilot.py -v
         env:
           ECONOMY_AIDER_REAL_TEST: '1'
+      - name: Real editor and isolated behavioral acceptance
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          docker pull python:3.12-slim
+          python -m unittest discover -s tests -p test_aider_pilot.py -v
+        env:
+          ECONOMY_AIDER_REAL_TEST: '1'
+          ECONOMY_AIDER_DOCKER_TEST: '1'
