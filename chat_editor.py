@@ -15,20 +15,21 @@ import uuid
 import agent_runtime
 import aider_pilot
 import economy
-import quality_tools
 
 def target_for(task,scope):
-    if scope.get("kind")!="local" or not scope.get("write") or not agent_runtime.task_requests_change(task):
+    if scope.get("kind")!="local" or not scope.get("write") or not scope.get("pinned") or not agent_runtime.task_requests_change(task):
         return None
     # Tests explicitly named in the task are separate from the edit target.
     paths=literal_python_paths(task)
     editable=[p for p in paths if not PurePosixPath(p).name.startswith("test_")]
-    if len(editable)!=1 or not quality_tools.find_tool("aider"):
-        return None
+    if len(editable)!=1:return None
     try:
         root=Path(scope["root"]).resolve(strict=True)
-        if str(root)!=str(Path(scope["root"])):return None
-        aider_pilot.source_snapshot(root,editable)
+        if root!=Path(scope["root"]):return None
+        # A missing target belongs to the existing creation workflow. An
+        # existing supported target stays on the specialist path even if the
+        # editor is missing or the source cannot be shared.
+        aider_pilot.checked_file(root,editable[0])
     except (ValueError,OSError):return None
     return editable[0]
 

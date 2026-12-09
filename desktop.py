@@ -28,6 +28,7 @@ import native_runtime
 import tool_gateway
 import agent_runtime
 import aider_pilot
+import chat_editor
 import quality_tools
 import connections
 import profiles
@@ -210,10 +211,31 @@ class Application:
             with self.agent_approval_lock:
                 if self.agent_approval is pending:self.agent_approval=None
 
+    def _approve_chat_patch(self,chat_id,scope,details,stopped=lambda:False):
+        pending={"nonce":secrets.token_urlsafe(18),"chat":chat_id,"target":"local computer",
+                 "root":scope["root"],"kind":"patch","details":details,"decision":None,"event":threading.Event()}
+        with self.agent_approval_lock:self.agent_approval=pending
+        self.event("context","Review exact patch and optional test command in the chat")
+        try:
+            deadline=time.monotonic()+300
+            while not self.agent_stop.is_set() and not stopped() and time.monotonic()<deadline:
+                if pending["event"].wait(.25):
+                    return pending["decision"] is True and not self.agent_stop.is_set() and not stopped()
+            return False
+        finally:
+            with self.agent_approval_lock:
+                if self.agent_approval is pending:self.agent_approval=None
+
     def agent_approval_status(self,chat):
         with self.agent_approval_lock:
             p=self.agent_approval
-            return {"running":self.agent_running and self.agent_chat==chat,"pending":{k:p[k] for k in ("nonce","target","root","argv")} if p and p["chat"]==chat and p["decision"] is None else None}
+            pending=None
+            if p and p["chat"]==chat and p["decision"] is None:
+                pending={k:p[k] for k in ("nonce","target","root")}
+                if p.get("kind")=="patch":
+                    pending.update(kind="patch",details=p["details"])
+                else:pending.update(kind="command",argv=p["argv"])
+            return {"running":self.agent_running and self.agent_chat==chat,"pending":pending}
 
     def decide_agent_command(self,data):
         if type(data.get("approve")) is not bool:
@@ -251,17 +273,23 @@ class Application:
                        agent_runtime.describe_prior(receipt)+agent_runtime.continuation_checkpoint(receipt)+"\n"+reference)
         if len(reference)>18000 or economy.SECRET.search(reference):
             raise ValueError("Agent context is oversized or may contain a secret.")
-        router=smart.Router("free",0,False,attempts=6)
+        focused_target=chat_editor.target_for(objective,scope)
         history.add_message(chat_id,"user",task)
         self.agent_stop.clear();self.agent_running=True;self.agent_chat=chat_id
         stopped=lambda:self.agent_stop.is_set() or stop_requested()
-        router.stop_requested=stopped
         with self.progress_lock:
-            self.progress={"state":"Starting workspace agent","model":"","text":""}
+            self.progress={"state":"Starting focused coding engine" if focused_target else "Starting workspace agent","model":"","text":""}
         try:
-            result=agent_runtime.run(c,objective,scope,router,self.event,stopped,
-                                     approve=lambda argv,cwd=None:self._approve_agent_command(chat_id,scope,argv,cwd,stopped),reference=reference,
-                                     bootstrap=scope["write"] and agent_runtime.task_requests_change(objective))
+            if focused_target:
+                result=chat_editor.run(c,objective,scope,focused_target,
+                    approve=lambda details:self._approve_chat_patch(chat_id,scope,details,stopped),
+                    event=self.event,stopped=stopped)
+            else:
+                router=smart.Router("free",0,False,attempts=6)
+                router.stop_requested=stopped
+                result=agent_runtime.run(c,objective,scope,router,self.event,stopped,
+                                         approve=lambda argv,cwd=None:self._approve_agent_command(chat_id,scope,argv,cwd,stopped),reference=reference,
+                                         bootstrap=scope["write"] and agent_runtime.task_requests_change(objective))
             history.add_message(chat_id,"assistant",history.clip(result["answer"]),result["model"])
             result["premium"]=self.premium_left
             return result
