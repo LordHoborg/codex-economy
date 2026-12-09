@@ -14,7 +14,7 @@ import tempfile
 import urllib.error
 import urllib.request
 
-VERSION = "0.22.10"
+VERSION = "0.22.11"
 BASE = "https://openrouter.ai/api/v1"
 START = "<!-- codex-economy:start -->"
 END = "<!-- codex-economy:end -->"

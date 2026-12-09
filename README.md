@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Version **0.22.10 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
+Version **0.22.11 preview** is a local, independent workspace for multiple model providers. It does not need Codex quota, OpenCode, a Google account or another paid subscription to start. It provides a dedicated desktop window, a focused chat workspace, searchable source/account/project conversations, native title repair, provider cards and refined form controls, separate project and settings views, local code preview, reviewed diffs, and persistent history. The same interface is available as a portable browser fallback.
 
 ## Start in minutes — no Codex required
 
@@ -41,6 +41,10 @@ python3 launch.py
 ```
 
 This fallback binds only to 127.0.0.1. Keep the launcher terminal open. Never share the session URL. The desktop window also uses this private local server internally and closes it when the window closes.
+
+## Version 0.22.11 — Recover conversational objectives and explain local failures
+
+Recognized explicit continuation phrases (including Persian and English) recover the original objective from the matching local receipt or paired historical user message. A fresh run inspects current state instead of replaying operations; uncertain or pending receipts are not resumed automatically. Recognized questions about the prior failure are answered locally from the receipt, without contacting any model. New receipts retain the original objective and bounded tool error categories (not raw command output), so failure analysis is more useful. A model that repeatedly proposes ineffective actions is deprioritized until verified progress. Native/structured agent requests and strict recovery streams use a shorter network timeout; when another provider is available a timeout prefers switching over retrying the same request. Persistent network outages or provider errors remain possible.
 
 ## Version 0.22.10 — Agent routing diagnostics and JSON compatibility
 

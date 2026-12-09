@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.11 — Agent continuation and local diagnostics
+
+- Recover the exact prior objective on explicit continuation, with fresh inspection and no replay of uncertain execution.
+- Answer recognized stop-reason questions locally from matching receipts without inference.
+- Preserve bounded tool errors in receipts, deprioritize stalled models and prefer independent providers after timeouts.
+
+
 ## 0.22.10 — Agent routing diagnostics and JSON compatibility
 
 - Prefer independent providers for agent decisions, with six bounded candidate attempts.

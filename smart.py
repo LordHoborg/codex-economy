@@ -341,7 +341,7 @@ def transport(provider, endpoint, body=None):
     try:
         # No redirects or environment proxy forwarding of credentials.
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
-        timeout=120 if body is not None and provider.name=="cloudflare" else 40
+        timeout=45 if body is not None and ("tools" in body or "response_format" in body) else (120 if body is not None and provider.name=="cloudflare" else 40)
         with open_with_dns_retry(opener,req,timeout) as res:
             observed_headers=res.headers
             raw = res.read(economy.MAX_RESPONSE + 1)
@@ -839,11 +839,14 @@ class Router:
                     h=self.health.get(x.id,{})
                     base+=1.2*(h.get("agent_ok",0)+1)/(h.get("agent_checked",0)+2)
                     if native_agent_supported(x):base+=0.4
+                    if x.id in getattr(self,"agent_stalled_models",()):base-=5
                 return base,x.id
             # Prefer independent connections before exhausting one provider.
             if agent_tools:
                 fresh=[x for x in pool if x.provider.name not in attempted_providers]
                 if fresh:pool=fresh
+                productive=[x for x in pool if x.id not in getattr(self,"agent_stalled_models",())]
+                if productive:pool=productive
             c=max(pool,key=ranking)
             tried.add(c.id)
             attempted_providers.add(c.provider.name)
@@ -906,6 +909,9 @@ class Router:
                                     or time.monotonic()-started>120
                                     or not reason.startswith(("connection closed before complete","timeout waiting for","provider returned invalid json or text encoding"))):
                                 raise
+                            # A timeout may already have consumed most of an attempt.
+                            # Prefer a different eligible provider over repeating a timed-out request.
+                            if reason.startswith("timeout waiting for") and any(x.provider.name!=c.provider.name for x in choices):raise
                             # Preserve validator feedback and the exact objective in the
                             # runtime-provided compact alternative, not a cut source file.
                             retry_prompt=p

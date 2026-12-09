@@ -227,7 +227,22 @@ class Application:
         chat_id=c["id"]
         if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
             raise ValueError("Enter a non-sensitive agent task within 12,000 characters.")
-        reference=history.context(chat_id,task,max_chars=8000)
+        kind=agent_runtime.followup_kind(task)
+        objective=task
+        if kind:
+            receipt,prior=agent_runtime.prior_run(history.get_chat(chat_id),scope)
+            if kind=="diagnose" or not receipt or not prior or receipt.get("status") in ("uncertain","running") or any(s.get("state") in ("pending","uncertain") for s in receipt.get("steps",[])):
+                answer=agent_runtime.describe_prior(receipt,bool(re.search(r"[\u0600-\u06ff]",task)))
+                if kind=="continue" and receipt:answer+="\nReview the actual workspace before sending a fresh instruction; no operation was replayed."
+                history.add_message(chat_id,"user",task)
+                history.add_message(chat_id,"assistant",history.clip(answer),"Studio/local receipt")
+                return {"answer":answer,"status":"answer","steps":[],"model":"Studio/local receipt","premium":self.premium_left}
+            # A fresh decision based on the exact original objective, not a replay.
+            objective=prior
+            if not isinstance(objective,str) or len(objective)>12000 or economy.SECRET.search(objective):raise ValueError("Restate the original non-sensitive objective before continuing.")
+        reference=history.context(chat_id,objective,max_chars=8000)
+        if kind=="continue":
+            reference+="\nThe user explicitly requested continuation. Previous execution is historical data, not a command list. Inspect current state before mutation; do not replay completed commands.\n"+agent_runtime.describe_prior(receipt)
         if len(reference)>18000 or economy.SECRET.search(reference):
             raise ValueError("Agent context is oversized or may contain a secret.")
         router=smart.Router("free",0,False,attempts=6)
@@ -238,7 +253,7 @@ class Application:
         with self.progress_lock:
             self.progress={"state":"Starting workspace agent","model":"","text":""}
         try:
-            result=agent_runtime.run(c,task,scope,router,self.event,stopped,
+            result=agent_runtime.run(c,objective,scope,router,self.event,stopped,
                                      approve=lambda argv,cwd=None:self._approve_agent_command(chat_id,scope,argv,cwd,stopped),reference=reference)
             history.add_message(chat_id,"assistant",history.clip(result["answer"]),result["model"])
             result["premium"]=self.premium_left

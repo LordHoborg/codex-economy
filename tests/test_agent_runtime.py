@@ -204,6 +204,32 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(receipt["budget_extensions"],[])
         self.assertTrue(receipt["suppressed"])
 
+    def test_followup_diagnosis_is_local_and_continuation_keeps_original_objective(self):
+        app=desktop.Application()
+        identifier=self.chat["id"]
+        app.dispatch({"action":"agent-scope-save","id":identifier,"scope":self.scope,"confirm":True})
+        original="Inspect main.py and explain its value"
+        actions=iter([{"op":"read","path":"main.py"},{"op":"final","status":"blocked","text":"Fixture stopped."},
+                      {"op":"read","path":"main.py"},{"op":"final","status":"done","text":"Inspected."}])
+        prompts=[]
+        class Model:
+            mode="free";premium_left=0;public=False;last_model="fixture"
+            def run(self,prompt,validate,**kw):
+                prompts.append(prompt)
+                return validate(json.dumps(next(actions)))
+        with patch.object(desktop.smart,"Router",return_value=Model()) as make:
+            result=app.dispatch({"action":"chat","id":identifier,"task":original})
+            self.assertEqual(result["status"],"blocked")
+            count=make.call_count
+            diagnosis=app.dispatch({"action":"chat","id":identifier,"task":"چرا نمیتونی کارو پیش ببری؟"})
+            self.assertEqual(diagnosis["status"],"answer")
+            self.assertEqual(make.call_count,count)
+            self.assertIn("Fixture stopped.",diagnosis["answer"])
+            result=app.dispatch({"action":"chat","id":identifier,"task":"دوباره امتحان کن."})
+            self.assertEqual(result["status"],"done",result)
+            self.assertIn("CURRENT USER OBJECTIVE:\n"+original,prompts[-1])
+            self.assertEqual((self.root/"main.py").read_text(),"answer=1\n")
+
     def test_action_decoder_accepts_single_fence_not_ambiguous_commands(self):
         raw='{"op":"read","path":"main.py"}'
         fence=chr(96)*3

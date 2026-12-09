@@ -456,6 +456,55 @@ def transport(scope,action):
 def journal_path(run_id):
     return economy.state_dir()/"agent-runs"/(run_id+".json")
 
+def followup_kind(task):
+    text=re.sub(r"[\s\u200c]+"," ",task.strip().casefold()).strip(" .!?؟!،")
+    if text in ("retry","try again","continue","try again please","continue the task","دوباره امتحان کن","دوباره تلاش کن","دوباره انجام بده","ادامه بده","ادامه کار"):
+        return "continue"
+    if text in ("why did you stop","why can't you continue","why did it fail","what went wrong","why can't you do it","چرا نمیتونی کارو پیش ببری","چرا نمی تونی کارو پیش ببری","چرا نمی تونی کار رو پیش ببری","چرا متوقف شدی","چرا خطا داد","چرا انجام نشد","چرا نتونستی انجام بدی"):
+        return "diagnose"
+    return ""
+
+def prior_run(chat,scope):
+    """Only Studio receipts belonging to this chat and target, not imported claims."""
+    messages=chat.get("messages",[])
+    for i in range(len(messages)-1,-1,-1):
+        m=messages[i]
+        if m["role"]!="assistant":continue
+        match=re.search(r"(?m)^Run ID: ([a-f0-9]{32})$",m["text"])
+        if not match or not m["text"].startswith("Execution status:"):continue
+        try:
+            path=journal_path(match[1])
+            if path.stat().st_size>500000:continue
+            receipt=json.loads(path.read_text(encoding="utf-8"))
+        except (OSError,ValueError):continue
+        if receipt.get("chat")!=chat["id"] or receipt.get("id")!=match[1]:continue
+        if any(receipt.get("scope",{}).get(k)!=scope.get(k) for k in ("kind","root","target")):return None,None
+        if receipt.get("scope",{}).get("port",0)!=scope.get("port",0):return None,None
+        objective=receipt.get("objective")
+        if not objective:
+            # Legacy receipt: use the paired user message; never infer from assistant text.
+            for old in reversed(messages[:i]):
+                if old["role"]=="user" and not followup_kind(old["text"]):
+                    objective=old["text"];break
+        return receipt,objective
+    return None,None
+
+def describe_prior(receipt,persian=False):
+    if not receipt:
+        return ("گزارش اجرایی معتبر برای همین پروژه پیدا نشد. هدف اصلی را دوباره مشخص کن." if persian else
+                "No matching local execution receipt was found. Restate the original objective.")
+    steps=receipt.get("steps",[])
+    success=sum(x.get("ok") is True for x in steps)
+    failed=[x for x in steps if x.get("ok") is False]
+    summary=("علت توقف ثبت‌شده در استودیو:\n" if persian else "Recorded local stop reason:\n")+str(receipt.get("stop_reason") or receipt.get("status","unknown"))
+    summary+=("\nعملیات موفق: " if persian else "\nSuccessful operations: ")+str(success)
+    summary+=("\nعملیات ناموفق: " if persian else "\nFailed operations: ")+str(len(failed))
+    for step in failed[-5:]:
+        summary+="\n- "+str(step.get("op","operation"))+": "+str(step.get("error") or ("exit code "+str(step["exit_code"]) if "exit_code" in step else "No detailed error recorded in this receipt"))
+    summary+=("\nشناسه اجرا: " if persian else "\nRun ID: ")+str(receipt["id"])
+    summary+=("\nاین پاسخ از گزارش محلی تهیه شده؛ هیچ مدل یا فرمان جدیدی اجرا نشده است." if persian else "\nRead from the local receipt; no new model request or command was executed.")
+    return summary
+
 def compact_context(task,scope,menu,older,recent,reference):
     """Keep the exact current objective; omit bulky historical and tool context explicitly."""
     base=("Act using one allowed local tool, or return one JSON action with an op field. "
@@ -513,14 +562,15 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
     if router.mode!="free" or router.premium_left!=0 or router.public:
         raise ValueError("Agent execution requires free/local routing and connection-specific private trust.")
     run_id=uuid.uuid4().hex
-    receipt={"version":1,"id":run_id,"chat":chat["id"],"scope":{"kind":scope["kind"],"root":scope["root"],"target":scope["target"]},
-             "status":"running","steps":[],"decision_errors":[]}
+    receipt={"version":1,"id":run_id,"chat":chat["id"],"scope":{"kind":scope["kind"],"root":scope["root"],"target":scope["target"],"port":scope.get("port",0)},
+             "status":"running","steps":[],"decision_errors":[],"objective":task}
     def save():economy.atomic_write(journal_path(run_id),json.dumps(receipt,ensure_ascii=False,indent=2)+"\n")
     save()
     reads={};counts={};recent=[];issues={};writes=0;commands_ok=0;successful=0;requested=0;recoveries={};receipt["recoveries"]=[]
     start=time.monotonic()
     budget=INITIAL_STEPS;last_progress=0;block_progress=0;seen_progress=set();denied=set();repeated={};epoch=0
     receipt["budget_extensions"]=[];receipt["suppressed"]=[]
+    stalled_models=set()
     final="Agent stopped before completing the requested objective."
     status="blocked"
     try:
@@ -560,6 +610,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                     "\nRECENT TOOL RESULTS:\n"+json.dumps(recent,ensure_ascii=False))
             event("context","Agent step "+str(i+1)+"/"+str(budget))
             router.agent_tools=agent_tools(scope,counts,requested)
+            router.agent_stalled_models=set(stalled_models)
             def decision_event(kind,value):
                 if kind=="validation":
                     receipt["decision_errors"].append({"step":i+1,"reason":str(value)[:350]})
@@ -600,6 +651,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             # automatically from a prior receipt.
             repeat_key=(epoch,key)
             if key in denied or repeated.get(repeat_key,0)>=2:
+                if getattr(router,"last_model",""):stalled_models.add(router.last_model)
                 reason="Exact command was declined; choose a different permitted operation." if key in denied else "Identical operation already attempted twice without a verified project change; choose a different operation or final."
                 receipt["suppressed"].append({"step":i+1,"op":op,"reason":reason})
                 save()
@@ -655,6 +707,10 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
             step.update({"state":"uncertain" if result.get("uncertain") else "finished","ok":result["ok"]})
             for field in ("sha256","verified","exit_code","uncertain","withheld"):
                 if field in result:step[field]=result[field]
+            if not result["ok"]:
+                # Store only fixed safe tool errors, not command output or source text.
+                error=result.get("error")
+                if isinstance(error,str) and not economy.SECRET.search(error):step["error"]=error[:300]
             save()
             if result.get("uncertain"):
                 final="An execution outcome is uncertain. Automatic continuation stopped. Inspect the actual workspace before retrying."
@@ -667,6 +723,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                 signature=(key,result.get("sha256") if op=="write" else None)
                 if signature not in seen_progress:
                     seen_progress.add(signature);last_progress=i+1;block_progress+=1
+                    stalled_models.clear()
                 if op in ("write","mkdir") and result.get("verified"):epoch+=1
                 if op in ("read","write"):
                     reads[action["path"]]=result.get("sha256","missing")
@@ -674,6 +731,7 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                 if op in ("command","request_command","terminal"):commands_ok+=1
             else:
                 issues[key]=True
+                if getattr(router,"last_model",""):stalled_models.add(router.last_model)
             recent.append({"action":{k:v for k,v in action.items() if k!="text"},"result":result})
             # Keep latest result intact (file text is at most 12 KB); drop older full output.
             while len(recent)>1 and len(json.dumps(recent,ensure_ascii=False))>28000:recent.pop(0)
@@ -683,10 +741,10 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
     except smart.RequestStopped:
         status="stopped";final="Stopped by user. Completed operations may remain."
     except (ValueError,OSError) as exc:
-        final="Agent stopped: "+str(exc)[:1600]
+        final="Agent stopped: "+str(exc)[:2400]
         if receipt["steps"] and receipt["steps"][-1]["state"]=="pending":status="uncertain"
     finally:
-        receipt["decision_budget"]=budget;receipt["status"]=status;receipt["stop_reason"]=final[:1200] if status in ("blocked","uncertain","stopped") else "";save()
+        receipt["decision_budget"]=budget;receipt["status"]=status;receipt["stop_reason"]=final[:2400] if status in ("blocked","uncertain","stopped") else "";save()
     if status=="answer":
         return {"answer":final,"status":status,"run_id":run_id,"steps":[],"model":getattr(router,"last_model","")}
     evidence=("\n\nExecution evidence (generated by Studio, not the model): "+status+
