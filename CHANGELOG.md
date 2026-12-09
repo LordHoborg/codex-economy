@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.2 — Independent-review continuation
+
+- Give independent reviewers the full model-specific editor output allowance instead of a fixed 1200 tokens; use up to three eligible reviewer attempts within the existing six-route total budget.
+- When a saved single-file candidate passed syntax, Git replay and Ruff but independent review was unavailable, an explicit `continue` in the same linked chat retries only review. Validate the saved patch identity, replay in a disposable snapshot, check exact regenerated diff and current source/reference fingerprints, and repeat Git/Ruff checks before a fresh independent review. Older receipts without fingerprints are re-reviewed against freshly read sources, not assumed unchanged.
+- Keep original files untouched until exact in-chat approval. Reviewer concerns or unavailable review remain blockers; no automatic replay of writes or test commands.
+
 ## 0.25.1 — Editor provider failover and diagnostics
 
 - After an unsuccessful editor-model attempt, prefer a different eligible free/private or local provider, including an already approved fallback, before another model from the same provider. Preserve existing permission checks and request budgets.

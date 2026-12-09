@@ -35,6 +35,8 @@ MAX_TOTAL_BYTES=48000
 MAX_GATEWAY_CALLS=4
 MAX_EDITOR_ROUNDS=3
 MAX_ROUTE_ATTEMPTS=6
+MAX_REVIEW_ATTEMPTS=3
+MAX_SAVED_PATCH_BYTES=200000
 MAX_DIAGNOSTIC_CHARS=4000
 MAX_BODY_BYTES=240000
 MAX_PROCESS_SECONDS=600
@@ -338,7 +340,8 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
             "original_files_modified":False,"syntax_checked":False,"tests_executed":False,
             "acceptance":{"status":"not_run"},"patch_replay":{"status":"not_applicable"},
             "ruff":{"status":"not_applicable"},"reference_files":list(references),
-            "semantic_review":{"status":"not_requested" if not independent_review else "not_run"}}
+            "semantic_review":{"status":"not_requested" if not independent_review else "not_run"},
+            "source_hashes":{name:hashlib.sha256(raw).hexdigest() for name,raw in approved.items()}}
     def finish(patch=b""):
         report.update({"editor_requests":editor_requests,
             "successful_editor_responses":successful_responses,
@@ -500,35 +503,9 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                     report["acceptance"]={"status":"error","test_files":list(acceptance_names)}
                     report["status"]="review_required"
             if independent_review:
-                if event:event("context","Reviewing proposed change with an independent model")
-                reviewer_excluded=set(excluded)
-                router.editor_excluded_models=reviewer_excluded
-                router.stop_requested=lambda:stopped() or time.monotonic()-started>=MAX_PROCESS_SECONDS
-                router.attempts=min(2,MAX_ROUTE_ATTEMPTS-len(route_attempts))
-                if router.attempts>0 and not router.stop_requested():
-                    before=len(route_attempts)
-                    def review_event(kind,value):
-                        if kind=="route":route_attempts.append(str(value))
-                        if kind=="editor_failure":
-                            routing_failures.append({"stage":"review",**value})
-                        elif kind=="editor_route_exhausted":
-                            routing_exhausted.append({"stage":"review",**value})
-                        elif event:event(kind,value)
-                    try:
-                        review_prompt=semantic_review_prompt(task,approved,patch)
-                        review=router.run(review_prompt,output_tokens=1200,task_hint="independent code review",
-                                          on_event=review_event,validate=parse_semantic_review)
-                        reviewer=getattr(router,"last_model","")
-                        if before==len(route_attempts):route_attempts.append(reviewer or "unreported")
-                        if not reviewer or reviewer in reviewer_excluded:
-                            raise ValueError("No independent reviewer.")
-                        if not isinstance(review,dict):raise ValueError("Invalid review result.")
-                        report["semantic_review"]={"status":"concerns" if review["verdict"]=="concerns" else "no_concerns_reported",
-                            "model":reviewer,"finding_count":len(review["findings"])}
-                        diagnostics.append({"reviewer":reviewer,"review_findings":review["findings"]})
-                    except (ValueError,RuntimeError,OSError):
-                        report["semantic_review"]={"status":"unavailable"}
-                else:report["semantic_review"]={"status":"budget_exhausted"}
+                report["semantic_review"]=review_candidate(task,approved,patch,router,excluded,
+                    route_attempts,routing_failures,routing_exhausted,diagnostics,event,
+                    lambda:stopped() or time.monotonic()-started>=MAX_PROCESS_SECONDS)
                 if report["semantic_review"]["status"]!="no_concerns_reported":
                     report["status"]="review_required"
                 # Check once more after independent review before returning a patch.
@@ -544,6 +521,126 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                 candidate_sink(dict(approved),dict(after))
             return finish(patch)
     return finish()
+
+def review_candidate(task,approved,patch,router,excluded,route_attempts,routing_failures,
+                     routing_exhausted,diagnostics,event=None,stopped=lambda:False):
+    """Use remaining route budget, not the editor's small JSON-response budget.
+    Reasoning tokens also consume output allowance. The router caps providers
+    that have not been verified for the larger output allowance.
+    """
+    if router.mode!="free" or router.premium_left!=0 or router.public:
+        raise ValueError("Independent review requires free/local private-project routing.")
+    router.editor_mode=True
+    router.editor_excluded_models=set(excluded)
+    router.stop_requested=stopped
+    router.attempts=min(MAX_REVIEW_ATTEMPTS,MAX_ROUTE_ATTEMPTS-len(route_attempts))
+    if router.attempts<=0 or stopped():return {"status":"budget_exhausted"}
+    if event:event("context","Reviewing proposed change with an independent model")
+    before=len(route_attempts)
+    def review_event(kind,value):
+        if kind=="route":route_attempts.append(str(value))
+        if kind=="editor_failure":routing_failures.append({"stage":"review",**value})
+        elif kind=="editor_route_exhausted":routing_exhausted.append({"stage":"review",**value})
+        elif event:event(kind,value)
+    try:
+        prompt=semantic_review_prompt(task,approved,patch)
+        review=router.run(prompt,output_tokens=smart.EDITOR_MAX_OUTPUT,task_hint="independent code review",
+                          on_event=review_event,validate=parse_semantic_review)
+        reviewer=getattr(router,"last_model","")
+        if before==len(route_attempts):route_attempts.append(reviewer or "unreported")
+        if not reviewer or reviewer in excluded:raise ValueError("No independent reviewer.")
+        # Validate even if an alternate router fails to invoke the callback.
+        review=parse_semantic_review(json.dumps(review,ensure_ascii=False))
+        diagnostics.append({"reviewer":reviewer,"review_findings":review["findings"]})
+        return {"status":"concerns" if review["verdict"]=="concerns" else "no_concerns_reported",
+                "model":reviewer,"finding_count":len(review["findings"])}
+    except (ValueError,RuntimeError,OSError,TypeError):
+        return {"status":"unavailable"}
+
+def load_saved_patch(previous):
+    """Read only Studio's own bounded local proposal, not an arbitrary path."""
+    folder=economy.state_dir().resolve()/"aider-proposals"
+    stored=previous.get("patch_path")
+    digest=previous.get("patch_sha256")
+    if not isinstance(stored,str) or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest):
+        raise ValueError("Saved proposal has no valid identity.")
+    name=Path(stored).name
+    if not re.fullmatch(r"[a-f0-9]{32}\.patch",name):
+        raise ValueError("Invalid saved proposal name.")
+    path=folder/name
+    if folder.is_symlink() or folder.resolve()!=folder or path.is_symlink() or not path.is_file() or path.resolve()!=path or Path(stored).resolve()!=path or path.stat().st_nlink!=1:
+        raise ValueError("Saved proposal is missing or is not a regular local Studio file.")
+    with path.open("rb") as stream:patch=stream.read(MAX_SAVED_PATCH_BYTES+1)
+    if not patch or len(patch)>MAX_SAVED_PATCH_BYTES or hashlib.sha256(patch).hexdigest()!=digest:
+        raise ValueError("Saved proposal changed or exceeds its size limit.")
+    return patch
+
+def resume_review(root,target,task,previous,router=None,event=None,stopped=lambda:False,candidate_sink=None):
+    """Retry a failed independent review, never the editing model or a write.
+    Replay in an isolated snapshot and re-review the CURRENT complete sources.
+    Old receipts without fingerprints must match an exact regenerated diff;
+    new receipts additionally require every original/reference hash to match.
+    """
+    started=time.monotonic()
+    if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
+        raise ValueError("Invalid saved coding objective.")
+    if (previous.get("status")!="review_required" or previous.get("semantic_review",{}).get("status") not in ("unavailable","budget_exhausted")
+        or previous.get("changed_files")!=[target] or previous.get("syntax_checked") is not True
+        or previous.get("patch_replay",{}).get("status")!="passed"
+        or previous.get("ruff",{}).get("status")!="no_new_critical_diagnostics"):
+        raise ValueError("Prior proposal is not eligible for review-only continuation.")
+    refs=previous.get("reference_files")
+    models=previous.get("models")
+    if not isinstance(refs,list) or not all(isinstance(n,str) for n in refs) or not isinstance(models,list) or not models or not all(isinstance(n,str) and n and len(n)<=300 for n in models):
+        raise ValueError("Saved proposal lacks valid references or editor identity.")
+    root,approved=source_snapshot(root,[target,*refs])
+    hashes={n:hashlib.sha256(raw).hexdigest() for n,raw in approved.items()}
+    if "source_hashes" in previous and previous["source_hashes"]!=hashes:
+        raise ValueError("Original source or reference changed; request a fresh edit instead.")
+    patch=load_saved_patch(previous)
+    # The only allowed patch format is our canonical diff of a single named
+    # existing file. Git runs in a disposable copy with normal path protection.
+    if not patch.startswith(("--- a/"+target+"\n+++ b/"+target+"\n").encode("utf-8")):
+        raise ValueError("Saved patch does not target the approved file.")
+    exe=quality_tools.find_tool("git")
+    if not exe:raise ValueError("Git is required to replay the saved proposal.")
+    if stopped():raise ValueError("Stopped before saved proposal replay.")
+    if event:event("context","Replaying saved patch on current source (no editing model)")
+    with tempfile.TemporaryDirectory(prefix="studio-resume-review-") as directory:
+        snapshot=Path(directory).resolve()
+        dest=snapshot/target;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(approved[target])
+        for flags in (["--check"],[]):
+            code,_=quality_tools.local_run(exe,["apply","--no-index","--whitespace=nowarn",*flags,"-"],patch,snapshot)
+            if code:raise ValueError("Saved patch no longer applies to the current source; request a fresh edit.")
+        if {p.relative_to(snapshot).as_posix() for p in snapshot.rglob("*") if p.is_file()}!={target}:
+            raise ValueError("Saved patch changed an unapproved path.")
+        after=checked_proposal(snapshot,{target:approved[target]})
+    if after[target]==approved[target] or patch_bytes({target:approved[target]},after)!=patch:
+        raise ValueError("Saved patch does not exactly match the current source and candidate.")
+    replay=quality_tools.verify_patch({target:approved[target]},after,patch)
+    ruff=quality_tools.ruff_regressions({target:approved[target]},after)
+    if replay.get("status")!="passed" or ruff.get("status")!="no_new_critical_diagnostics":
+        raise ValueError("Saved patch failed current Git or Ruff verification.")
+    if router is None:router=smart.Router("free",0,False,attempts=MAX_REVIEW_ATTEMPTS)
+    attempts=[];failures=[];exhausted=[];diagnostics=[]
+    review=review_candidate(task,approved,patch,router,set(models),attempts,failures,exhausted,
+                            diagnostics,event,lambda:stopped() or time.monotonic()-started>=MAX_PROCESS_SECONDS)
+    if any(read_checked(root,n)!=raw for n,raw in approved.items()):
+        raise ValueError("Original source or reference changed during review; discard the stale proposal.")
+    status="stopped" if stopped() else ("proposal" if review["status"]=="no_concerns_reported" else "review_required")
+    report={"status":status,"original_files_modified":False,"changed_files":[target],
+            "syntax_checked":True,"tests_executed":False,"acceptance":{"status":"not_run"},
+            "patch_replay":replay,"ruff":ruff,"semantic_review":review,
+            "reference_files":refs,"source_hashes":hashes,"models":models,
+            "editor_requests":0,"successful_editor_responses":0,"reused_saved_patch":True,
+            "route_attempts":len(attempts),"attempted_models":list(dict.fromkeys(attempts)),
+            "rounds":[{"outcome":status,"stage":"resumed_review"}],
+            "routing_failures":failures,"routing_exhausted":exhausted,
+            "editor_diagnostics":diagnostics,"elapsed_seconds":round(time.monotonic()-started,2),
+            "limits":{"rounds":0,"editor_requests":0,"route_attempts":MAX_REVIEW_ATTEMPTS}}
+    if status=="stopped":return report,b""
+    if candidate_sink is not None:candidate_sink(dict(approved),dict(after))
+    return report,patch
 
 def semantic_review_prompt(task,approved,patch):
     data={"task":task,"original_files":{n:raw.decode("utf-8") for n,raw in approved.items()},
