@@ -33,6 +33,9 @@ MAX_FILES=6
 MAX_FILE_BYTES=32000
 MAX_TOTAL_BYTES=48000
 MAX_GATEWAY_CALLS=4
+MAX_EDITOR_ROUNDS=3
+MAX_ROUTE_ATTEMPTS=6
+MAX_DIAGNOSTIC_CHARS=4000
 MAX_BODY_BYTES=240000
 MAX_PROCESS_SECONDS=600
 EXTENSIONS={".py",".js",".jsx",".ts",".tsx",".json",".md",".txt",".css",".html",
@@ -130,12 +133,25 @@ def prompt_from_messages(body):
     if type(limit) is not int or limit<1:raise ValueError("Invalid output budget.")
     return prompt,min(limit,smart.MAX_OUTPUT)
 
+def diagnostic_excerpt(value,key=""):
+    """Local-only bounded excerpt; not safe for automatic sharing."""
+    value=str(value)
+    if key:value=value.replace(key,"[temporary credential withheld]")
+    value=re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]","",value)
+    value="".join(c for c in value if c in "\n\r\t" or ord(c)>=32)
+    if economy.SECRET.search(value):return "[Potential credential detected; excerpt withheld.]"
+    if len(value)>MAX_DIAGNOSTIC_CHARS:
+        return "[Excerpt truncated; last characters]\n"+value[-MAX_DIAGNOSTIC_CHARS:]
+    return value
+
 class Gateway:
     """Authenticated, temporary loopback endpoint for the approved editor process."""
-    def __init__(self,route,model_name=lambda:""):
+    def __init__(self,route,model_name=lambda:"",max_calls=MAX_GATEWAY_CALLS):
         self.route=route;self.model_name=model_name
         self.key=secrets.token_urlsafe(32)
         self.calls=0;self.successes=0;self.models=[];self.failed=False
+        self.max_calls=max_calls
+        self.responses=[];self.failure_reason=""
         self.lock=threading.Lock()
         owner=self
         class Handler(BaseHTTPRequestHandler):
@@ -169,19 +185,23 @@ class Gateway:
                 if not owner.lock.acquire(blocking=False):
                     return self.error(429,"Only one editor request may run at a time.")
                 try:
-                    if owner.failed or owner.calls>=MAX_GATEWAY_CALLS:
+                    if owner.failed or owner.calls>=owner.max_calls:
                         return self.error(429,"Editor request budget exhausted.")
                     owner.calls+=1
                     try:
                         answer=owner.route(prompt,limit)
                         if not isinstance(answer,str) or not answer.strip() or economy.SECRET.search(answer):
                             raise ValueError()
-                    except Exception:
+                    except Exception as exc:
                         owner.failed=True
+                        owner.failure_reason=diagnostic_excerpt(str(exc),owner.key) if type(exc) is ValueError else "Editor routing failed."
                         return self.error(503,"No eligible free/local model returned a complete editor response.")
                     owner.successes+=1
                     name=owner.model_name()
                     if name and name not in owner.models:owner.models.append(name)
+                    owner.responses.append({"model":name,"search_blocks":answer.count("<<<<<<< SEARCH"),
+                        "replace_blocks":answer.count(">>>>>>> REPLACE"),
+                        "excerpt":diagnostic_excerpt(answer,owner.key)})
                     return self.send_json(200,{"id":"chatcmpl-"+uuid.uuid4().hex,
                         "object":"chat.completion","created":int(time.time()),"model":MODEL,
                         "choices":[{"index":0,"message":{"role":"assistant","content":answer},"finish_reason":"stop"}],
@@ -251,69 +271,149 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
     if router is None:router=smart.Router("free",0,False,attempts=3)
     if router.mode!="free" or router.premium_left!=0 or router.public:
         raise ValueError("Pilot requires free/local routing and private-project consent.")
-    cancelled=threading.Event()
-    router.stop_requested=cancelled.is_set
-    route_attempts=[]
-    def record_event(kind,value):
-        if kind=="route":route_attempts.append(str(value))
-        if event:event(kind,value)
-    def route(prompt,limit):
-        # No partial streaming response or provider-hosted tool execution.
-        return router.run(prompt,output_tokens=limit,task_hint=task,on_event=record_event)
-    with tempfile.TemporaryDirectory(prefix="studio-aider-") as directory:
-        home=Path(directory).resolve();snapshot=home/"workspace";snapshot.mkdir()
-        for name,raw in originals.items():
-            dest=snapshot/name;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(raw)
-        with Gateway(route,lambda:getattr(router,"last_model","")) as gateway:
-            argv=editor_command(executable,home,gateway,names,task)
-            try:
-                proc=run_editor(argv,cwd=snapshot,env=editor_environment(home,gateway),
-                                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,timeout=MAX_PROCESS_SECONDS,check=False)
-            except subprocess.TimeoutExpired:
-                raise ValueError("Aider timed out; original project was not edited by the bridge.") from None
-            finally:cancelled.set()
-            report={"editor_exit":proc.returncode,"editor_requests":gateway.calls,
-                    "successful_editor_responses":gateway.successes,"models":list(gateway.models),
-                    "changed_files":[],"status":"blocked","original_files_modified":False,
-                    "syntax_checked":False,"tests_executed":False,
-                    "route_attempts":len(route_attempts),"attempted_models":list(dict.fromkeys(route_attempts)),
-                    "elapsed_seconds":round(time.monotonic()-started,2),
-                    "acceptance":{"status":"not_run"}}
-            if proc.returncode or gateway.failed or not gateway.successes:
-                return report,b""
-        after=checked_proposal(snapshot,originals)
-        # Recheck source before publishing any patch; do not overwrite concurrent work.
+    route_attempts=[];rounds=[];diagnostics=[];excluded=set()
+    editor_requests=0;successful_responses=0;all_models=[]
+    max_route_per_request=min(3,max(1,getattr(router,"attempts",3)))
+    router.editor_mode=True
+    report={"editor_exit":None,"changed_files":[],"status":"blocked",
+            "original_files_modified":False,"syntax_checked":False,"tests_executed":False,
+            "acceptance":{"status":"not_run"}}
+    def finish(patch=b""):
+        report.update({"editor_requests":editor_requests,
+            "successful_editor_responses":successful_responses,
+            "models":all_models,"route_attempts":len(route_attempts),
+            "attempted_models":list(dict.fromkeys(route_attempts)),
+            "elapsed_seconds":round(time.monotonic()-started,2),
+            "rounds":rounds,"editor_diagnostics":diagnostics,
+            "limits":{"rounds":MAX_EDITOR_ROUNDS,"editor_requests":MAX_GATEWAY_CALLS,
+                      "route_attempts":MAX_ROUTE_ATTEMPTS}})
+        return report,patch
+    def score_round(models,status,acceptance="not_run"):
+        if isinstance(getattr(router,"health",None),dict):
+            try:smart.record_editor_outcome(router.health,models,status,acceptance)
+            except OSError:report["editor_statistics_saved"]=False
+    for round_number in range(1,MAX_EDITOR_ROUNDS+1):
+        remaining=MAX_PROCESS_SECONDS-(time.monotonic()-started)
+        if remaining<=0 or editor_requests>=MAX_GATEWAY_CALLS or len(route_attempts)>=MAX_ROUTE_ATTEMPTS:
+            break
         if any(read_checked(root,name)!=raw for name,raw in originals.items()):
             raise ValueError("Original source changed during editing; discard the stale proposal.")
-        patch=patch_bytes(originals,after)
-        report["changed_files"]=[name for name in originals if after[name]!=originals[name]]
-        report["syntax_checked"]=True
-        report["patch_replay"]=quality_tools.verify_patch(originals,after,patch)
-        report["ruff"]=quality_tools.ruff_regressions(originals,after)
-        if report["patch_replay"]["status"] in ("failed","error"):
-            report["status"]="blocked"
-            return report,b""
-        report["status"]="proposal" if patch else "no_change"
-        if patch and report["ruff"]["status"]=="regression":
-            report["status"]="review_required"
-        if patch and gate:
-            if event:event("context","Aider: running independently selected acceptance tests in Docker")
-            records={n:{"content":raw.decode("utf-8")} for n,raw in originals.items()}
-            edits={n:raw.decode("utf-8") for n,raw in after.items() if raw!=originals[n]}
+        cancelled=threading.Event()
+        router.stop_requested=cancelled.is_set
+        router.editor_excluded_models=set(excluded)
+        round_start=len(route_attempts)
+        def record_event(kind,value):
+            if kind=="route":route_attempts.append(str(value))
+            if event:event(kind,value)
+        def route(prompt,limit):
+            allowance=MAX_ROUTE_ATTEMPTS-len(route_attempts)
+            if allowance<=0 or cancelled.is_set() or time.monotonic()-started>=MAX_PROCESS_SECONDS:
+                raise ValueError("Global editor routing budget exhausted.")
+            router.attempts=min(max_route_per_request,allowance)
+            before=len(route_attempts)
+            answer=router.run(prompt,output_tokens=limit,task_hint=task,on_event=record_event)
+            # Real Router emits one event per request. A custom test adapter may
+            # not emit events; count its returned model rather than zero requests.
+            if len(route_attempts)==before:
+                route_attempts.append(getattr(router,"last_model","") or "unreported")
+            return answer
+        if event:event("context","Aider: editing round "+str(round_number)+"/"+str(MAX_EDITOR_ROUNDS))
+        with tempfile.TemporaryDirectory(prefix="studio-aider-") as directory:
+            home=Path(directory).resolve();snapshot=home/"workspace";snapshot.mkdir()
+            for name,raw in originals.items():
+                dest=snapshot/name;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(raw)
+            with Gateway(route,lambda:getattr(router,"last_model",""),
+                         max_calls=MAX_GATEWAY_CALLS-editor_requests) as gateway:
+                correction=("\nA previous independent attempt produced no usable edit. Re-evaluate the exact task against the supplied source. If a necessary change exists, emit exact SEARCH/REPLACE blocks for it. If the task is already satisfied or needs files not supplied, explain that specifically; do not make a gratuitous edit." if round_number>1 else "")
+                argv=editor_command(executable,home,gateway,names,task+correction)
+                timed_out=False
+                with tempfile.TemporaryFile() as output:
+                    try:
+                        proc=run_editor(argv,cwd=snapshot,env=editor_environment(home,gateway),
+                                        stdin=subprocess.DEVNULL,stdout=output,
+                                        stderr=subprocess.STDOUT,timeout=max(1,int(remaining)),check=False)
+                    except subprocess.TimeoutExpired:
+                        timed_out=True
+                        proc=subprocess.CompletedProcess(argv,124)
+                    finally:cancelled.set()
+                    output.seek(0,os.SEEK_END)
+                    output.seek(max(0,output.tell()-MAX_DIAGNOSTIC_CHARS*4))
+                    editor_output=diagnostic_excerpt(output.read(MAX_DIAGNOSTIC_CHARS*4).decode("utf-8",errors="replace"),gateway.key)
+                # The editor process has returned; do not continue a pending
+                # upstream generation concurrently with a new round.
+                gateway_idle=gateway.lock.acquire(timeout=3)
+                if gateway_idle:gateway.lock.release()
+                editor_requests+=gateway.calls;successful_responses+=gateway.successes
+                for model in gateway.models:
+                    if model not in all_models:all_models.append(model)
+                used=list(dict.fromkeys(route_attempts[round_start:]+gateway.models))
+                excluded.update(used)
+                row={"round":round_number,"models":list(gateway.models),
+                     "attempted_models":used,"editor_exit":proc.returncode,
+                     "editor_requests":gateway.calls,"successful_responses":gateway.successes,
+                     "search_blocks":sum(r["search_blocks"] for r in gateway.responses),
+                     "replace_blocks":sum(r["replace_blocks"] for r in gateway.responses)}
+                rounds.append(row)
+                diagnostics.append({"round":round_number,"responses":gateway.responses,
+                                    "editor_output":editor_output,"routing_error":gateway.failure_reason})
+                report["editor_exit"]=proc.returncode
+                if timed_out or not gateway_idle:
+                    row["outcome"]="timeout"
+                    return finish()
+                if gateway.failed or not gateway.successes:
+                    row["outcome"]="routing_failed" if gateway.failed else "no_model_response"
+                    return finish()
+                if proc.returncode:
+                    row["outcome"]="editor_error"
+                    # A local executable/configuration failure is not model evidence.
+                    return finish()
             try:
-                gate.check(edits,records)
-                report["tests_executed"]=True
-                report["acceptance"]={"status":"passed","test_files":list(acceptance_names)}
-            except verification.AcceptanceFailure:
-                report["tests_executed"]=True
-                report["acceptance"]={"status":"failed","test_files":list(acceptance_names)}
+                after=checked_proposal(snapshot,originals)
+            except (SyntaxError,ValueError,OSError):
+                row["outcome"]="invalid_edit"
+                score_round(row["models"],"invalid_edit")
+                continue
+            if any(read_checked(root,name)!=raw for name,raw in originals.items()):
+                raise ValueError("Original source changed during editing; discard the stale proposal.")
+            patch=patch_bytes(originals,after)
+            if not patch:
+                row["outcome"]="no_change"
+                row["reason"]="no_edit_blocks" if row["search_blocks"]==0 else "edit_blocks_did_not_change_selected_files"
+                report["status"]="no_change"
+                score_round(row["models"],"no_change")
+                # Do not reward a transport success as a code edit or resubmit
+                # the same model indefinitely. Fresh snapshot; different model.
+                continue
+            report["changed_files"]=[name for name in originals if after[name]!=originals[name]]
+            report["syntax_checked"]=True
+            report["patch_replay"]=quality_tools.verify_patch(originals,after,patch)
+            report["ruff"]=quality_tools.ruff_regressions(originals,after)
+            if report["patch_replay"]["status"] in ("failed","error"):
+                row["outcome"]="patch_replay_failed"
+                report["status"]="blocked"
+                return finish()
+            report["status"]="proposal"
+            if report["ruff"]["status"]=="regression":
                 report["status"]="review_required"
-            except (OSError,ValueError,subprocess.TimeoutExpired):
-                report["acceptance"]={"status":"error","test_files":list(acceptance_names)}
-                report["status"]="review_required"
-        report["elapsed_seconds"]=round(time.monotonic()-started,2)
-        return report,patch
+            if gate:
+                if event:event("context","Aider: running independently selected acceptance tests in Docker")
+                records={n:{"content":raw.decode("utf-8")} for n,raw in originals.items()}
+                edits={n:raw.decode("utf-8") for n,raw in after.items() if raw!=originals[n]}
+                try:
+                    gate.check(edits,records)
+                    report["tests_executed"]=True
+                    report["acceptance"]={"status":"passed","test_files":list(acceptance_names)}
+                except verification.AcceptanceFailure:
+                    report["tests_executed"]=True
+                    report["acceptance"]={"status":"failed","test_files":list(acceptance_names)}
+                    report["status"]="review_required"
+                except (OSError,ValueError,subprocess.TimeoutExpired):
+                    report["acceptance"]={"status":"error","test_files":list(acceptance_names)}
+                    report["status"]="review_required"
+            row["outcome"]=report["status"]
+            score_round(row["models"],report["status"],report["acceptance"]["status"])
+            return finish(patch)
+    return finish()
 
 def save_proposal(result,patch):
     if patch:
@@ -359,6 +459,7 @@ def run_benchmark(event=None,**kwargs):
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--benchmark",action="store_true",help="Run one live synthetic task and its fixed Docker acceptance tests")
+    parser.add_argument("--show-diagnostics",action="store_true",help="Include local private model/editor excerpts; review before sharing")
     parser.add_argument("--root")
     parser.add_argument("--file",action="append",dest="files")
     parser.add_argument("--task")
@@ -371,11 +472,13 @@ def main(argv=None):
         if args.benchmark:
             if args.root or args.files or args.task or args.acceptance_test:parser.error("Benchmark uses only fixed synthetic files.")
             result=run_benchmark(executable=args.aider)
+            if not args.show_diagnostics:result.pop("editor_diagnostics",None)
             print(json.dumps(result,ensure_ascii=False,indent=2))
             return 0 if result["benchmark_passed"] else 2
         if not (args.root and args.files and args.task):parser.error("Select root, files and task.")
         result,patch=run_pilot(args.root,args.files,args.task,args.aider,acceptance_names=args.acceptance_test)
         save_proposal(result,patch)
+        if not args.show_diagnostics:result.pop("editor_diagnostics",None)
         print(json.dumps(result,ensure_ascii=False,indent=2))
         return 0 if result["status"]=="proposal" else 2
     except (ValueError,OSError,SyntaxError) as exc:
