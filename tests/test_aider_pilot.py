@@ -114,6 +114,49 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(diff,b"")
         self.assertEqual((self.root/"main.py").read_bytes(),b"answer = 1\n")
 
+    def test_acceptance_files_cannot_be_edited_and_results_are_independent(self):
+        (self.root/"test_answer.py").write_bytes(b"import unittest\n")
+        router=FakeRouter()
+        with self.assertRaisesRegex(ValueError,"must not be editable"):
+            pilot.run_pilot(self.root,["main.py","test_answer.py"],"Change answer",
+                            executable=sys.executable,router=router,acceptance_names=["test_answer.py"])
+        class Gate:
+            tests={"test_answer.py":{"content":"import unittest\n"}}
+            def check(self,edits,originals):
+                self.seen=edits
+                self.assert_originals=originals
+                raise pilot.verification.AcceptanceFailure("Fixture rejection")
+        gate=Gate()
+        def fixture(args,cwd,env,**kwargs):
+            self.assertFalse((cwd/"test_answer.py").exists())
+            send(env["OPENAI_API_BASE"],env["OPENAI_API_KEY"],body())
+            (cwd/"main.py").write_bytes(b"answer = 2\n")
+            return subprocess.CompletedProcess(args,0)
+        with patch.object(pilot.verification,"PythonGate",return_value=gate):
+            result,diff=pilot.run_pilot(self.root,["main.py"],"Change answer",
+                         executable=sys.executable,router=router,run_editor=fixture,acceptance_names=["test_answer.py"])
+        self.assertEqual(result["status"],"review_required",result)
+        self.assertTrue(result["tests_executed"])
+        self.assertEqual(result["acceptance"]["status"],"failed")
+        self.assertEqual(gate.seen,{"main.py":"answer = 2\n"})
+        self.assertTrue(diff)
+        self.assertEqual((self.root/"main.py").read_bytes(),b"answer = 1\n")
+
+    @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_DOCKER_TEST")=="1","optional real editor plus Docker")
+    def test_real_editor_and_docker_benchmark(self):
+        class BenchmarkRouter(FakeRouter):
+            def run(self,prompt,**kwargs):
+                self.calls.append((prompt,kwargs))
+                return ("tags.py\n"+chr(96)*3+"python\n<<<<<<< SEARCH\n"
+                        "    return [tag.strip().lower() for tag in tags]\n"
+                        "=======\n"
+                        "    return list(dict.fromkeys(tag.strip().lower() for tag in tags if tag.strip()))\n"
+                        ">>>>>>> REPLACE\n"+chr(96)*3+"\n")
+        result=pilot.run_benchmark(router=BenchmarkRouter(),executable=shutil.which("aider"))
+        self.assertTrue(result["benchmark_passed"],result)
+        self.assertEqual(result["acceptance"]["status"],"passed")
+        self.assertEqual(result["data_scope"],"synthetic")
+
     @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_REAL_TEST")=="1","optional real Aider integration")
     def test_real_aider_binary_applies_edit_to_snapshot_and_patch_is_applicable(self):
         exe=shutil.which("aider")
