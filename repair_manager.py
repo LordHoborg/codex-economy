@@ -34,6 +34,11 @@ MAX_BYTES = 2_000_000
 SECRET = re.compile(r"-----BEGIN [^-]*PRIVATE KEY-----|(?:sk-or-v1-|sk-proj-|ghp_|github_pat_|AKIA|nvapi-)[A-Za-z0-9_-]{12,}",re.I)
 ID = re.compile(r"[a-f0-9]{32}\Z")
 
+class CandidateTestFailure(ValueError):
+    def __init__(self,message,identifiers=()):
+        super().__init__(message)
+        self.identifiers=tuple(identifiers)
+
 def state_home():
     return Path(os.environ.get("CODEX_ECONOMY_HOME",str(Path.home()/".codex-economy"))).expanduser().resolve()
 
@@ -236,6 +241,40 @@ class Manager:
             except OSError:pass
         return "\n".join(report)
 
+    def suggest(self):
+        """Map fixed local failure categories to source targets, without exposing raw receipts."""
+        runs=self.home/"agent-runs"
+        categories=[
+            (("timeout","connection closed","http 503","http 502","http 500"),
+             "Improve bounded recovery from interrupted provider requests. Prefer eligible independent routes; preserve quota and cancellation guards.",
+             ["smart.py:Router.run","smart.py:transport"]),
+            (("without new successful progress","step limit","decision budget"),
+             "Correct repeated ineffective agent decisions. Preserve the current objective, operation evidence and bounded progress guards.",
+             ["agent_runtime.py:run","smart.py:Router.run"]),
+            (("no eligible","no configured","http 400","json object","catalog"),
+             "Correct provider eligibility or structured action compatibility without enabling paid requests or bypassing private trust.",
+             ["smart.py:Router.run","smart.py:discover"]),
+            (("approval","permission","read that exact","working directory"),
+             "Improve action validation and useful local recovery while preserving exact permissions and approvals.",
+             ["agent_runtime.py:run","agent_runtime.py:_parse_action"]),
+        ]
+        if runs.is_dir() and not runs.is_symlink():
+            try:
+                recent=sorted((p for p in runs.glob("*.json") if not p.is_symlink() and ID.fullmatch(p.stem)),
+                    key=lambda p:p.stat().st_mtime,reverse=True)[:12]
+                for path in recent:
+                    try:
+                        data=read_json(path)
+                        if data.get("status") not in ("blocked","uncertain","stopped"):continue
+                        reason=str(data.get("stop_reason","")).lower()
+                        for terms,task,targets in categories:
+                            if any(t in reason for t in terms):
+                                return {"task":task,"targets":targets,"note":"Suggested from a fixed failure category in local run "+path.stem+". Not a verified root cause."}
+                    except (ValueError,OSError,TypeError):continue
+            except OSError:pass
+        return {"task":"Improve a reproducible agent routing failure without weakening permissions or quota limits.",
+                "targets":["smart.py:Router.run"],"note":"No recognized local failure category; refine the objective before sharing."}
+
     def propose(self,task,targets,confirm_share=False,router=None):
         if not confirm_share:raise ValueError("Explicitly approve sending selected app source and your repair objective to trusted free/local providers.")
         parent=self.active_id()
@@ -333,11 +372,32 @@ class Manager:
         (root/"test.log").write_text(log,encoding="utf-8")
         count=re.findall(r"\bRan ([1-9]\d*) tests?\b",log)
         if result.returncode or not count or not re.search(r"(?m)^OK(?: \(.+\))?\s*$",log):
-            raise ValueError("Candidate failed isolated tests. See test.log in "+str(root))
+            failed=re.findall(r"(?m)^(?:FAIL|ERROR): ([A-Za-z0-9_. ()-]{1,140})\s*$",log)[:8]
+            raise CandidateTestFailure("Candidate failed isolated tests. See test.log in "+str(root),failed)
         _,verified=self.manifest(identifier)
         verified.update(tested_hash=verified["hash"],test_count=int(count[-1]),tested_at=time.time())
         atomic_json(root/"manifest.json",verified)
         return int(count[-1])
+
+    def prepare_and_test(self,task,targets,confirm_share=False,router=None):
+        """At most two independently staged proposals, never automatic activation."""
+        if not confirm_share:raise ValueError("Approve source sharing and up to two free-model repair rounds.")
+        if not shutil.which("docker"):raise ValueError("Docker is unavailable. Use Propose repair for a review-only candidate.")
+        parent=self.active_id()
+        original_task=task
+        for attempt in range(2):
+            if parent!=self.active_id():raise ValueError("Active version changed during repair.")
+            identifier=self.propose(task,targets,True,router)
+            try:
+                count=self.test(identifier)
+                return {"id":identifier,"passed":True,"tests":count,"rounds":attempt+1}
+            except CandidateTestFailure as e:
+                if attempt or not e.identifiers:
+                    return {"id":identifier,"passed":False,"tests":0,"rounds":attempt+1,"reason":str(e)}
+                # Retry only on recognizable unchanged test failures; no raw log or
+                # arbitrary test output goes to a model.
+                task=original_task[:1750]+"\nPrevious candidate failed these unchanged test identifiers: "+", ".join(e.identifiers)[:900]+". Correct the regression as well as the original objective."
+        raise ValueError("Repair round limit reached.")
 
     def activate(self,identifier,confirm=False):
         if not confirm:raise ValueError("Review the diff and explicitly authorize activation.")
@@ -409,6 +469,11 @@ def gui(manager):
     def require():
         if not current[0]:raise ValueError("Prepare a repair candidate first.")
         return current[0]
+    def suggest():
+        suggestion=manager.suggest()
+        task.delete("1.0","end");task.insert("1.0",suggestion["task"])
+        targets.delete(0,"end");targets.insert(0,", ".join(suggestion["targets"]))
+        show(suggestion["note"])
     def propose():
         objective=task.get("1.0","end").strip()
         names=[x.strip() for x in targets.get().split(",") if x.strip()]
@@ -417,6 +482,16 @@ def gui(manager):
         def ready(identifier):
             current[0]=identifier;show("Candidate "+identifier+"\n\n"+manager.review(identifier))
         work("Preparing candidate (free models only)...",lambda:manager.propose(objective,names,consent),ready)
+    def repair_test():
+        objective=task.get("1.0","end").strip()
+        names=[x.strip() for x in targets.get().split(",") if x.strip()]
+        if not allow.get():return messagebox.showwarning("Permission required","Authorize selected source sharing first.")
+        if not messagebox.askyesno("Prepare and test","Allow up to two free-model repair proposals and isolated tests? Only fixed failing test identifiers may be included in the second proposal. No automatic activation."):return
+        def ready(result):
+            current[0]=result["id"]
+            prefix=("Passed "+str(result["tests"])+" tests" if result["passed"] else "Candidate NOT approved: "+result.get("reason","test failure"))
+            show(prefix+" in "+str(result["rounds"])+" repair round(s).\n\n"+manager.review(current[0]))
+        work("Preparing and testing up to two repair candidates...",lambda:manager.prepare_and_test(objective,names,True),ready)
     def test():
         try:identifier=require()
         except ValueError as e:return show(e)
@@ -438,9 +513,9 @@ def gui(manager):
         env=dict(os.environ,ECONOMY_REPAIR_BASE=str(manager.base))
         subprocess.Popen([sys.executable,str(manager.base/"repair_launcher.py"),"--native"],env=env)
     for label,fn in [("Diagnose",lambda:work("Diagnosing locally...",manager.diagnose)),
-        ("Propose repair",propose),("Review diff",review),("Test",test),("Activate",activate),
+        ("Suggest target",suggest),("Propose repair",propose),("Repair & test",repair_test),("Review diff",review),("Test",test),("Activate",activate),
         ("Rollback",rollback),("Open Studio",launch)]:
-        b=ttk.Button(buttons,text=label,command=fn);b.pack(side="left",padx=2);controls.append(b)
+        b=ttk.Button(buttons,text=label,command=fn);b.grid(row=len(controls)//5,column=len(controls)%5,sticky="w",padx=2,pady=2);controls.append(b)
     try:show(manager.diagnose())
     except (OSError,ValueError) as e:show("Local diagnosis failed: "+str(e))
     poll();window.mainloop()
@@ -448,8 +523,9 @@ def gui(manager):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="command")
-    sub.add_parser("gui");sub.add_parser("diagnose")
+    sub.add_parser("gui");sub.add_parser("diagnose");sub.add_parser("suggest")
     propose=sub.add_parser("propose");propose.add_argument("--task",required=True);propose.add_argument("--target",action="append",required=True);propose.add_argument("--confirm-share",action="store_true")
+    auto=sub.add_parser("repair-test");auto.add_argument("--task",required=True);auto.add_argument("--target",action="append",required=True);auto.add_argument("--confirm-share",action="store_true")
     for cmd in ("review","test","activate"):
         s=sub.add_parser(cmd);s.add_argument("id")
         if cmd=="activate":s.add_argument("--confirm",action="store_true")
@@ -458,6 +534,8 @@ def main(argv=None):
     try:
         if args.command in (None,"gui"):gui(m)
         elif args.command=="diagnose":print(m.diagnose())
+        elif args.command=="suggest":print(json.dumps(m.suggest(),indent=2))
+        elif args.command=="repair-test":print(json.dumps(m.prepare_and_test(args.task,args.target,args.confirm_share),indent=2))
         elif args.command=="propose":print(m.propose(args.task,args.target,args.confirm_share))
         elif args.command=="review":print(m.review(args.id))
         elif args.command=="test":print(str(m.test(args.id))+" tests passed.")

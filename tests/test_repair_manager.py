@@ -63,6 +63,24 @@ class RepairTests(unittest.TestCase):
         self.manager.rollback(True)
         self.assertEqual(self.manager.active_root(),self.root.resolve())
 
+    def test_suggest_uses_fixed_category_not_receipt_contents(self):
+        folder=self.home/"agent-runs";folder.mkdir(parents=True)
+        repair.atomic_json(folder/("a"*32+".json"),{"status":"blocked","stop_reason":"Connection closed. PRIVATE_OBJECTIVE","objective":"PRIVATE_OBJECTIVE"})
+        suggestion=self.manager.suggest()
+        self.assertIn("smart.py:transport",suggestion["targets"])
+        self.assertNotIn("PRIVATE_OBJECTIVE",str(suggestion))
+
+    def test_repair_test_retries_only_bounded_recognized_failure(self):
+        ids=["a"*32,"b"*32]
+        with patch.object(repair.shutil,"which",return_value="docker"),patch.object(self.manager,"propose",side_effect=ids) as propose,patch.object(self.manager,"test",side_effect=[repair.CandidateTestFailure("failed",["test_fixture (Test)"]),2]):
+            result=self.manager.prepare_and_test("change value",["smart.py"],True)
+        self.assertEqual(result,{"id":ids[1],"passed":True,"tests":2,"rounds":2})
+        self.assertIn("test_fixture (Test)",propose.call_args.args[0])
+        self.assertIsNone(self.manager.active_id())
+        with patch.object(repair.shutil,"which",return_value="docker"),patch.object(self.manager,"propose",return_value=ids[0]) as propose,patch.object(self.manager,"test",side_effect=ValueError("Docker unavailable")):
+            with self.assertRaises(ValueError):self.manager.prepare_and_test("change value",["smart.py"],True)
+            propose.assert_called_once()
+
     def test_review_preserves_crlf_source_on_windows(self):
         (self.root/"smart.py").write_bytes(b"value = 1\r\n")
         identifier=self.stage()
