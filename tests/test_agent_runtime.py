@@ -196,6 +196,44 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertNotIn("secret-argument",checkpoint)
         self.assertNotIn('"op":"write"',checkpoint)
 
+    def test_inspect_accepts_specific_file_and_returns_only_locations(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        result=agent_runtime.transport(scope,{"op":"inspect","path":"main.py","query":"answer"})
+        self.assertTrue(result["ok"],result)
+        self.assertEqual(result["matches"],[{"path":"main.py","lines":[1]}])
+        self.assertNotIn("text",result)
+
+    def test_batch_is_read_only_and_validates_every_path_before_execution(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        for bad in ({"op":"write","path":"main.py","expected":"missing","text":"bad"},
+                    {"op":"read","path":"../outside.py"},{"op":"command","index":0},
+                    {"op":"read_batch","actions":[{"op":"list","path":"."}]}):
+            with self.assertRaises(agent_runtime.smart.ActionValidationError):
+                agent_runtime.parse_action(json.dumps({"op":"read_batch","actions":[{"op":"read","path":"main.py"},bad]}),scope,{}, {})
+
+    def test_native_read_batch_executes_two_reads_with_one_model_request(self):
+        scope=agent_runtime.validate_scope(self.scope,self.chat)
+        (self.root/"second.py").write_text("value=2\n",encoding="utf-8")
+        smart=agent_runtime.smart
+        c=smart.Candidate(smart.Provider("cloudflare","https://example.test","","catalog",private=True),"@cf/zai-org/glm-4.7-flash")
+        router=smart.Router("free",0,False,attempts=3)
+        requests=[]
+        def fixture(provider,endpoint,body):
+            requests.append(body)
+            if len(requests)==1:
+                actions=[("read",{"path":"main.py"}),("read",{"path":"second.py"})]
+            else:
+                actions=[("final",{"status":"done","text":"Inspected both files."})]
+            return {"choices":[{"finish_reason":"tool_calls","message":{"content":None,"tool_calls":[{"type":"function","function":{"name":name,"arguments":json.dumps(args)}} for name,args in actions]}}]}
+        with patch.object(router,"candidates",return_value=[c]),patch.object(smart,"transport",side_effect=fixture):
+            result=agent_runtime.run(self.chat,"Inspect two files",scope,router)
+        self.assertEqual(result["status"],"done",result)
+        self.assertEqual(len(requests),2)
+        self.assertEqual([x["path"] for x in result["steps"]],["main.py","second.py"])
+        receipt=json.loads(agent_runtime.journal_path(result["run_id"]).read_text())
+        self.assertEqual(receipt["model_request_attempts"],2)
+        self.assertEqual(len(receipt["read_batches"]),1)
+
     def test_generic_blocked_final_after_inspection_is_recovered(self):
         scope=agent_runtime.validate_scope(self.scope,self.chat)
         observed=agent_runtime.transport(scope,{"op":"read","path":"main.py"})
