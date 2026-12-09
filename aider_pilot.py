@@ -26,6 +26,7 @@ import uuid
 import economy
 import smart
 import quality_tools
+import verification
 
 MODEL="studio-router"
 MAX_FILES=6
@@ -229,21 +230,36 @@ def editor_command(executable,home,gateway,names,task):
     for name in names:args.extend(["--file",name])
     return args
 
-def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.run,event=None):
+def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.run,event=None,acceptance_names=()):
     if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
         raise ValueError("Provide a bounded, non-sensitive coding task.")
     executable=executable or quality_tools.find_tool("aider")
     if not executable:raise ValueError("Aider is not installed. Install the optional pinned editor first.")
     executable=Path(executable).resolve(strict=True)
+    started=time.monotonic()
     root,originals=source_snapshot(root,names)
+    gate=None
+    if acceptance_names:
+        if not isinstance(acceptance_names,(tuple,list)) or not all(isinstance(n,str) for n in acceptance_names):
+            raise ValueError("Select trusted test_*.py paths.")
+        if set(n.casefold() for n in acceptance_names)&set(n.casefold() for n in names):
+            raise ValueError("Acceptance tests must not be editable by Aider.")
+        _,test_source=source_snapshot(root,acceptance_names)
+        gate=verification.PythonGate(root,acceptance_names)
+        if any(gate.tests[n]["content"].encode("utf-8")!=raw for n,raw in test_source.items()):
+            raise ValueError("Acceptance test changed during preparation.")
     if router is None:router=smart.Router("free",0,False,attempts=3)
     if router.mode!="free" or router.premium_left!=0 or router.public:
         raise ValueError("Pilot requires free/local routing and private-project consent.")
     cancelled=threading.Event()
     router.stop_requested=cancelled.is_set
+    route_attempts=[]
+    def record_event(kind,value):
+        if kind=="route":route_attempts.append(str(value))
+        if event:event(kind,value)
     def route(prompt,limit):
         # No partial streaming response or provider-hosted tool execution.
-        return router.run(prompt,output_tokens=limit,task_hint=task,on_event=event)
+        return router.run(prompt,output_tokens=limit,task_hint=task,on_event=record_event)
     with tempfile.TemporaryDirectory(prefix="studio-aider-") as directory:
         home=Path(directory).resolve();snapshot=home/"workspace";snapshot.mkdir()
         for name,raw in originals.items():
@@ -260,7 +276,10 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
             report={"editor_exit":proc.returncode,"editor_requests":gateway.calls,
                     "successful_editor_responses":gateway.successes,"models":list(gateway.models),
                     "changed_files":[],"status":"blocked","original_files_modified":False,
-                    "syntax_checked":False,"tests_executed":False}
+                    "syntax_checked":False,"tests_executed":False,
+                    "route_attempts":len(route_attempts),"attempted_models":list(dict.fromkeys(route_attempts)),
+                    "elapsed_seconds":round(time.monotonic()-started,2),
+                    "acceptance":{"status":"not_run"}}
             if proc.returncode or gateway.failed or not gateway.successes:
                 return report,b""
         after=checked_proposal(snapshot,originals)
@@ -278,6 +297,22 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
         report["status"]="proposal" if patch else "no_change"
         if patch and report["ruff"]["status"]=="regression":
             report["status"]="review_required"
+        if patch and gate:
+            if event:event("context","Aider: running independently selected acceptance tests in Docker")
+            records={n:{"content":raw.decode("utf-8")} for n,raw in originals.items()}
+            edits={n:raw.decode("utf-8") for n,raw in after.items() if raw!=originals[n]}
+            try:
+                gate.check(edits,records)
+                report["tests_executed"]=True
+                report["acceptance"]={"status":"passed","test_files":list(acceptance_names)}
+            except verification.AcceptanceFailure:
+                report["tests_executed"]=True
+                report["acceptance"]={"status":"failed","test_files":list(acceptance_names)}
+                report["status"]="review_required"
+            except (OSError,ValueError,subprocess.TimeoutExpired):
+                report["acceptance"]={"status":"error","test_files":list(acceptance_names)}
+                report["status"]="review_required"
+        report["elapsed_seconds"]=round(time.monotonic()-started,2)
         return report,patch
 
 def save_proposal(result,patch):
@@ -295,11 +330,12 @@ def main(argv=None):
     parser.add_argument("--file",action="append",required=True,dest="files")
     parser.add_argument("--task",required=True)
     parser.add_argument("--aider",help="Path to trusted installed Aider executable")
+    parser.add_argument("--acceptance-test",action="append",default=[],help="Explicit trusted test_*.py file to run in existing restricted local Docker image; never edited by Aider")
     parser.add_argument("--approve-source",action="store_true",help="Authorize selected file contents to currently approved free/private or local providers")
     args=parser.parse_args(argv)
     if not args.approve_source:parser.error("Review selected source and explicitly pass --approve-source.")
     try:
-        result,patch=run_pilot(args.root,args.files,args.task,args.aider)
+        result,patch=run_pilot(args.root,args.files,args.task,args.aider,acceptance_names=args.acceptance_test)
         save_proposal(result,patch)
         print(json.dumps(result,ensure_ascii=False,indent=2))
         return 0 if result["status"]=="proposal" else 2
