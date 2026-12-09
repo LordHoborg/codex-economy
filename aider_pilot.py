@@ -25,6 +25,7 @@ import uuid
 
 import economy
 import smart
+import quality_tools
 
 MODEL="studio-router"
 MAX_FILES=6
@@ -228,7 +229,7 @@ def editor_command(executable,home,gateway,names,task):
     for name in names:args.extend(["--file",name])
     return args
 
-def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.run):
+def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.run,event=None):
     if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
         raise ValueError("Provide a bounded, non-sensitive coding task.")
     executable=executable or shutil.which("aider")
@@ -242,7 +243,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
     router.stop_requested=cancelled.is_set
     def route(prompt,limit):
         # No partial streaming response or provider-hosted tool execution.
-        return router.run(prompt,output_tokens=limit,task_hint=task)
+        return router.run(prompt,output_tokens=limit,task_hint=task,on_event=event)
     with tempfile.TemporaryDirectory(prefix="studio-aider-") as directory:
         home=Path(directory).resolve();snapshot=home/"workspace";snapshot.mkdir()
         for name,raw in originals.items():
@@ -269,8 +270,24 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
         patch=patch_bytes(originals,after)
         report["changed_files"]=[name for name in originals if after[name]!=originals[name]]
         report["syntax_checked"]=True
+        report["patch_replay"]=quality_tools.verify_patch(originals,after,patch)
+        report["ruff"]=quality_tools.ruff_regressions(originals,after)
+        if report["patch_replay"]["status"] in ("failed","error"):
+            report["status"]="blocked"
+            return report,b""
         report["status"]="proposal" if patch else "no_change"
+        if patch and report["ruff"]["status"]=="regression":
+            report["status"]="review_required"
         return report,patch
+
+def save_proposal(result,patch):
+    if patch:
+        folder=economy.state_dir()/"aider-proposals";folder.mkdir(parents=True,exist_ok=True)
+        out=folder/(uuid.uuid4().hex+".patch")
+        with out.open("xb") as stream:stream.write(patch)
+        result["patch_path"]=str(out)
+        result["patch_sha256"]=hashlib.sha256(patch).hexdigest()
+    return result
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
@@ -283,12 +300,7 @@ def main(argv=None):
     if not args.approve_source:parser.error("Review selected source and explicitly pass --approve-source.")
     try:
         result,patch=run_pilot(args.root,args.files,args.task,args.aider)
-        if patch:
-            folder=economy.state_dir()/"aider-proposals";folder.mkdir(parents=True,exist_ok=True)
-            out=folder/(uuid.uuid4().hex+".patch")
-            with out.open("xb") as stream:stream.write(patch)
-            result["patch_path"]=str(out)
-            result["patch_sha256"]=hashlib.sha256(patch).hexdigest()
+        save_proposal(result,patch)
         print(json.dumps(result,ensure_ascii=False,indent=2))
         return 0 if result["status"]=="proposal" else 2
     except (ValueError,OSError,SyntaxError) as exc:
