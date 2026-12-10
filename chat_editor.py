@@ -78,10 +78,29 @@ def test_for(root,target,task,scope):
     found=[]
     for name in candidates:
         try:
-            raw=aider_pilot.read_checked(root,name)
+            raw=verification.read_project_file(root,name)
             tree=ast.parse(raw.decode("utf-8"))
         except (ValueError,OSError,SyntaxError):continue
         found.append((name,raw,tree))
+    if not found and not explicit:
+        # A project-wide test may import the target rather than share its name.
+        module=target[:-3].replace("/",".")
+        package,_,stem=module.rpartition(".")
+        directory=root/"tests"
+        if directory.is_dir() and not directory.is_symlink() and not (hasattr(directory,"is_junction") and directory.is_junction()):
+            paths=sorted(directory.glob("test_*.py"))
+            if len(paths)<=40:
+                for path in paths:
+                    name=path.relative_to(root).as_posix()
+                    try:
+                        raw=verification.read_project_file(root,name)
+                        tree=ast.parse(raw.decode("utf-8"))
+                    except (ValueError,OSError,SyntaxError):continue
+                    imports=any((isinstance(n,ast.Import) and any(a.name==module for a in n.names)) or
+                                (isinstance(n,ast.ImportFrom) and n.level==0 and
+                                 (n.module==module or (n.module==package and any(a.name==stem for a in n.names))))
+                                for n in ast.walk(tree))
+                    if imports:found.append((name,raw,tree))
     if len(found)!=1:return None
     name,raw,tree=found[0]
     uses_unittest=any(isinstance(n,ast.Import) and any(a.name=="unittest" for a in n.names)
@@ -109,6 +128,7 @@ def preapply_test(root,before,after,test):
     """
     if test["argv"][1:3]!=["-m","unittest"]:
         return {"status":"unavailable","reason":"Only existing unittest tests are supported in the isolated preflight."}
+    if "project_plan" in test:return verification.run_project_tests(root,before,after,test)
     try:
         gate=verification.PythonGate(root,[test["path"]],local_only=True)
         if gate.tests[test["path"]]["sha256"]!=test["sha256"]:
@@ -180,7 +200,12 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
             for finding in report.get("schema_contract",{}).get("findings",[]):
                 lines.append("Missing schema property: "+finding["path"]+" / "+finding["schema"]+" / "+finding["key"])
             if report.get("preapply_test"):
-                lines.append("Isolated pre-apply test: "+report["preapply_test"]["status"]+"; baseline: "+report["preapply_test"].get("baseline","not_run")+".")
+                check=report["preapply_test"]
+                lines.append("Isolated pre-apply test: "+check["status"]+"; baseline: "+check.get("baseline","not_run")+".")
+                if check.get("environment")=="project_snapshot":
+                    lines.append("Project test environment: restricted local Docker; cached dependencies: "+str(check.get("cached_image","unknown"))+".")
+                    evidence=check.get("candidate_evidence",{})
+                    if evidence:lines.append("Candidate tests: ran "+str(evidence["ran"])+", skipped "+str(evidence["skipped"])+", expected failures "+str(evidence["expected_failures"])+".")
             for failure in report.get("routing_failures",[]):
                 lines.append("Routing failure ("+failure["stage"]+"): "+failure["model"]+" / "+failure["category"])
             for exhausted in report.get("routing_exhausted",[]):
@@ -200,6 +225,13 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
         if not execute(scope,{"op":"probe"}).get("ok"):raise ValueError("Linked project changed; relink it.")
         root,_=aider_pilot.source_snapshot(scope["root"],[target])
         test=test_for(root,target,task,scope)
+        if test and (root/"requirements.txt").exists():
+            if test["argv"][1:3]!=["-m","unittest"]:
+                raise ValueError("The project dependency environment currently supports unittest only.")
+            event("context","Planning local project test snapshot and pinned dependencies")
+            test["project_plan"]=verification.project_test_plan(root,target,test["path"])
+            if test["project_plan"]["records"][test["path"]]["sha256"]!=test["sha256"]:
+                raise ValueError("Selected test changed during project test planning.")
         captured=[]
         def capture(before,after):captured.append((before,after))
         if can_resume_review(resume,chat,task,scope,target):
@@ -260,6 +292,12 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
                   "test_argv":test["argv"] if test else None,
                   "test_note":"Before any original write, the baseline and candidate will be checked in a local restricted Docker snapshot (no network). Only a passing candidate may be applied. Afterward the existing test runs with local project permissions." if test else
                   "No unambiguous authorized matching test found. Applying this patch does not establish behavioral correctness."}
+        if test and "project_plan" in test:
+            plan=test["project_plan"]
+            approval["test_note"]=("Approve local isolated tests of "+str(len(plan["records"]))+
+                " tracked text files. If not cached, Docker will install public PyPI wheels for these pinned packages (including their dependencies): "+
+                ", ".join(plan["packages"])+". Only the package list enters the dependency build, never project source. "+
+                "Baseline and candidate tests run offline with no original project mount. A passing candidate may be applied; no test code runs directly on the host.")
         if not approve(approval) or stopped():
             if stopped():status="stopped"
             reason="Reviewed patch was not approved; original source remains unchanged."
@@ -269,7 +307,7 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
             if aider_pilot.read_checked(root,name)!=raw:raise ValueError("Source changed after review; generate a new proposal.")
         guards={n:hashlib.sha256(raw).hexdigest() for n,raw in before.items()}
         if test:
-            if hashlib.sha256(aider_pilot.read_checked(root,test["path"])).hexdigest()!=test["sha256"]:
+            if hashlib.sha256(verification.read_project_file(root,test["path"])).hexdigest()!=test["sha256"]:
                 raise ValueError("Selected test changed after review.")
             guards[test["path"]]=test["sha256"]
         if stopped():status="stopped";reason="Stopped before the approved write.";return finish()
@@ -282,6 +320,10 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
                 reason="Isolated pre-apply test did not pass. "+report["preapply_test"].get("reason","")+" Original source was not changed."
                 return finish()
             if not execute(scope,{"op":"probe"}).get("ok"):raise ValueError("Linked project changed during isolated verification.")
+            if "project_plan" in test:
+                if report["preapply_test"].get("environment")!="project_snapshot":
+                    raise ValueError("Project environment verification evidence is missing.")
+                verification.check_project_plan(root,test["project_plan"])
         step={"op":"patch","path":target,"state":"pending","approval":"reviewed_patch_once"}
         receipt["steps"].append(step);save()
         result=execute(scope,{"op":"apply_reviewed_candidate","path":target,"expected":guards[target],
@@ -299,8 +341,18 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
         if not test:
             reason="Reviewed patch applied and read back successfully, but no behavioral test ran. This is not a verified task completion."
             return finish()
+        if "project_plan" in test:
+            # The exact candidate already passed an offline test on a copied
+            # project. Do not execute it with the host's unrestricted rights.
+            try:verification.check_project_plan(root,test["project_plan"],after)
+            except (OSError,ValueError):
+                status="uncertain";reason="Project snapshot changed after write; isolated test evidence no longer matches final source."
+                receipt["behavioral_test"]="passed_source_changed";return finish()
+            receipt["behavioral_test"]="passed_isolated"
+            status="done";reason="Approved candidate passed isolated project tests and the final source matched the tested snapshot. No host test was run."
+            return finish()
         # The exact test bytes were guarded at apply; recheck before execution.
-        if hashlib.sha256(aider_pilot.read_checked(root,test["path"])).hexdigest()!=test["sha256"]:
+        if hashlib.sha256(verification.read_project_file(root,test["path"])).hexdigest()!=test["sha256"]:
             raise ValueError("Test changed before execution; do not run it automatically.")
         event("context","Running approved existing project test")
         check={"op":"command","state":"pending","approval":"reviewed_patch_once",
