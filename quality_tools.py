@@ -1,8 +1,9 @@
 """Optional local code-quality tools; no inference, installs or project-code execution."""
+import ast
 from collections import Counter
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
@@ -144,3 +145,156 @@ def structural_search(files,pattern,executable=None):
                                 "end_line":int(region["end"]["line"])+1})
             if limited:break
     return {"matches":results,"skipped":skipped,"limited":limited,"model_requests":0}
+
+
+def _assigned(node,name):
+    return any(isinstance(n,ast.Name) and n.id==name and isinstance(n.ctx,(ast.Store,ast.Del))
+               for n in ast.walk(node))
+
+def _schema_properties(module,name):
+    """Recognize only a closed, literal JSON-schema property declaration.
+    For the keyword-constructor idiom, require the exact constructor shape,
+    rather than executing an imported helper or guessing its behavior.
+    """
+    matches=[n for n in module.body if isinstance(n,ast.Assign) and len(n.targets)==1
+             and isinstance(n.targets[0],ast.Name) and n.targets[0].id==name]
+    if len(matches)!=1:return None
+    assignment=matches[0]
+    if sum(isinstance(n,ast.Name) and n.id==name and isinstance(n.ctx,(ast.Store,ast.Del))
+           for n in ast.walk(module))!=1:return None
+    # Decline mutable schema declarations that visibly index/modify the object.
+    if any(isinstance(n,ast.Subscript) and isinstance(n.ctx,(ast.Store,ast.Del))
+           and any(isinstance(x,ast.Name) and x.id==name for x in ast.walk(n.value))
+           for n in ast.walk(module)):return None
+    value=assignment.value
+    if isinstance(value,ast.Dict):
+        for k,v in zip(value.keys,value.values):
+            if isinstance(k,ast.Constant) and k.value=="properties" and isinstance(v,ast.Dict):
+                if all(isinstance(x,ast.Constant) and isinstance(x.value,str) for x in v.keys):
+                    return set(x.value for x in v.keys)
+    if not isinstance(value,ast.Call) or not isinstance(value.func,ast.Name) or value.args or any(k.arg is None for k in value.keywords):
+        return None
+    helpers=[n for n in module.body if isinstance(n,ast.FunctionDef) and n.name==value.func.id]
+    if len(helpers)!=1:return None
+    helper=helpers[0]
+    args=helper.args
+    if helper.decorator_list or args.posonlyargs or args.args or args.kwonlyargs or args.vararg or not args.kwarg:
+        return None
+    if len(helper.body)!=1 or not isinstance(helper.body[0],ast.Return) or not isinstance(helper.body[0].value,ast.Dict):
+        return None
+    result=helper.body[0].value
+    for k,v in zip(result.keys,result.values):
+        if isinstance(k,ast.Constant) and k.value=="properties" and isinstance(v,ast.Name) and v.id==args.kwarg.arg:
+            return set(k.arg for k in value.keywords)
+    return None
+
+def _imported_schemas(path,tree,trees):
+    out={}
+    package=list(PurePosixPath(path).parts[:-1])
+    for n in tree.body:
+        if not isinstance(n,ast.ImportFrom) or not n.module or n.level>len(package)+1:continue
+        prefix=package[:len(package)-n.level+1] if n.level else []
+        module="/".join(prefix+n.module.split("."))
+        imported=trees.get(module+".py") or trees.get(module+"/__init__.py")
+        if imported is None:continue
+        for a in n.names:
+            alias=a.asname or a.name
+            if _assigned(tree,alias):continue
+            keys=_schema_properties(imported,a.name)
+            if keys is not None:out[alias]=keys
+    return out
+
+def _literal_groups(tree):
+    groups={}
+    for n in tree.body:
+        if not isinstance(n,ast.Assign) or len(n.targets)!=1 or not isinstance(n.targets[0],ast.Name):continue
+        name=n.targets[0].id
+        if sum(isinstance(x,ast.Name) and x.id==name and isinstance(x.ctx,(ast.Store,ast.Del))
+               for x in ast.walk(tree))!=1:continue
+        # Immutable two-column registry: (section_name, (property_names...)).
+        if not isinstance(n.value,ast.Tuple) or not n.value.elts or len(n.value.elts)>100:continue
+        rows=[]
+        for item in n.value.elts:
+            if not isinstance(item,ast.Tuple) or len(item.elts)!=2:break
+            label,values=item.elts
+            if not isinstance(label,ast.Constant) or not isinstance(label.value,str) or not isinstance(values,ast.Tuple):break
+            if not all(isinstance(x,ast.Constant) and isinstance(x.value,str) for x in values.elts):break
+            rows.append((label.value,[x.value for x in values.elts]))
+        else:groups[name]=rows
+    return groups
+
+def _schema_requirements(tree,schemas):
+    """Trace direct positional arguments to a one-generator properties lookup.
+    No project code runs. Unsupported dynamic flows are intentionally ignored.
+    """
+    funcs={n.name:n for n in tree.body if isinstance(n,ast.FunctionDef) and not n.decorator_list}
+    required={}
+    parameters={name:[a.arg for a in f.args.posonlyargs+f.args.args] for name,f in funcs.items()}
+    for name,f in funcs.items():
+        for node in ast.walk(f):
+            if not isinstance(node,ast.DictComp) or len(node.generators)!=1:continue
+            g=node.generators[0]
+            if g.ifs or g.is_async or not isinstance(g.target,ast.Name) or not isinstance(g.iter,ast.Name):continue
+            param=g.iter.id
+            if param not in parameters[name] or _assigned(f,param):continue
+            val=node.value
+            if not isinstance(val,ast.Subscript) or not isinstance(val.slice,ast.Name) or val.slice.id!=g.target.id:continue
+            inner=val.value
+            if not isinstance(inner,ast.Subscript) or not isinstance(inner.value,ast.Name) or not isinstance(inner.slice,ast.Constant) or inner.slice.value!="properties":continue
+            schema=inner.value.id
+            if schema in schemas:required.setdefault(name,set()).add((parameters[name].index(param),schema))
+    # Fixed point for direct calls passing a parameter unchanged, including
+    # a lambda closure passed to a quota/cache helper.
+    for _ in range(min(12,len(funcs))):
+        changed=False
+        for name,f in funcs.items():
+            dest=required.setdefault(name,set())
+            for call in ast.walk(f):
+                if not isinstance(call,ast.Call) or not isinstance(call.func,ast.Name) or _assigned(f,call.func.id):continue
+                for index,schema in tuple(required.get(call.func.id,())):
+                    if index>=len(call.args) or not isinstance(call.args[index],ast.Name):continue
+                    p=call.args[index].id
+                    if p in parameters[name] and not _assigned(f,p):
+                        item=(parameters[name].index(p),schema)
+                        if item not in dest:dest.add(item);changed=True
+        if not changed:break
+    return required
+
+def _schema_findings(files):
+    trees={name:ast.parse(raw.decode("utf-8")) for name,raw in files.items() if name.endswith(".py")}
+    findings=set();checked=set()
+    for path,tree in trees.items():
+        schemas=_imported_schemas(path,tree,trees)
+        if not schemas:continue
+        groups=_literal_groups(tree)
+        if not groups:continue
+        required=_schema_requirements(tree,schemas)
+        for loop in ast.walk(tree):
+            if not isinstance(loop,ast.For) or not isinstance(loop.iter,ast.Name) or loop.iter.id not in groups:continue
+            if not isinstance(loop.target,(ast.Tuple,ast.List)) or len(loop.target.elts)!=2 or not isinstance(loop.target.elts[1],ast.Name):continue
+            field=loop.target.elts[1].id
+            if any(_assigned(n,field) for n in loop.body):continue
+            for body in loop.body:
+                for call in ast.walk(body):
+                    if not isinstance(call,ast.Call) or not isinstance(call.func,ast.Name):continue
+                    for index,schema in required.get(call.func.id,()):
+                        if index>=len(call.args) or not isinstance(call.args[index],ast.Name) or call.args[index].id!=field:continue
+                        registry=loop.iter.id
+                        checked.add((path,registry,schema))
+                        for label,keys in groups[registry]:
+                            for key in set(keys)-schemas[schema]:
+                                findings.add((path,registry,schema,label,key))
+    return findings,checked
+
+def schema_contract_regressions(originals,after):
+    """Narrow static check of literal section registries versus imported schemas.
+    Reports only newly detected missing properties. Not a general type checker,
+    not behavioral verification, and no inference when the pattern is absent.
+    """
+    before,_=_schema_findings(originals)
+    current,checked=_schema_findings({**originals,**after})
+    new=sorted(current-before)
+    return {"status":"regression" if new else ("no_new_detected" if checked else "not_applicable"),
+            "checked_contracts":len(checked),"new_missing_keys":len(new),
+            "findings":[{"path":p,"registry":r,"schema":s,"section":l,"key":k}
+                        for p,r,s,l,k in new[:12]]}

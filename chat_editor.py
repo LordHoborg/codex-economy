@@ -15,6 +15,8 @@ import uuid
 import agent_runtime
 import aider_pilot
 import economy
+import quality_tools
+import verification
 
 def target_for(task,scope):
     if scope.get("kind")!="local" or not scope.get("write") or not scope.get("pinned") or not agent_runtime.task_requests_change(task):
@@ -57,11 +59,14 @@ def references_for(root,target,task):
         chosen.append(row["path"]);total+=len(raw)
     return chosen
 
+def task_requests_test(task):
+    return bool(re.search(r"\b(?:tests?|pytest|unittest|verify|verification)\b|تست|آزمون|صحت|اعتبارسنجی",task,re.I))
+
 def test_for(root,target,task,scope):
     """Select an existing, unambiguous test and exact command, never run it here."""
     if not (scope.get("full") or scope.get("ask_commands") or scope.get("commands")):
         return None
-    if not re.search(r"\b(?:tests?|pytest|unittest|verify|verification)\b|تست|آزمون|صحت|اعتبارسنجی",task,re.I):
+    if not task_requests_test(task):
         return None
     explicit=[p for p in literal_python_paths(task) if PurePosixPath(p).name.startswith("test_")]
     p=PurePosixPath(target)
@@ -97,6 +102,30 @@ def test_evidence(result):
         return int(match[1])>sum(int(x[1]) for x in (skipped,expected) if x)
     return bool(re.search(r"\b[1-9]\d* passed\b",output))
 
+def preapply_test(root,before,after,test):
+    """Run only the existing approved unittest in a local no-network container.
+    Missing dependencies, unsupported tests or a failed check never authorize
+    writing the original. No image pulls, package installs or project mounts.
+    """
+    if test["argv"][1:3]!=["-m","unittest"]:
+        return {"status":"unavailable","reason":"Only existing unittest tests are supported in the isolated preflight."}
+    try:
+        gate=verification.PythonGate(root,[test["path"]],local_only=True)
+        if gate.tests[test["path"]]["sha256"]!=test["sha256"]:
+            return {"status":"unavailable","reason":"Selected test changed before isolated verification."}
+        records={n:{"content":raw.decode("utf-8")} for n,raw in before.items()}
+        edits={n:raw.decode("utf-8") for n,raw in after.items()}
+        baseline="passed"
+        try:gate.check({},records)
+        except verification.AcceptanceFailure:baseline="failed_or_incomplete"
+        try:
+            gate.check(edits,records)
+        except verification.AcceptanceFailure as exc:
+            return {"status":"failed","baseline":baseline,"reason":str(exc)}
+        return {"status":"passed","baseline":baseline}
+    except (OSError,ValueError,RuntimeError,verification.subprocess.TimeoutExpired):
+        return {"status":"unavailable","reason":"Local Docker image, test snapshot or isolated execution unavailable. Check prerequisites; no automatic installation or unverified write."}
+
 def can_resume_review(receipt,chat,task,scope,target):
     if not isinstance(receipt,dict) or not scope.get("pinned") or scope.get("kind")!="local" or not scope.get("write"):
         return False
@@ -114,7 +143,7 @@ def can_resume_review(receipt,chat,task,scope,target):
 
 def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False,
         pilot=aider_pilot.run_pilot,execute=agent_runtime.transport,resume=None,
-        resume_pilot=aider_pilot.resume_review):
+        resume_pilot=aider_pilot.resume_review,preflight=preapply_test):
     """Route one focused local edit from ordinary chat, with an exact approval."""
     started=time.monotonic()
     run_id=uuid.uuid4().hex
@@ -146,7 +175,12 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
             lines.append("Checks: syntax="+("passed" if report.get("syntax_checked") else "not_run")+
                 "; Git="+report.get("patch_replay",{}).get("status","not_run")+
                 "; Ruff="+report.get("ruff",{}).get("status","not_run")+
+                "; schema contract="+report.get("schema_contract",{}).get("status","not_run")+
                 "; independent review="+report.get("semantic_review",{}).get("status","not_run")+".")
+            for finding in report.get("schema_contract",{}).get("findings",[]):
+                lines.append("Missing schema property: "+finding["path"]+" / "+finding["schema"]+" / "+finding["key"])
+            if report.get("preapply_test"):
+                lines.append("Isolated pre-apply test: "+report["preapply_test"]["status"]+"; baseline: "+report["preapply_test"].get("baseline","not_run")+".")
             for failure in report.get("routing_failures",[]):
                 lines.append("Routing failure ("+failure["stage"]+"): "+failure["model"]+" / "+failure["category"])
             for exhausted in report.get("routing_exhausted",[]):
@@ -185,6 +219,9 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
         aider_pilot.save_proposal(report,patch)
         if stopped() or report.get("status")=="stopped":
             status="stopped";reason="Stopped before any original file was changed.";return finish()
+        if report.get("schema_contract",{}).get("status")=="regression":
+            reason="Proposed edit introduces missing schema properties; original source remains unchanged."
+            return finish()
         if (report.get("status")!="proposal" or report.get("semantic_review",{}).get("status")!="no_concerns_reported"
             or report.get("patch_replay",{}).get("status")!="passed"
             or report.get("ruff",{}).get("status")!="no_new_critical_diagnostics"
@@ -209,11 +246,19 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
             raise ValueError("Candidate scope does not match the focused edit.")
         if aider_pilot.patch_bytes({target:before[target]},after)!=patch:
             raise ValueError("Candidate bytes do not match the independently replayed patch.")
+        report["schema_contract"]=quality_tools.schema_contract_regressions(before,after)
+        if report["schema_contract"]["status"]=="regression":
+            reason="Proposed edit introduces missing schema properties; original source remains unchanged."
+            return finish()
+        if task_requests_test(task) and not test:
+            report["preapply_test"]={"status":"unavailable","reason":"No authorized unambiguous existing test selected."}
+            reason="No matching authorized test was found. Name an existing test_*.py file in the task; original source was not changed."
+            return finish()
         # One explicit approval for exact patch and optional command. Nothing
         # model-generated is executed until approval; never approve a new scope.
         approval={"patch":patch.decode("utf-8"),"files":[target],"references":references,
                   "test_argv":test["argv"] if test else None,
-                  "test_note":"Existing matching test will run with local project permissions." if test else
+                  "test_note":"Before any original write, the baseline and candidate will be checked in a local restricted Docker snapshot (no network). Only a passing candidate may be applied. Afterward the existing test runs with local project permissions." if test else
                   "No unambiguous authorized matching test found. Applying this patch does not establish behavioral correctness."}
         if not approve(approval) or stopped():
             if stopped():status="stopped"
@@ -228,6 +273,15 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
                 raise ValueError("Selected test changed after review.")
             guards[test["path"]]=test["sha256"]
         if stopped():status="stopped";reason="Stopped before the approved write.";return finish()
+        if test:
+            event("context","Running approved isolated baseline and candidate tests before writing")
+            report["preapply_test"]=preflight(root,before,after,test)
+            save()
+            if stopped():status="stopped";reason="Stopped after isolated tests, before the original write.";return finish()
+            if report["preapply_test"].get("status")!="passed":
+                reason="Isolated pre-apply test did not pass. "+report["preapply_test"].get("reason","")+" Original source was not changed."
+                return finish()
+            if not execute(scope,{"op":"probe"}).get("ok"):raise ValueError("Linked project changed during isolated verification.")
         step={"op":"patch","path":target,"state":"pending","approval":"reviewed_patch_once"}
         receipt["steps"].append(step);save()
         result=execute(scope,{"op":"apply_reviewed_candidate","path":target,"expected":guards[target],
