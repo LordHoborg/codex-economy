@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.4 — Isolated project test environments
+
+- Discover a unique project-wide test module by direct import when conventional test filenames are absent; support local test inputs up to 256 KiB independently of model context.
+- For a linked Git project with simple exact public PyPI pins in requirements.txt, plan a bounded snapshot of tracked UTF-8 source and templates (up to 256 files / 8 MiB). Reject sensitive or linked inputs. After explicit approval, build or reuse a local Docker dependency image from a generated recipe and pinned package list only, using wheels. No project Dockerfile or source in the dependency build. Transitive versions are resolved by pip, not fully locked.
+- Run baseline and candidate unittest suites offline in separate read-only snapshots, report actual counts, and recheck source hashes before and after the approved write. Do not run project-environment tests directly on the host. Missing dependencies, unsupported package specifications or missing files remain explicit blockers; no OS package installation or paid service.
+
 ## 0.25.3 — Pre-write contract and behavioral gates
 
 - Detect newly missing JSON-schema property references in the narrow supported Python pattern of immutable section registries passed through direct helper calls into imported schema-property comprehensions. No project execution; unsupported patterns are not claimed verified. Reject and retry within the existing editor budget with concrete feedback, including saved-patch revalidation.

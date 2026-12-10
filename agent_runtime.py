@@ -283,7 +283,8 @@ def perform(q):
             fail("Invalid reviewed source guard.")
         for name,digest in guards.items():
             ref=path_for(root,name)
-            if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest) or read(ref,32000)["sha256"]!=digest:
+            limit=262144 if ref.name.startswith("test_") and ref.suffix==".py" else 32000
+            if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest) or read(ref,limit)["sha256"]!=digest:
                 fail("Reviewed source or tests changed; generate a new proposal.")
         return atomic_replace(root,q,p,q["text"],32000)
     if op=="write":
