@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import shutil
+import subprocess
 
 import agent_runtime
 import aider_pilot
@@ -311,3 +312,105 @@ class ChatEditorTests(unittest.TestCase):
         self.assertEqual(result["status"],"done",result)
         self.assertIn("Behavioral test: passed",result["answer"])
         self.assertEqual((self.root/"main.py").read_bytes(),b"from contract import LIMIT\nanswer = LIMIT\n")
+
+
+class ProjectEnvironmentTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        base=Path(self.temp.name).resolve()
+        env=patch.dict(os.environ,{"CODEX_ECONOMY_HOME":str(base/"state")})
+        env.start();self.addCleanup(env.stop)
+        self.root=base/"project";self.root.mkdir()
+        (self.root/"studio").mkdir();(self.root/"tests").mkdir()
+        (self.root/"studio"/"__init__.py").write_bytes(b"")
+        (self.root/"tests"/"__init__.py").write_bytes(b"")
+        (self.root/"studio"/"ai.py").write_text("from .rubric import LIMIT\nanswer = 1\n",encoding="utf-8")
+        (self.root/"studio"/"rubric.py").write_text("LIMIT = 2\n",encoding="utf-8")
+        (self.root/"studio"/"web.py").write_text("from flask import Flask\napp = Flask(__name__)\n",encoding="utf-8")
+        test=("import unittest\nfrom studio import ai, web\nfrom jsonschema import validate\n"
+              "class TestStudio(unittest.TestCase):\n"
+              "    def test_contract(self):\n"
+              "        validate(ai.answer, {'type':'integer','const':2})\n"
+              "        self.assertEqual(web.app.name, 'studio.web')\n")
+        # A project-wide test larger than the old 12 and 32 KiB limits.
+        (self.root/"tests"/"test_studio.py").write_text(test+"# "+("x"*40000)+"\n",encoding="utf-8")
+        (self.root/"requirements.txt").write_text("Flask==3.1.3\njsonschema==4.26.0\n",encoding="utf-8")
+        (self.root/"untracked.py").write_text("raise RuntimeError('not part of snapshot')\n",encoding="utf-8")
+        (self.root/".env").write_text("PRIVATE_VALUE=hidden\n",encoding="utf-8")
+        git=shutil.which("git")
+        if not git:self.skipTest("Git required")
+        def command(*args):subprocess.run([git,"-C",str(self.root),*args],check=True,capture_output=True,timeout=15)
+        command("init")
+        command("add","studio","tests","requirements.txt",".env")
+        self.target="studio/ai.py";self.test_path="tests/test_studio.py"
+        self.task="Fix studio/ai.py to use LIMIT; run tests."
+        self.scope={"kind":"local","root":str(self.root),"target":"","port":0,"pinned":True,"write":True,"full":True}
+        self.verification=chat_editor.verification
+
+    def test_exact_requirements_only(self):
+        f=self.verification.pinned_requirements
+        self.assertEqual(f(b"# note\nFlask==3.1.3\njsonschema==4.26.0\n"),["flask==3.1.3","jsonschema==4.26.0"])
+        for bad in (b"flask>=3",b"-r extra.txt",b"--index-url https://example.com",b"a @ https://example.com/a.whl",
+                    b"git+https://example.com/a",b"flask==3; os_name=='posix'",b"flask==3\nFlask==4"):
+            with self.assertRaises(ValueError):f(bad)
+
+    def test_project_wide_test_and_tracked_snapshot(self):
+        test=chat_editor.test_for(self.root,self.target,self.task,self.scope)
+        self.assertEqual(test["path"],self.test_path)
+        plan=self.verification.project_test_plan(self.root,self.target,self.test_path)
+        self.assertGreater(len(plan["records"][self.test_path]["content"]),32000)
+        self.assertIn("studio/web.py",plan["records"])
+        self.assertNotIn(".env",plan["records"])
+        self.assertNotIn("untracked.py",plan["records"])
+        self.assertNotIn("requirements.txt",plan["records"])
+        self.verification.check_project_plan(self.root,plan)
+        (self.root/"studio"/"web.py").write_bytes(b"changed=1\n")
+        with self.assertRaisesRegex(ValueError,"input changed"):
+            self.verification.check_project_plan(self.root,plan)
+
+    def test_approval_names_dependencies_before_install_and_denial_stops(self):
+        def pilot(root,names,task,**kwargs):
+            before={n:(root/n).read_bytes() for n in [*names,*kwargs["reference_names"]]}
+            after={self.target:before[self.target].replace(b"answer = 1",b"answer = LIMIT")}
+            kwargs["candidate_sink"](before,after)
+            return {"status":"proposal","changed_files":[self.target],"syntax_checked":True,
+                    "models":["fixture/editor"],"semantic_review":{"status":"no_concerns_reported"},
+                    "patch_replay":{"status":"passed"},"ruff":{"status":"no_new_critical_diagnostics"}},aider_pilot.patch_bytes({self.target:before[self.target]},after)
+        def deny(details):
+            self.assertIn("flask==3.1.3",details["test_note"])
+            self.assertIn("jsonschema==4.26.0",details["test_note"])
+            self.assertIn("no test code runs directly on the host",details["test_note"])
+            return False
+        chat={"id":"project-environment-fixture"}
+        with patch.object(self.verification,"dependency_image",side_effect=AssertionError("No install before approval")):
+            result=chat_editor.run(chat,self.task,self.scope,self.target,deny,pilot=pilot)
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertIn("answer = 1",(self.root/self.target).read_text())
+
+    @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_DOCKER_TEST")=="1","optional real Docker dependency image")
+    def test_real_project_dependencies_baseline_candidate_cache_and_final_write(self):
+        test=chat_editor.test_for(self.root,self.target,self.task,self.scope)
+        test["project_plan"]=self.verification.project_test_plan(self.root,self.target,self.test_path)
+        before={n:(self.root/n).read_bytes() for n in (self.target,"studio/rubric.py")}
+        after={self.target:before[self.target].replace(b"answer = 1",b"answer = LIMIT")}
+        first=chat_editor.preapply_test(self.root,before,after,test)
+        self.assertEqual(first["status"],"passed",first)
+        self.assertEqual(first["baseline"],"failed_or_incomplete",first)
+        self.assertEqual(first["candidate_evidence"]["ran"],1)
+        self.assertEqual((self.root/self.target).read_bytes(),before[self.target])
+        def pilot(root,names,task,**kwargs):
+            kwargs["candidate_sink"](before,after)
+            return {"status":"proposal","changed_files":[self.target],"syntax_checked":True,
+                    "models":["fixture/editor"],"semantic_review":{"status":"no_concerns_reported"},
+                    "patch_replay":{"status":"passed"},"ruff":{"status":"no_new_critical_diagnostics"}},aider_pilot.patch_bytes({self.target:before[self.target]},after)
+        original_execute=chat_editor.agent_runtime.transport
+        def execute(scope,action):
+            if action["op"]=="command":self.fail("Project-environment tests must not run on the host.")
+            return original_execute(scope,action)
+        result=chat_editor.run({"id":"project-env-real"},self.task,self.scope,self.target,
+                                lambda details:True,pilot=pilot,execute=execute)
+        self.assertEqual(result["status"],"done",result)
+        self.assertIn("Behavioral test: passed_isolated",result["answer"])
+        self.assertIn("cached dependencies: True",result["answer"])
+        self.assertEqual((self.root/self.target).read_bytes(),after[self.target])

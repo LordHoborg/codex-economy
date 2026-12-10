@@ -241,9 +241,13 @@ def dependency_image(gate,packages):
         (root/"Dockerfile").write_text(recipe,encoding="utf-8")
         (root/"requirements.txt").write_text(text,encoding="utf-8")
         with tempfile.TemporaryFile() as output:
+            # docker build uses the current context's default builder, not
+            # an inherited custom Buildx/BuildKit endpoint.
+            env={k:v for k,v in os.environ.items() if k.upper() not in
+                 {"BUILDX_BUILDER","BUILDKIT_HOST","DOCKER_HOST","DOCKER_CONTEXT","DOCKER_BUILDKIT"}}
             result=subprocess.run([*gate.prefix,"build","--pull=false","--label",
                                    "org.economy-studio.requirements="+key,"-t",tag,str(root)],
-                                  stdout=output,stderr=subprocess.STDOUT,timeout=300)
+                                  env=env,stdout=output,stderr=subprocess.STDOUT,timeout=300)
     image=_inspect_image(gate.prefix,tag)
     if result.returncode or not image or not matching() or _inspect_image(gate.prefix,BASE_IMAGE)!=base_id:
         raise ValueError("Dependency image build failed or base image changed; exact public wheels may be unavailable.")
