@@ -139,7 +139,7 @@ def report():
         before={"studio/ai.py":self.source,"studio/rubric.py":self.schema}
         changed=self.source.replace(b'    ("timeline", ("timeline",)),',
                                     b'    ("timeline", ("timeline",)),\n    ("content_strategy", ("audience_analysis", "distribution_plan", "content_calendar", "engagement_strategy")),')
-        result=quality_tools.schema_contract_regressions(before,{"studio/ai.py":changed})
+        result=tools.schema_contract_regressions(before,{"studio/ai.py":changed})
         self.assertEqual(result["status"],"regression",result)
         self.assertEqual(result["new_missing_keys"],4)
         self.assertEqual({x["key"] for x in result["findings"]},
@@ -148,11 +148,11 @@ def report():
     def test_existing_missing_property_not_new_and_added_schema_key_allowed(self):
         invalid=self.source.replace(b'"timeline",)),',b'"missing",)),')
         before={"studio/ai.py":invalid,"studio/rubric.py":self.schema}
-        self.assertEqual(quality_tools.schema_contract_regressions(before,{"studio/ai.py":invalid})["status"],"no_new_detected")
+        self.assertEqual(tools.schema_contract_regressions(before,{"studio/ai.py":invalid})["status"],"no_new_detected")
         valid={"studio/ai.py":self.source,"studio/rubric.py":self.schema}
-        self.assertEqual(quality_tools.schema_contract_regressions(valid,{"studio/ai.py":invalid,"studio/rubric.py":self.schema.replace(b"timeline={}",b"timeline={}, missing={}")})["status"],"no_new_detected")
+        self.assertEqual(tools.schema_contract_regressions(valid,{"studio/ai.py":invalid,"studio/rubric.py":self.schema.replace(b"timeline={}",b"timeline={}, missing={}")})["status"],"no_new_detected")
 
     def test_unrelated_or_dynamic_registry_not_treated_as_contract(self):
         unrelated=self.source.replace(b"lambda: section(fields)",b"lambda: list(fields)")
         before={"studio/ai.py":unrelated,"studio/rubric.py":self.schema}
-        self.assertEqual(quality_tools.schema_contract_regressions(before,{"studio/ai.py":unrelated})["status"],"not_applicable")
+        self.assertEqual(tools.schema_contract_regressions(before,{"studio/ai.py":unrelated})["status"],"not_applicable")
