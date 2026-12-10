@@ -13,7 +13,7 @@ class AcceptanceFailure(ValueError):
     """An actual acceptance test failure, distinct from Docker setup errors."""
 
 class PythonGate:
-    def __init__(self, root, names, image="python:3.12-slim"):
+    def __init__(self, root, names, image="python:3.12-slim", local_only=False):
         self.root = Path(root).resolve(strict=True)
         if not names or len(names) > workspace.MAX_FILES or not all(
             Path(n).name.startswith("test_") and n.endswith(".py") for n in names
@@ -26,7 +26,25 @@ class PythonGate:
         self.docker = shutil.which("docker")
         if not self.docker:
             raise ValueError("Docker is not installed; use manual verification.")
-        result = subprocess.run([self.docker, "image", "inspect", image], capture_output=True, timeout=15)
+        self.prefix=[self.docker]
+        if local_only:
+            if os.environ.get("DOCKER_HOST") or os.environ.get("DOCKER_CONTEXT"):
+                raise ValueError("Docker host/context override prevents verified local test execution.")
+            def inspect(args):
+                return subprocess.run([self.docker,*args],capture_output=True,text=True,
+                                      encoding="utf-8",errors="replace",timeout=15,check=False)
+            shown=inspect(["context","show"])
+            context=shown.stdout.strip()
+            if shown.returncode or not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}",context):
+                raise ValueError("Docker context unavailable.")
+            endpoint=inspect(["context","inspect",context,"--format","{{.Endpoints.docker.Host}}"])
+            if endpoint.returncode or not endpoint.stdout.strip().lower().startswith(("npipe:////./pipe/","unix:///")):
+                raise ValueError("Docker context is not verified local.")
+            self.prefix.extend(["--context",context])
+            info=inspect(["--context",context,"info","--format","{{.OSType}}"])
+            if info.returncode or info.stdout.strip().lower()!="linux":
+                raise ValueError("Local Linux Docker engine is unavailable.")
+        result = subprocess.run([*self.prefix, "image", "inspect", image], capture_output=True, timeout=15)
         if result.returncode:
             raise ValueError("Required trusted image is not installed. No automatic pull.")
 
@@ -43,7 +61,7 @@ class PythonGate:
                 path.write_bytes(edits.get(name, record["content"]).encode("utf-8"))
                 path.chmod(0o644)
             container = "economy-test-" + uuid.uuid4().hex
-            command = [self.docker, "run", "--rm", "--name", container, "--pull", "never",
+            command = [*self.prefix, "run", "--log-driver", "none", "--rm", "--name", container, "--pull", "never",
                        "--network", "none", "--read-only", "--cap-drop", "ALL",
                        "--security-opt", "no-new-privileges", "--pids-limit", "64",
                        "--memory", "512m", "--cpus", "1", "--user", "65534:65534",
@@ -55,7 +73,6 @@ class PythonGate:
             try:
                 # Keep test output local; only inspect its last 16 KB.
                 # Docker's log driver is disabled; the attached process emits only to local temp files.
-                command[2:2] = ["--log-driver", "none"]
                 with tempfile.TemporaryFile() as output:
                     result = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=45)
                     output.seek(0, os.SEEK_END)
@@ -65,11 +82,15 @@ class PythonGate:
                 raise ValueError("Acceptance test timed out or Docker failed.") from None
             finally:
                 try:
-                    subprocess.run([self.docker, "rm", "-f", container], stdout=subprocess.DEVNULL,
+                    subprocess.run([*self.prefix, "rm", "-f", container], stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL, timeout=10)
                 except (OSError, subprocess.TimeoutExpired):
                     pass
-            if result.returncode != 0 or not re.search(r"\bRan [1-9]\d* tests?\b", report):
+            ran=re.search(r"\bRan ([1-9]\d*) tests?\b",report)
+            skipped=re.search(r"\bskipped=(\d+)",report)
+            expected=re.search(r"\bexpected failures=(\d+)",report)
+            if (result.returncode != 0 or not ran or
+                int(ran[1])<=sum(int(m[1]) for m in (skipped,expected) if m)):
                 failed=re.findall(r"^(?:FAIL|ERROR): ([A-Za-z0-9_. ()-]{1,160})$",report,re.MULTILINE)[:10]
                 names=", ".join(failed)
                 raise AcceptanceFailure("Candidate failed the isolated acceptance tests."+

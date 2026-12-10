@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.3 — Pre-write contract and behavioral gates
+
+- Detect newly missing JSON-schema property references in the narrow supported Python pattern of immutable section registries passed through direct helper calls into imported schema-property comprehensions. No project execution; unsupported patterns are not claimed verified. Reject and retry within the existing editor budget with concrete feedback, including saved-patch revalidation.
+- When an existing authorized unittest is selected in ordinary chat, require a passing isolated candidate test before touching original files. Run the baseline separately for context, then the candidate in the existing no-network read-only Docker snapshot. Use only a verified local Linux engine and installed image. Missing tests, dependencies or unsupported pytest preflight block test-requested writes; no silent fallback to unverified application.
+- Preserve independent review, exact approval, source hash guards and post-write test; no new model, dependency or permission expansion.
+
 ## 0.25.2 — Independent-review continuation
 
 - Give independent reviewers the full model-specific editor output allowance instead of a fixed 1200 tokens; use up to three eligible reviewer attempts within the existing six-route total budget.

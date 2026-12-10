@@ -339,7 +339,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
     report={"editor_exit":None,"changed_files":[],"status":"blocked",
             "original_files_modified":False,"syntax_checked":False,"tests_executed":False,
             "acceptance":{"status":"not_run"},"patch_replay":{"status":"not_applicable"},
-            "ruff":{"status":"not_applicable"},"reference_files":list(references),
+            "ruff":{"status":"not_applicable"},"schema_contract":{"status":"not_run"},"reference_files":list(references),
             "semantic_review":{"status":"not_requested" if not independent_review else "not_run"},
             "source_hashes":{name:hashlib.sha256(raw).hexdigest() for name,raw in approved.items()}}
     def finish(patch=b""):
@@ -357,6 +357,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
         if isinstance(getattr(router,"health",None),dict):
             try:smart.record_editor_outcome(router.health,models,status,acceptance)
             except OSError:report["editor_statistics_saved"]=False
+    contract_feedback=""
     for round_number in range(1,MAX_EDITOR_ROUNDS+1):
         remaining=MAX_PROCESS_SECONDS-(time.monotonic()-started)
         if stopped():
@@ -366,6 +367,8 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
             break
         if any(read_checked(root,name)!=raw for name,raw in approved.items()):
             raise ValueError("Original source changed during editing; discard the stale proposal.")
+        report.update(changed_files=[],syntax_checked=False,patch_replay={"status":"not_applicable"},
+                      ruff={"status":"not_applicable"},schema_contract={"status":"not_run"})
         cancelled=threading.Event()
         router.stop_requested=lambda:cancelled.is_set() or stopped()
         router.editor_excluded_models=set(excluded)
@@ -397,7 +400,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
             with Gateway(route,lambda:getattr(router,"last_model",""),
                          max_calls=MAX_GATEWAY_CALLS-editor_requests) as gateway:
                 correction=("\nA previous independent attempt produced no usable edit. Re-evaluate the exact task against the supplied source. If a necessary change exists, emit exact SEARCH/REPLACE blocks for it. If the task is already satisfied or needs files not supplied, explain that specifically; do not make a gratuitous edit." if round_number>1 else "")
-                argv=editor_command(executable,home,gateway,names,task+correction,reference_names)
+                argv=editor_command(executable,home,gateway,names,task+correction+contract_feedback,reference_names)
                 timed_out=False
                 with tempfile.TemporaryFile() as output:
                     try:
@@ -484,6 +487,18 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
                 row["outcome"]="patch_replay_failed"
                 report["status"]="blocked"
                 return finish()
+            report["schema_contract"]=quality_tools.schema_contract_regressions(approved,after)
+            if report["schema_contract"]["status"]=="regression":
+                row["outcome"]="schema_contract_regression"
+                row["reason"]="Proposed section registry references absent properties in the imported schema."
+                row["schema_contract"]=report["schema_contract"]
+                report["status"]="blocked"
+                score_round(row["models"],"invalid_edit")
+                # Give a different editor precise deterministic feedback,
+                # using the existing bounded fresh-snapshot retry budget.
+                contract_feedback="\nThe previous edit failed a static contract check: "+json.dumps(
+                    report["schema_contract"]["findings"],ensure_ascii=False)+". Do not add keys absent from the existing imported schema. Choose a valid change within the approved file scope."
+                continue
             report["status"]="proposal"
             if report["ruff"]["status"]=="regression":
                 report["status"]="review_required"
@@ -619,6 +634,9 @@ def resume_review(root,target,task,previous,router=None,event=None,stopped=lambd
         raise ValueError("Saved patch does not exactly match the current source and candidate.")
     replay=quality_tools.verify_patch({target:approved[target]},after,patch)
     ruff=quality_tools.ruff_regressions({target:approved[target]},after)
+    schema=quality_tools.schema_contract_regressions(approved,after)
+    if schema["status"]=="regression":
+        raise ValueError("Saved patch introduces missing schema properties; discard it and request a fresh edit.")
     if replay.get("status")!="passed" or ruff.get("status")!="no_new_critical_diagnostics":
         raise ValueError("Saved patch failed current Git or Ruff verification.")
     if router is None:router=smart.Router("free",0,False,attempts=MAX_REVIEW_ATTEMPTS)
@@ -630,7 +648,7 @@ def resume_review(root,target,task,previous,router=None,event=None,stopped=lambd
     status="stopped" if stopped() else ("proposal" if review["status"]=="no_concerns_reported" else "review_required")
     report={"status":status,"original_files_modified":False,"changed_files":[target],
             "syntax_checked":True,"tests_executed":False,"acceptance":{"status":"not_run"},
-            "patch_replay":replay,"ruff":ruff,"semantic_review":review,
+            "patch_replay":replay,"ruff":ruff,"schema_contract":schema,"semantic_review":review,
             "reference_files":refs,"source_hashes":hashes,"models":models,
             "editor_requests":0,"successful_editor_responses":0,"reused_saved_patch":True,
             "route_attempts":len(attempts),"attempted_models":list(dict.fromkeys(attempts)),
