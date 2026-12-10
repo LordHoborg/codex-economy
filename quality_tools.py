@@ -261,7 +261,11 @@ def _schema_requirements(tree,schemas):
     return required
 
 def _schema_findings(files):
-    trees={name:ast.parse(raw.decode("utf-8")) for name,raw in files.items() if name.endswith(".py")}
+    trees={}
+    for name,raw in files.items():
+        if not name.endswith(".py"):continue
+        try:trees[name]=ast.parse(raw.decode("utf-8"))
+        except (SyntaxError,UnicodeError):continue
     findings=set();checked=set()
     for path,tree in trees.items():
         schemas=_imported_schemas(path,tree,trees)

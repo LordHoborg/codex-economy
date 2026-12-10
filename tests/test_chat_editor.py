@@ -53,7 +53,7 @@ class ChatEditorTests(unittest.TestCase):
         return True
 
     def run_fixture(self,**kwargs):
-        options={"pilot":self.candidate,"approve":self.approve}
+        options={"pilot":self.candidate,"approve":self.approve,"preflight":lambda *a:{"status":"passed","baseline":"failed_or_incomplete"}}
         options.update(kwargs)
         return chat_editor.run(self.chat,self.task,self.scope,"main.py",**options)
 
@@ -119,9 +119,61 @@ class ChatEditorTests(unittest.TestCase):
         (self.root/"test_main.py").unlink()
         result=self.run_fixture()
         self.assertEqual(result["status"],"blocked",result)
-        self.assertTrue(result["steps"][0]["verified"])
-        self.assertIn("Behavioral test: not_run",result["answer"])
-        self.assertIsNone(self.approvals[0]["test_argv"])
+        self.assertEqual(result["steps"],[])
+        self.assertIn("No matching authorized test",result["answer"])
+        self.assertEqual(self.approvals,[])
+        self.assertIn(b"answer = 1",(self.root/"main.py").read_bytes())
+
+    def test_failed_isolated_candidate_never_touches_original(self):
+        def preflight(root,before,after,test):
+            self.assertEqual(len(self.approvals),1)
+            self.assertEqual((root/"main.py").read_bytes(),before["main.py"])
+            self.assertIn(b"answer = LIMIT",after["main.py"])
+            return {"status":"failed","baseline":"passed","reason":"Fixture regression"}
+        result=self.run_fixture(preflight=preflight)
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertEqual(result["steps"],[])
+        self.assertIn("Isolated pre-apply test: failed",result["answer"])
+        self.assertIn(b"answer = 1",(self.root/"main.py").read_bytes())
+
+    def test_unavailable_isolated_test_never_touches_original(self):
+        result=self.run_fixture(preflight=lambda *args:{"status":"unavailable","reason":"Fixture missing image"})
+        self.assertEqual(result["status"],"blocked",result)
+        self.assertEqual(result["steps"],[])
+        self.assertIn("Fixture missing image",result["answer"])
+        self.assertIn(b"answer = 1",(self.root/"main.py").read_bytes())
+
+    def test_preapply_uses_original_test_snapshot_and_checks_both_versions(self):
+        test=chat_editor.test_for(self.root,"main.py",self.task,self.scope)
+        before={n:(self.root/n).read_bytes() for n in ("main.py","contract.py")}
+        after={"main.py":before["main.py"].replace(b"answer = 1",b"answer = LIMIT")}
+        calls=[]
+        class Gate:
+            def __init__(self,root,names,local_only=False):
+                self.tests={names[0]:{"sha256":test["sha256"]}}
+                if not local_only:raise AssertionError("Must use a verified local engine")
+            def check(self,edits,records):
+                calls.append((edits,records))
+                if not edits:raise chat_editor.verification.AcceptanceFailure("Baseline fails")
+        with patch.object(chat_editor.verification,"PythonGate",Gate):
+            result=chat_editor.preapply_test(self.root,before,after,test)
+        self.assertEqual(result,{"status":"passed","baseline":"failed_or_incomplete"})
+        self.assertEqual(len(calls),2)
+        self.assertEqual(calls[0][0],{})
+        self.assertIn("answer = LIMIT",calls[1][0]["main.py"])
+        self.assertEqual((self.root/"main.py").read_bytes(),before["main.py"])
+
+    @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_DOCKER_TEST")=="1","optional real local Docker gate")
+    def test_real_docker_preapply_pass_and_regression_without_original_write(self):
+        test=chat_editor.test_for(self.root,"main.py",self.task,self.scope)
+        before={n:(self.root/n).read_bytes() for n in ("main.py","contract.py")}
+        after={"main.py":before["main.py"].replace(b"answer = 1",b"answer = LIMIT")}
+        result=chat_editor.preapply_test(self.root,before,after,test)
+        self.assertEqual(result,{"status":"passed","baseline":"failed_or_incomplete"},result)
+        bad={"main.py":before["main.py"].replace(b"answer = 1",b"answer = 3")}
+        result=chat_editor.preapply_test(self.root,before,bad,test)
+        self.assertEqual(result["status"],"failed",result)
+        self.assertEqual((self.root/"main.py").read_bytes(),before["main.py"])
 
     def test_failed_or_zero_test_result_is_not_completion(self):
         (self.root/"test_main.py").write_bytes(
@@ -154,7 +206,7 @@ class ChatEditorTests(unittest.TestCase):
         app=desktop.Application()
         app.dispatch({"action":"agent-scope-save","id":self.chat["id"],"scope":self.saved,"confirm":True})
         actual=chat_editor.run
-        def run(*args,**kwargs):return actual(*args,**kwargs,pilot=self.candidate)
+        def run(*args,**kwargs):return actual(*args,**kwargs,pilot=self.candidate,preflight=lambda *a:{"status":"passed"})
         with patch.object(chat_editor,"run",side_effect=run),patch.object(app,"_approve_chat_patch",side_effect=lambda i,s,d,stopped:self.approve(d)),patch.object(agent_runtime,"run",side_effect=AssertionError("Native discovery must not run")):
             result=app.dispatch({"action":"chat","id":self.chat["id"],"task":self.task})
         self.assertEqual(result["status"],"done",result)
@@ -221,7 +273,7 @@ class ChatEditorTests(unittest.TestCase):
         def resume_pilot(*args,**kwargs):
             return aider_pilot.resume_review(*args,**kwargs,router=router)
         def run(*args,**kwargs):
-            return actual(*args,**kwargs,pilot=lambda *a,**k:self.fail("Must not regenerate"),resume_pilot=resume_pilot)
+            return actual(*args,**kwargs,pilot=lambda *a,**k:self.fail("Must not regenerate"),resume_pilot=resume_pilot,preflight=lambda *a:{"status":"passed"})
         with patch.object(chat_editor,"run",side_effect=run),patch.object(app,"_approve_chat_patch",side_effect=lambda i,s,d,stopped:self.approve(d)),patch.object(agent_runtime,"run",side_effect=AssertionError("No native discovery")):
             result=app.dispatch({"action":"chat","id":self.chat["id"],"task":"continue"})
         self.assertEqual(result["status"],"done",result)
@@ -251,7 +303,7 @@ class ChatEditorTests(unittest.TestCase):
         actual=chat_editor.run
         def real_pilot(*args,**kwargs):
             return aider_pilot.run_pilot(*args,**kwargs,executable=shutil.which("aider"),router=FixtureRouter())
-        def run(*args,**kwargs):return actual(*args,**kwargs,pilot=real_pilot)
+        def run(*args,**kwargs):return actual(*args,**kwargs,pilot=real_pilot,preflight=lambda *a:{"status":"passed"})
         app=desktop.Application()
         app.dispatch({"action":"agent-scope-save","id":self.chat["id"],"scope":self.saved,"confirm":True})
         with patch.object(chat_editor,"run",side_effect=run),patch.object(app,"_approve_chat_patch",side_effect=lambda i,s,d,stopped:self.approve(d)),patch.object(agent_runtime,"run",side_effect=AssertionError("No native discovery")):

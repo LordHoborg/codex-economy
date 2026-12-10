@@ -367,6 +367,8 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
             break
         if any(read_checked(root,name)!=raw for name,raw in approved.items()):
             raise ValueError("Original source changed during editing; discard the stale proposal.")
+        report.update(changed_files=[],syntax_checked=False,patch_replay={"status":"not_applicable"},
+                      ruff={"status":"not_applicable"},schema_contract={"status":"not_run"})
         cancelled=threading.Event()
         router.stop_requested=lambda:cancelled.is_set() or stopped()
         router.editor_excluded_models=set(excluded)

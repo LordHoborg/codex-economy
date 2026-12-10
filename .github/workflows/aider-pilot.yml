@@ -6,6 +6,7 @@ on:
       - chat_editor.py
       - tests/test_chat_editor.py
       - quality_tools.py
+      - verification.py
       - tests/test_quality_tools.py
       - tests/test_aider_pilot.py
       - .github/workflows/aider-pilot.yml
@@ -16,6 +17,7 @@ on:
       - chat_editor.py
       - tests/test_chat_editor.py
       - quality_tools.py
+      - verification.py
       - tests/test_quality_tools.py
       - tests/test_aider_pilot.py
       - .github/workflows/aider-pilot.yml
@@ -51,6 +53,7 @@ jobs:
         run: |
           docker pull python:3.12-slim
           python -m unittest discover -s tests -p test_aider_pilot.py -v
+          python -m unittest discover -s tests -p test_chat_editor.py -v
         env:
           ECONOMY_AIDER_REAL_TEST: '1'
           ECONOMY_AIDER_DOCKER_TEST: '1'
