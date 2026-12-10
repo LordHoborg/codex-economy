@@ -643,7 +643,7 @@ def codex_complete(candidate, prompt):
             raise Unavailable("Codex returned no usable output", 300, True)
         return res.stdout[:economy.MAX_RESPONSE]
 
-def complete(candidate, prompt, output_tokens, images=None, allow_partial=False, action_json=False):
+def complete(candidate, prompt, output_tokens, images=None, allow_partial=False, action_json=False, reasoning_effort=None):
     p = candidate.provider
     if images and (not candidate.vision or p.name not in ("openrouter","groq")):
         raise Unavailable("This model does not support image inputs")
@@ -678,6 +678,8 @@ def complete(candidate, prompt, output_tokens, images=None, allow_partial=False,
         body["messages"][-1]["content"]=[{"type":"text","text":prompt}]+[{"type":"image_url","image_url":{"url":img}} for img in images]
     if p.billing == "catalog":
         body["provider"] = {"max_price": {"prompt": 0, "completion": 0}, "data_collection": "deny"}
+    if reasoning_effort:
+        body["reasoning_effort"] = reasoning_effort
     if action_json and p.name=="groq" and candidate.model in GROQ_JSON_MODE:
         body["response_format"]={"type":"json_object"}
         body["reasoning_effort"]="none" if candidate.model=="qwen/qwen3.8-27b" else "low"
@@ -1049,6 +1051,10 @@ class Router:
                         from streaming import stream_complete
                         answer=stream_complete(c,request_prompt,request_output,lambda _:check_stop(),
                                                strict_editor=True,stopped=getattr(self,"stop_requested",lambda:False))
+                    elif c.provider.name == "cloudflare" and c.model == "@cf/openai/gpt-oss-20b":
+                        # The default reasoning budget can exhaust the output
+                        # allowance before Aider receives any edit blocks.
+                        answer=complete(c,request_prompt,request_output,reasoning_effort="low")
                     else:
                         answer=complete(c,request_prompt,request_output)
                 elif images:

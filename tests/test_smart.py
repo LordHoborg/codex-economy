@@ -102,6 +102,19 @@ class SmartTests(unittest.TestCase):
         router.editor_mode=False
         with self.assertRaises(ValueError):router.run("Edit source",output_tokens=8192)
 
+    def test_cloudflare_gpt_oss_editor_uses_low_reasoning(self):
+        provider = smart.Provider("cloudflare", "https://example.test", "", "verified-free",
+                                  private=True, verified_until=str(dt.date.today()))
+        model = smart.Candidate(provider, "@cf/openai/gpt-oss-20b")
+        router = smart.Router("free", 0, False, attempts=1)
+        router.editor_mode = True
+        response = {"choices": [{"finish_reason": "stop", "message": {"content": "edit"}}]}
+        with patch.object(router, "candidates", return_value=[model]), patch.object(smart, "transport", return_value=response) as send:
+            self.assertEqual(router.run("Edit source", output_tokens=8192), "edit")
+            body = send.call_args.args[2]
+        self.assertEqual(body["reasoning_effort"], "low")
+        self.assertEqual(body["max_tokens"], smart.MAX_OUTPUT)
+
     def test_editor_ranking_uses_patch_and_test_outcomes_separately_from_api_health(self):
         r=smart.Router("free",0,False,attempts=1)
         first=candidate("first",private=True)

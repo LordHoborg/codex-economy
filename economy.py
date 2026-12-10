@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -52,7 +53,15 @@ def atomic_write(path, value):
             stream.write(value)
         if path.exists():
             os.chmod(temp, path.stat().st_mode & 0o777)
-        os.replace(temp, path)
+        # Windows scanners and readers can briefly lock a receipt during replace.
+        for delay in (0.01, 0.04, 0.12, None):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError as exc:
+                if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                time.sleep(delay)
     finally:
         if os.path.exists(temp):
             os.unlink(temp)

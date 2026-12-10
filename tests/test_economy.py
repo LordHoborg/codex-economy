@@ -10,6 +10,22 @@ import economy
 import smart
 
 class EconomyTests(unittest.TestCase):
+    def test_atomic_write_retries_a_transient_windows_replace_lock(self):
+        error = PermissionError("locked")
+        error.winerror = 5
+        replace = os.replace
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "receipt.json"
+            path.write_text("before", encoding="utf-8")
+            def replace_after_lock(source, destination):
+                if swap.call_count == 1:
+                    raise error
+                replace(source, destination)
+            with patch.object(os, "replace", side_effect=replace_after_lock) as swap, patch.object(economy.time, "sleep"):
+                economy.atomic_write(path, "after")
+            self.assertEqual(swap.call_count, 2)
+            self.assertEqual(path.read_text(encoding="utf-8"), "after")
+
     def test_policy_roundtrip(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "AGENTS.md"

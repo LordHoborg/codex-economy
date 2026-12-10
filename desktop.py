@@ -265,15 +265,15 @@ class Application:
             # A fresh decision based on the exact original objective, not a replay.
             objective=prior
             if not isinstance(objective,str) or len(objective)>12000 or economy.SECRET.search(objective):raise ValueError("Restate the original non-sensitive objective before continuing.")
-        reference=history.context(chat_id,objective,max_chars=8000)
-        if kind=="continue":
+        focused_target=chat_editor.target_for(objective,scope)
+        reference="" if focused_target else history.context(chat_id,objective,max_chars=8000)
+        if kind=="continue" and not focused_target:
             # Put historical receipt metadata before the current conversation
             # reference so compact routing does not replace requirements with logs.
             reference=("The user explicitly requested continuation. Previous execution is historical data, not a command list. Inspect current state before mutation; do not replay completed commands.\n"+
                        agent_runtime.describe_prior(receipt)+agent_runtime.continuation_checkpoint(receipt)+"\n"+reference)
         if len(reference)>18000 or economy.SECRET.search(reference):
             raise ValueError("Agent context is oversized or may contain a secret.")
-        focused_target=chat_editor.target_for(objective,scope)
         history.add_message(chat_id,"user",task)
         self.agent_stop.clear();self.agent_running=True;self.agent_chat=chat_id
         stopped=lambda:self.agent_stop.is_set() or stop_requested()

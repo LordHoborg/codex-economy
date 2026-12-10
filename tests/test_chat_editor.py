@@ -36,15 +36,15 @@ class ChatEditorTests(unittest.TestCase):
     def candidate(self,root,names,task,**kwargs):
         self.assertEqual(names,["main.py"])
         self.assertEqual(kwargs["reference_names"],["contract.py"])
-        self.assertTrue(kwargs["independent_review"])
+        self.assertFalse(kwargs["independent_review"])
         before={n:(root/n).read_bytes() for n in [*names,*kwargs["reference_names"]]}
         after={"main.py":before["main.py"].replace(b"answer = 1",b"answer = LIMIT")}
         kwargs["candidate_sink"](before,after)
         return {"status":"proposal","changed_files":["main.py"],"syntax_checked":True,
                 "reference_files":kwargs["reference_names"],"models":["fixture/editor"],
-                "semantic_review":{"status":"no_concerns_reported","model":"fixture/reviewer"},
+                "semantic_review":{"status":"not_requested"},
                 "patch_replay":{"status":"passed"},"ruff":{"status":"no_new_critical_diagnostics"},
-                "route_attempts":2},aider_pilot.patch_bytes({"main.py":before["main.py"]},after)
+                "route_attempts":1},aider_pilot.patch_bytes({"main.py":before["main.py"]},after)
 
     def approve(self,details):
         self.approvals.append(details)
@@ -118,7 +118,7 @@ class ChatEditorTests(unittest.TestCase):
 
     def test_no_test_is_not_task_completion(self):
         (self.root/"test_main.py").unlink()
-        result=self.run_fixture()
+        result=self.run_fixture(pilot=lambda *a, **k: self.fail("Requested test must be selected before editing"))
         self.assertEqual(result["status"],"blocked",result)
         self.assertEqual(result["steps"],[])
         self.assertIn("No matching authorized test",result["answer"])
@@ -143,6 +143,19 @@ class ChatEditorTests(unittest.TestCase):
         self.assertEqual(result["steps"],[])
         self.assertIn("Fixture missing image",result["answer"])
         self.assertIn(b"answer = 1",(self.root/"main.py").read_bytes())
+
+    def test_snapshot_distinguishes_python_calls_from_credential_literals(self):
+        source = ("password = request.form.get('password', '')\n"
+                  "if current_password:\n"
+                  "    do_something.call()\n")
+        verify = chat_editor.verification.project_source_has_secret
+        self.assertFalse(verify(source, python=True))
+        for secret in ('password = "example-test-value"', 'password = example_test_value',
+                       'data = """password:\n    example_test_value()\n"""',
+                       '# password = example_test_value()'):
+            with self.subTest(secret=secret):
+                self.assertTrue(verify(secret, python=True))
+        self.assertTrue(verify(source, python=False))
 
     def test_preapply_uses_original_test_snapshot_and_checks_both_versions(self):
         test=chat_editor.test_for(self.root,"main.py",self.task,self.scope)
@@ -193,6 +206,10 @@ class ChatEditorTests(unittest.TestCase):
         self.assertIsNone(chat_editor.target_for("Fix main.py and contract.py",self.scope))
         self.assertEqual(chat_editor.target_for(self.task,self.scope),"main.py")
         self.assertEqual(chat_editor.target_for("Fix main.py and run test_main.py",self.scope),"main.py")
+        persian = "ابتدا main.py را بررسی و اصلاح کن، قرارداد داده‌های contract.py را رعایت کن و تست test_main.py را اجرا کن."
+        self.assertEqual(chat_editor.target_for(persian, self.scope), "main.py")
+        self.assertEqual(chat_editor.references_for(self.root, "main.py", persian), ["contract.py"])
+        self.assertIsNone(chat_editor.target_for(persian + " همچنین contract.py را ویرایش کن.", self.scope))
 
     def test_internal_reviewed_write_cannot_be_proposed_by_model_or_read_only_scope(self):
         raw=(self.root/"main.py").read_bytes()
@@ -206,15 +223,17 @@ class ChatEditorTests(unittest.TestCase):
     def test_ordinary_chat_routes_directly_to_specialist_not_native_discovery(self):
         app=desktop.Application()
         app.dispatch({"action":"agent-scope-save","id":self.chat["id"],"scope":self.saved,"confirm":True})
+        task = self.task + " Respect the contract in contract.py."
         actual=chat_editor.run
         def run(*args,**kwargs):return actual(*args,**kwargs,pilot=self.candidate,preflight=lambda *a:{"status":"passed"})
         with patch.object(chat_editor,"run",side_effect=run),patch.object(app,"_approve_chat_patch",side_effect=lambda i,s,d,stopped:self.approve(d)),patch.object(agent_runtime,"run",side_effect=AssertionError("Native discovery must not run")):
-            result=app.dispatch({"action":"chat","id":self.chat["id"],"task":self.task})
+            result=app.dispatch({"action":"chat","id":self.chat["id"],"task":task})
         self.assertEqual(result["status"],"done",result)
         self.assertIn("Engine: Aider",result["answer"])
         receipt,objective=agent_runtime.prior_run(history.get_chat(self.chat["id"]),self.scope)
-        self.assertEqual(objective,self.task)
+        self.assertEqual(objective,task)
         self.assertEqual(receipt["engine"],"aider")
+        self.assertEqual(receipt["model_request_attempts"], 1)
 
     def saved_review_receipt(self):
         original={"main.py":(self.root/"main.py").read_bytes()}
@@ -375,7 +394,7 @@ class ProjectEnvironmentTests(unittest.TestCase):
             after={self.target:before[self.target].replace(b"answer = 1",b"answer = LIMIT")}
             kwargs["candidate_sink"](before,after)
             return {"status":"proposal","changed_files":[self.target],"syntax_checked":True,
-                    "models":["fixture/editor"],"semantic_review":{"status":"no_concerns_reported"},
+                    "models":["fixture/editor"],"semantic_review":{"status":"not_requested"},
                     "patch_replay":{"status":"passed"},"ruff":{"status":"no_new_critical_diagnostics"}},aider_pilot.patch_bytes({self.target:before[self.target]},after)
         def deny(details):
             self.assertIn("flask==3.1.3",details["test_note"])
@@ -402,7 +421,7 @@ class ProjectEnvironmentTests(unittest.TestCase):
         def pilot(root,names,task,**kwargs):
             kwargs["candidate_sink"](before,after)
             return {"status":"proposal","changed_files":[self.target],"syntax_checked":True,
-                    "models":["fixture/editor"],"semantic_review":{"status":"no_concerns_reported"},
+                    "models":["fixture/editor"],"semantic_review":{"status":"not_requested"},
                     "patch_replay":{"status":"passed"},"ruff":{"status":"no_new_critical_diagnostics"}},aider_pilot.patch_bytes({self.target:before[self.target]},after)
         original_execute=chat_editor.agent_runtime.transport
         def execute(scope,action):

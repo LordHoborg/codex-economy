@@ -1,11 +1,13 @@
 """Optional Docker-based acceptance gate for selected Python files."""
 import hashlib
+import io
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
+import tokenize
 import uuid
 
 import economy
@@ -119,6 +121,35 @@ PROJECT_EXCLUDED={"data","uploads","media","backups","logs","dist","build","vend
 BASE_IMAGE="python:3.12-slim"
 PIN=re.compile(r"([A-Za-z0-9][A-Za-z0-9_.-]{0,80})==([0-9][A-Za-z0-9.!+_-]{0,60})")
 
+def project_source_has_secret(text, python):
+    matches = list(economy.SECRET.finditer(text))
+    if not matches or not python:
+        return bool(matches)
+    try:
+        tokens = {tok.start: tok for tok in tokenize.generate_tokens(io.StringIO(text).readline)}
+    except (SyntaxError, tokenize.TokenError):
+        return True
+
+    def token_at(offset):
+        line = text.count("\n", 0, offset) + 1
+        start = text.rfind("\n", 0, offset) + 1
+        return tokens.get((line, offset - start))
+
+    for match in matches:
+        # A dotted function call is executable source, not a credential
+        # literal. Token positions keep the exemption out of strings/comments.
+        call = re.fullmatch(r"[a-z_]+\s*([=:])\s*([a-z_]\w*(?:\.[a-z_]\w*)*)", match[0], re.I)
+        if not call:
+            return True
+        separator = token_at(match.start() + call.start(1))
+        value = token_at(match.start() + call.start(2))
+        paren = token_at(match.end())
+        if not (separator and separator.type == tokenize.OP and separator.string == call[1]
+                and value and value.type == tokenize.NAME and paren and paren.string == "("):
+            return True
+    return False
+
+
 def read_project_file(root,name):
     root=Path(root).resolve(strict=True)
     path=workspace.safe_path(root,name)
@@ -135,7 +166,8 @@ def read_project_file(root,name):
     if len(raw)>PROJECT_FILE_LIMIT or b"\0" in raw:raise ValueError("Project test input exceeds its local text limit.")
     try:text=raw.decode("utf-8")
     except UnicodeError:raise ValueError("Project test input is not UTF-8.") from None
-    if economy.SECRET.search(text):raise ValueError("Possible secret detected in a project test input.")
+    if project_source_has_secret(text, path.suffix.lower() == ".py"):
+        raise ValueError(f"Possible secret detected in project test input: {name}")
     return raw
 
 def pinned_requirements(raw):

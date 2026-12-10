@@ -18,31 +18,61 @@ import economy
 import quality_tools
 import verification
 
+PYTHON_PATH = re.compile(
+    r"(?<![\w./\\:-])(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py(?![\w./\\:-])", re.I)
+REFERENCE_CLAUSE = re.compile(
+    r"(?:^|[\n;,،.!?])\s*(?:(?:respect|follow|preserve|use) (?:the )?"
+    r"(?:existing )?(?:schema|contract) (?:in|from|of)|"
+    r"قرارداد(?:\s+داده[‌ -]?های)?|(?:read-only )?references?)\s*[:：]?\s*`?$", re.I)
+
+def reference_mentions(task):
+    return {match[0] for match in PYTHON_PATH.finditer(task)
+            if REFERENCE_CLAUSE.search(task[:match.start()])}
+
+def named_dependencies(names, rows):
+    selected = set()
+    for name in names:
+        matches = [row["path"] for row in rows
+                   if row["path"] == name or PurePosixPath(row["path"]).name == name]
+        if len(matches) != 1:
+            raise ValueError("A named reference must match one direct local import of the edit target.")
+        selected.add(matches[0])
+    return selected
+
 def target_for(task,scope):
     if scope.get("kind")!="local" or not scope.get("write") or not scope.get("pinned") or not agent_runtime.task_requests_change(task):
         return None
-    # Tests explicitly named in the task are separate from the edit target.
-    paths=literal_python_paths(task)
-    editable=[p for p in paths if not PurePosixPath(p).name.startswith("test_")]
+    editable = set()
+    for match in PYTHON_PATH.finditer(task):
+        name = match[0]
+        if PurePosixPath(name).name.startswith("test_"):
+            continue
+        if not REFERENCE_CLAUSE.search(task[:match.start()]):
+            editable.add(name)
     if len(editable)!=1:return None
+    target = editable.pop()
     try:
         root=Path(scope["root"]).resolve(strict=True)
         if root!=Path(scope["root"]):return None
         # A missing target belongs to the existing creation workflow. An
         # existing supported target stays on the specialist path even if the
         # editor is missing or the source cannot be shared.
-        aider_pilot.checked_file(root,editable[0])
+        aider_pilot.checked_file(root,target)
     except (ValueError,OSError):return None
-    return editable[0]
+    return target
 
 def literal_python_paths(task):
-    return list(dict.fromkeys(re.findall(
-        r"(?<![\w./\\:-])(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py(?![\w./\\:-])",task,re.I)))
+    return list(dict.fromkeys(PYTHON_PATH.findall(task)))
 
 def references_for(root,target,task):
     _,originals=aider_pilot.source_snapshot(root,[target])
     chosen=[];total=sum(map(len,originals.values()))
     rows=aider_pilot.dependency_candidates(root,[target])
+    named = named_dependencies(reference_mentions(task), rows)
+    if named:
+        selected = sorted(named)
+        aider_pilot.source_snapshot(root,[target,*selected])
+        return selected
     # Schemas/contracts first, then persistence and transport helpers. Only
     # direct imports, not arbitrary paths suggested by a model.
     def rank(row):
@@ -225,6 +255,13 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
         if not execute(scope,{"op":"probe"}).get("ok"):raise ValueError("Linked project changed; relink it.")
         root,_=aider_pilot.source_snapshot(scope["root"],[target])
         test=test_for(root,target,task,scope)
+        if task_requests_test(task) and not test:
+            report["preapply_test"]={"status":"unavailable","reason":"No authorized unambiguous existing test selected."}
+            reason="No matching authorized test was found. Name an existing test_*.py file in the task."
+            return finish()
+        resuming_review = can_resume_review(resume,chat,task,scope,target)
+        references = (resume["editor_report"]["reference_files"] if resuming_review
+                      else references_for(root,target,task))
         if test and (root/"requirements.txt").exists():
             if test["argv"][1:3]!=["-m","unittest"]:
                 raise ValueError("The project dependency environment currently supports unittest only.")
@@ -234,17 +271,15 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
                 raise ValueError("Selected test changed during project test planning.")
         captured=[]
         def capture(before,after):captured.append((before,after))
-        if can_resume_review(resume,chat,task,scope,target):
+        if resuming_review:
             previous=resume["editor_report"]
-            references=previous["reference_files"]
             receipt["resumed_from"]=resume["id"]
             save()
             report,patch=resume_pilot(root,target,task,previous,event=event,stopped=stopped,candidate_sink=capture)
         else:
-            references=references_for(root,target,task)
             event("context","Aider: focused chat edit with read-only dependencies")
             report,patch=pilot(root,[target],task,event=event,reference_names=references,
-                               independent_review=True,stopped=stopped,candidate_sink=capture)
+                               independent_review=not test,stopped=stopped,candidate_sink=capture)
         diagnostics=report.pop("editor_diagnostics",[])
         receipt["review_findings"]=[str(x)[:600] for d in diagnostics if isinstance(d,dict)
                                      for x in d.get("review_findings",[]) if isinstance(x,str)][:8]
@@ -254,7 +289,8 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
         if report.get("schema_contract",{}).get("status")=="regression":
             reason="Proposed edit introduces missing schema properties; original source remains unchanged."
             return finish()
-        if (report.get("status")!="proposal" or report.get("semantic_review",{}).get("status")!="no_concerns_reported"
+        required_review = "no_concerns_reported" if resuming_review or not test else "not_requested"
+        if (report.get("status")!="proposal" or report.get("semantic_review",{}).get("status")!=required_review
             or report.get("patch_replay",{}).get("status")!="passed"
             or report.get("ruff",{}).get("status")!="no_new_critical_diagnostics"
             or report.get("syntax_checked") is not True or report.get("changed_files")!=[target]
@@ -270,7 +306,7 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
                   and report.get("ruff",{}).get("status")=="no_new_critical_diagnostics" and patch):
                 reason="Saved patch passed local checks, but independent review is unavailable. Original source was not changed. Send 'continue' in this chat to retry only review of the saved patch."
             else:
-                reason="No candidate passed the editing, Git, Ruff and independent-review gates. Original source was not changed."
+                reason="No candidate passed the required edit checks. Original source was not changed."
             reason+=" No fallback to the discovery agent."
             return finish()
         before,after=captured[0]
@@ -281,10 +317,6 @@ def run(chat,task,scope,target,approve,event=lambda *_:None,stopped=lambda:False
         report["schema_contract"]=quality_tools.schema_contract_regressions(before,after)
         if report["schema_contract"]["status"]=="regression":
             reason="Proposed edit introduces missing schema properties; original source remains unchanged."
-            return finish()
-        if task_requests_test(task) and not test:
-            report["preapply_test"]={"status":"unavailable","reason":"No authorized unambiguous existing test selected."}
-            reason="No matching authorized test was found. Name an existing test_*.py file in the task; original source was not changed."
             return finish()
         # One explicit approval for exact patch and optional command. Nothing
         # model-generated is executed until approval; never approve a new scope.

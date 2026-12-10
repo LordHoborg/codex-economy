@@ -5,24 +5,29 @@ Studio still owns free/local routing, connection-specific private-source
 consent and provider usage accounting. Aider owns the edit format and editing
 of a temporary copy of explicitly selected existing files.
 
-## Focused edits in ordinary chat (0.25.0)
+## Focused edits in ordinary chat
 
 With a linked local project and write access, ask normal chat to fix an existing
 Python file by its project-relative name, optionally requesting tests.
-For example: "Fix studio/ai.py and run tests." The specialized route uses
-Aider directly, selects bounded direct imports as read-only context, and
-requires independent review, syntax checks, Git replay and Ruff checks before
-showing an exact patch for approval in the chat. The approved provider/private
-source scope is unchanged. No source is modified until you approve the patch.
+For example: "Fix studio/ai.py and run tests/test_studio.py. Respect the
+contract in rubric.py." The route sends the task, editable file and named
+direct imports to Aider. When you omit references, it selects bounded local
+imports. It checks syntax, Git replay, Ruff and known schema contracts before
+showing the exact patch for approval.
 
 If a single conventional existing test or an explicit test_*.py is identified
-and authorized by the saved command policy, the approval also displays the
-exact local test command. Test execution uses existing project permissions
-and is not an OS sandbox; dependencies must already be available. The chat
-reports an independently verified file write and observed passing test cases
-separately. A missing test, test failure or unavailable reviewer is not a
-successful task completion. A failed or declined candidate does not restart
-the old inspection loop. All proposal and execution receipts remain local.
+and authorized by the saved command policy, the approval displays the test
+command. The candidate must pass the approved isolated test before Studio
+applies it. For supported Git projects with pinned Python dependencies, Studio
+tests a project snapshot offline in Docker and verifies the applied source
+against that snapshot. The lightweight path also checks the actual project
+with the approved command after applying the tested patch.
+
+The test and exact-diff approval act as the verification gates on this route.
+A task without a requested test still requires independent model review.
+Verified completion requires observed passing tests. If a requested test
+cannot be selected, Studio stops before calling Aider. Proposal and execution
+receipts remain local.
 
 This direct route is intentionally limited to one named existing local Python
 file (up to 32 KB), direct approved dependencies and the existing 48 KB context
