@@ -363,6 +363,25 @@ class AgentRuntimeTests(unittest.TestCase):
         new=self.root/"other";new.mkdir()
         history.update_chat(identifier,str(new),"")
         self.assertIsNone(history.execution_scope(identifier)[0])
+
+    def test_full_selection_survives_save_and_can_be_reused_for_same_project(self):
+        app=desktop.Application()
+        identifier=self.chat["id"]
+        scope={**self.scope,"full_allowed":True,"full_auto":True}
+        save={"action":"agent-scope-save","id":identifier,"scope":scope,"confirm":True}
+        self.assertEqual(app.dispatch({**save,"access":"full"})["access"],"full")
+        self.assertEqual(app.dispatch(save)["access"],"full")
+        other=history.create_chat("Same project",str(self.root))
+        action={"action":"agent-full-reuse","id":other}
+        self.assertTrue(app.dispatch(action)["available"])
+        self.assertEqual(history.execution_access(other),"none")
+        granted=app.dispatch({**action,"confirm":True,"root":str(self.root.resolve())})
+        self.assertEqual(granted["access"],"full")
+        self.assertEqual(granted["scope"]["commands"],[])
+        different=self.root/"other"
+        different.mkdir()
+        other_project=history.create_chat("Different project",str(different))
+        self.assertFalse(app.dispatch({**action,"id":other_project})["available"])
     def test_read_only_never_inherits_commands_or_writes(self):
         app=desktop.Application();identifier=self.chat["id"]
         saved={**self.scope,"ask_commands":True}

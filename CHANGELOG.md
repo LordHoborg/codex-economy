@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.7
+
+- Preserve the selected Full access level when saving the same workspace. Reuse an approved local project in another linked chat with one confirmation.
+- Show the free-only lock beside the mode selector and keep routing availability independent of project access.
+- Accept project workflow briefs up to 24,000 characters.
+
 ## 0.25.6
 
 - Continue staged Smart projects with eligible free models when Codex quota is exhausted, reserved, unavailable, or the approved call count runs out. Record the routing reason in the workflow result and UI.

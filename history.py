@@ -861,13 +861,40 @@ def set_execution_access(identifier,access):
         if access=="full" and not json.loads(row["scope"]).get("full_allowed"):raise ValueError("Approve full terminal access in project settings first.")
         db.execute("UPDATE execution_scopes SET access=? WHERE chat_id=?",(access,identifier))
 
-def save_execution_scope(identifier,scope):
+def reusable_full_scope(identifier):
+    """Find explicit Full access for the same local project only."""
+    with connect() as db:
+        chat=db.execute("SELECT root FROM chats WHERE id=?",(identifier,)).fetchone()
+        if not chat or not chat["root"]:
+            return None
+        for row in db.execute("""SELECT s.scope FROM execution_scopes s JOIN chats c ON c.id=s.chat_id
+                                 WHERE s.chat_id!=? AND s.chat_root=? AND c.root=s.chat_root AND s.access='full'
+                                 ORDER BY s.rowid DESC""",(identifier,chat["root"])):
+            scope=json.loads(row["scope"])
+            if scope.get("kind")=="local" and scope.get("root")==chat["root"] and scope.get("full_allowed"):
+                return {**scope,"commands":[]}
+    return None
+
+def save_execution_scope(identifier,scope,access=None):
     with connect() as db:
         row=db.execute("SELECT root FROM chats WHERE id=?",(identifier,)).fetchone()
         if row is None:raise ValueError("Conversation not found.")
+        current=db.execute("SELECT scope,access FROM execution_scopes WHERE chat_id=? AND chat_root=?",
+                           (identifier,row["root"])).fetchone()
+        default="workspace" if scope["write"] or scope["commands"] or scope.get("ask_commands") else "read"
+        if access is None and current:
+            prior=json.loads(current["scope"])
+            if all(prior.get(key)==scope.get(key) for key in ("kind","target","root","port")):
+                access=current["access"]
+                if (access=="full" and not scope.get("full_allowed")) or (access=="workspace" and default=="read"):
+                    access=default
+        if access is None:
+            access=default
+        if access not in ("none","read","workspace","full") or (access=="full" and not scope.get("full_allowed")):
+            raise ValueError("Selected access is not authorized by these permissions.")
         db.execute("""INSERT INTO execution_scopes(chat_id,revision,scope,chat_root,access) VALUES(?,?,?,?,?)
                       ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,scope=excluded.scope,chat_root=excluded.chat_root,access=excluded.access""",
-                   (identifier,uuid.uuid4().hex,json.dumps(scope,ensure_ascii=False),row["root"],"workspace" if scope["write"] or scope["commands"] or scope.get("ask_commands") else "read"))
+                   (identifier,uuid.uuid4().hex,json.dumps(scope,ensure_ascii=False),row["root"],access))
 
 def revoke_execution_scope(identifier):
     with connect() as db:

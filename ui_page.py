@@ -170,8 +170,8 @@ body[data-page=chat]:has(#composer[hidden]) #status.error{position:static;clip:a
 <main><aside id="sidebar"><button class="primary" id="new">＋ New conversation</button><nav class="nav" aria-label="Workspace navigation"><button data-page="chat" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</button><button data-page="projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>Project & changes</button><button data-page="imports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Import history</button><button data-page="providers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5m8-5v5M6 8h12v4a6 6 0 0 1-12 0zm6 10v3"/></svg>Providers</button><button data-page="integrations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v5m10-5v5M5 8h14v4a7 7 0 0 1-7 7v3"/></svg>Integrations</button><button data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--panel)"/><circle cx="15" cy="17" r="2" fill="var(--panel)"/></svg>Settings & quota</button></nav>
 <div class="sideheading">Conversations <span id="chatCount"></span></div><input id="chatSearch" placeholder="Search conversations" aria-label="Search conversations"><select id="conversation" disabled aria-label="Choose source / account / conversation"></select><label class="muted" style="font-size:11px"><input id="showBranches" type="checkbox"> Show edited branches</label><div id="chatList"></div><div class="row"><button id="refresh" title="Reload Studio conversation list only">Reload chats</button><button class="ghost danger" id="remove" title="Remove only the selected Studio conversation copy; never deletes project files">Remove chat copy</button></div><p class="muted">Local workspace · Free-first</p></aside>
 <section><div class="workspace-head"><div><h2 id="title" dir="auto">Welcome to Economy Studio</h2></div><span class="spacer"></span><span id="routeLabel" class="muted">Free only</span><details id="chatInfo" class="chatInfo" hidden><summary aria-label="Conversation details" title="Conversation details">⋯</summary><div class="chatInfoPanel"><p id="origin" class="muted"></p><p id="chatStatus" class="muted"></p><p id="syncState" class="muted"></p><div id="historyBar" class="row" hidden><span id="historyCoverage" class="muted"></span><button id="olderMessages" hidden>Load earlier messages</button><button id="latestMessages">Latest</button></div><button id="refreshChatHistory" class="ghost" hidden>Refresh original history</button><button id="chatPrivacySettings" class="ghost">Provider permissions</button><div id="nativeContextControls" hidden><button id="previewNativeContext" class="ghost">Review Studio context for Codex</button><textarea id="nativeContextText" rows="6" readonly hidden aria-label="Exact Studio context to transfer"></textarea><button id="transferNativeContext" hidden>Transfer reviewed context</button><p id="nativeContextStatus" class="muted" role="status"></p></div></div></details></div><div id="status" role="status">Starting Economy Studio…</div><div id="agentApproval" class="panel" hidden><h3 id="agentApprovalTitle">Command requires your approval</h3><pre id="agentApprovalText" style="max-height:45vh;overflow:auto;white-space:pre-wrap"></pre><div class="row"><button id="agentApprove" class="primary">Approve once</button><button id="agentDeny">Deny</button></div><p id="agentApprovalNote" class="muted">Review all arguments and any scripts it invokes.</p></div>
-<div id="chatPane" data-pane="chat"><div id="welcome" class="welcome"><p class="muted">YOUR AI WORKSPACE</p><h2>Start where you left off.</h2><p>Connect an existing provider, recover your previous conversations, and continue working on your code. No Codex quota needed.</p><div class="welcome-grid"><button id="welcomeProviders"><strong>Connect a model</strong><span>Use an existing API key or connect a free provider.</span></button><button id="welcomeImport"><strong>Import previous chats</strong><span>Codex, Claude Code and supported exports.</span></button><button id="welcomeNew"><strong>New conversation</strong><span>Start with a clean workspace.</span></button><button id="welcomeProject"><strong>Work on a project</strong><span>Select files and review code changes.</span></button></div><p id="setupHint" class="muted">Checking configured providers…</p></div><div id="transcript" aria-live="polite" hidden></div><pre id="livePreview" hidden></pre><div id="composer" class="composer" hidden><textarea id="task" dir="auto" rows="2" aria-label="Message or coding task" placeholder="Ask a question or describe a coding task…" aria-keyshortcuts="Enter Control+Enter Meta+Enter Shift+Enter"></textarea><div id="chatError" role="alert" hidden></div><div id="failedBar" class="row" hidden><span id="failedLabel" class="muted"></span><button id="failedDetails" class="ghost">Details</button><button id="failedDismiss" class="ghost">Dismiss</button></div><pre id="failedTechnical" hidden></pre><div id="chatQueue" hidden aria-live="polite"><div id="queueHeading" class="muted"></div><div id="queueItems"></div><button id="resumeQueue" class="ghost" hidden>Resume queue</button></div><pre id="nativeResult" hidden></pre><div id="attachmentList"></div><div class="row composerActions"><select id="mode" aria-label="Routing mode"><option value="free">Free only</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select><button id="suggest">▱ Project files</button><button id="openTools">◇ Agent tools</button><select id="agentAccess" aria-label="Project access level" title="Access for the next message"><option value="none">No project</option><option value="read">Read only</option><option value="workspace">Can edit project</option><option value="full">Full access</option></select><button id="openAgent" title="Link or edit project permissions">Link project</button><button id="attach" type="button">＋ Attach</button><input id="attachmentInput" type="file" multiple accept=".txt,.md,.csv,.json,.py,.js,.ts,.html,.css,.xml,.log,.yaml,.yml,.sql,.sh,.png,.jpg,.jpeg" hidden><span class="spacer"></span><button id="retryMessage" hidden>Retry last</button><button id="sendNative" hidden title="Uses the original native Codex thread and its quota">Send via Codex</button><button id="stopChat" class="ghost danger" hidden aria-label="Stop current response">■ Stop</button><button class="primary" id="send">Send ↑</button></div><span id="messageLength" class="srOnly" aria-live="off"></span></div></div>
-<div class="page" data-pane="projects" hidden><div class="page-inner"><h2>Project & changes</h2><p class="page-intro">Link your existing workspace, select relevant files and approve changes before they are written.</p><div class="panel"><label for="projectTask">Coding task</label><textarea id="projectTask" maxlength="12000" placeholder="Describe the change you want to make"></textarea><button id="projectSuggest">Find relevant files</button></div><details open class="panel"><summary>Project workspace and memory</summary>
+<div id="chatPane" data-pane="chat"><div id="welcome" class="welcome"><p class="muted">YOUR AI WORKSPACE</p><h2>Start where you left off.</h2><p>Connect an existing provider, recover your previous conversations, and continue working on your code. No Codex quota needed.</p><div class="welcome-grid"><button id="welcomeProviders"><strong>Connect a model</strong><span>Use an existing API key or connect a free provider.</span></button><button id="welcomeImport"><strong>Import previous chats</strong><span>Codex, Claude Code and supported exports.</span></button><button id="welcomeNew"><strong>New conversation</strong><span>Start with a clean workspace.</span></button><button id="welcomeProject"><strong>Work on a project</strong><span>Select files and review code changes.</span></button></div><p id="setupHint" class="muted">Checking configured providers…</p></div><div id="transcript" aria-live="polite" hidden></div><pre id="livePreview" hidden></pre><div id="composer" class="composer" hidden><textarea id="task" dir="auto" rows="2" aria-label="Message or coding task" placeholder="Ask a question or describe a coding task…" aria-keyshortcuts="Enter Control+Enter Meta+Enter Shift+Enter"></textarea><div id="chatError" role="alert" hidden></div><div id="failedBar" class="row" hidden><span id="failedLabel" class="muted"></span><button id="failedDetails" class="ghost">Details</button><button id="failedDismiss" class="ghost">Dismiss</button></div><pre id="failedTechnical" hidden></pre><div id="chatQueue" hidden aria-live="polite"><div id="queueHeading" class="muted"></div><div id="queueItems"></div><button id="resumeQueue" class="ghost" hidden>Resume queue</button></div><pre id="nativeResult" hidden></pre><div id="attachmentList"></div><div class="row composerActions"><select id="mode" aria-label="Routing mode"><option value="free">Free</option><option value="smart">Smart (free-first)</option><option value="quality">Quality</option></select><button id="quickFreeLock" type="button" class="ghost" aria-pressed="false" title="Allow or block premium model routing">Free-only lock off</button><button id="suggest">▱ Project files</button><button id="openTools">◇ Agent tools</button><select id="agentAccess" aria-label="Project access level" title="Access for the next message"><option value="none">No project</option><option value="read">Read only</option><option value="workspace">Can edit project</option><option value="full">Full access</option></select><button id="openAgent" title="Link or edit project permissions">Link project</button><button id="attach" type="button">＋ Attach</button><input id="attachmentInput" type="file" multiple accept=".txt,.md,.csv,.json,.py,.js,.ts,.html,.css,.xml,.log,.yaml,.yml,.sql,.sh,.png,.jpg,.jpeg" hidden><span class="spacer"></span><button id="retryMessage" hidden>Retry last</button><button id="sendNative" hidden title="Uses the original native Codex thread and its quota">Send via Codex</button><button id="stopChat" class="ghost danger" hidden aria-label="Stop current response">■ Stop</button><button class="primary" id="send">Send ↑</button></div><span id="messageLength" class="srOnly" aria-live="off"></span></div></div>
+<div class="page" data-pane="projects" hidden><div class="page-inner"><h2>Project & changes</h2><p class="page-intro">Link your existing workspace, select relevant files and approve changes before they are written.</p><div class="panel"><label for="projectTask">Coding task</label><textarea id="projectTask" maxlength="24000" placeholder="Describe the change you want to make"></textarea><button id="projectSuggest">Find relevant files</button></div><details open class="panel"><summary>Project workspace and memory</summary>
 <label>Existing project directory on this computer</label><input id="root" placeholder="/path/to/your/existing/project">
 <label>Persistent project notes / handoff (up to 6000 characters)</label><textarea id="notes" maxlength="6000"></textarea>
 <div class="row"><button id="saveWorkspace">Save workspace</button><button id="native">Open original in native CLI</button><button id="refreshNative">Sync from original</button></div>
@@ -268,26 +268,37 @@ let preferenceQueue=Promise.resolve();
 function persist(values){preferenceQueue=preferenceQueue.then(()=>api("save-preferences",{values})).catch(e=>{status("Preferences not saved: "+e.message);});return preferenceQueue;}
 $("theme").onclick=async()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";document.documentElement.dataset.theme=t;await persist({theme:t});};
 function showUsage(open){$("usageDrawer").hidden=!open;$("usageToggle").setAttribute("aria-expanded",String(open));}
+function renderRouting(){
+ const locked=$("freeOnly").checked, projectAgent=!!linkedScope&&agentAccess!=="none";
+ $("mode").disabled=locked;
+ $("mode").title=locked?"Turn off the free-only lock to select Smart or Quality.":projectAgent?"Smart and Quality apply in Project & changes. Send in this linked chat uses the free project agent.":"Model routing mode";
+ $("routeLabel").textContent=locked?(projectAgent?"Free agent · locked":"Free only · locked"):projectAgent?"Free project agent":$("mode").selectedOptions[0].textContent;
+ $("quickFreeLock").textContent=locked?"Free-only lock on":"Free-only lock off";
+ $("quickFreeLock").setAttribute("aria-pressed",String(locked));
+}
 function applyPreferences(p){
  document.documentElement.dataset.theme=p.theme;$("freeOnly").checked=p.free_only;
- $("mode").value=p.free_only?"free":p.mode;$("mode").disabled=p.free_only;
- $("routeLabel").textContent=p.free_only?"Free only · locked":$("mode").selectedOptions[0].textContent;
+ $("mode").value=p.free_only?"free":p.mode;renderRouting();
  $("premiumAllowance").disabled=p.free_only;$("codexSupervisor").disabled=p.free_only;
  if(p.free_only)$("codexSupervisor").checked=false;
  $("contextMode").value=p.context;$("stream").checked=p.stream;$("autoQuota").checked=p.auto_quota;
  $("autoQuota").disabled=p.free_only;showUsage(p.usage_open);
 }
-$("freeOnly").onchange=async()=>{
- const enabled=$("freeOnly").checked;$("freeOnly").disabled=true;
+async function setFreeLock(enabled){
+ $("freeOnly").disabled=$("quickFreeLock").disabled=true;
+ $("freeOnly").checked=enabled;renderRouting();
+ if(enabled){$("premiumAllowance").disabled=true;$("codexSupervisor").disabled=true;}
  try{await preferenceQueue;const p=await api("save-preferences",{values:{free_only:enabled}});applyPreferences(p);const info=await api("list");setBudget(info.premium);}
  catch(e){applyPreferences(await api("preferences"));status(e.message);}
- finally{$("freeOnly").disabled=false;}
-};
+ finally{$("freeOnly").disabled=$("quickFreeLock").disabled=false;}
+}
+$("freeOnly").onchange=()=>setFreeLock($("freeOnly").checked);
+$("quickFreeLock").onclick=()=>setFreeLock(!$("freeOnly").checked);
 $("usageToggle").onclick=async()=>{const open=$("usageDrawer").hidden;showUsage(open);await persist({usage_open:open});if(open)await refreshUsage();};
 $("usageClose").onclick=async()=>{showUsage(false);await persist({usage_open:false});};
 for(const [id,key] of [["contextMode","context"],["stream","stream"],["autoQuota","auto_quota"]])$(id).addEventListener("change",()=>persist({[key]:$(id).type==="checkbox"?$(id).checked:$(id).value}));
 $("welcomeProviders").onclick=()=>navigate("providers");$("welcomeImport").onclick=()=>navigate("imports");$("welcomeProject").onclick=()=>navigate("projects");$("welcomeNew").onclick=()=>$("new").click();
-$("mode").onchange=()=>{$("routeLabel").textContent=$("mode").selectedOptions[0].textContent;persist({mode:$("mode").value});};
+$("mode").onchange=()=>{renderRouting();persist({mode:$("mode").value});if(linkedScope&&agentAccess!=="none"&&$("mode").value!=="free")status("Mode saved for Project & changes. Send uses the free project agent.");};
 $("task").addEventListener("keydown",e=>{
  if(e.key!=="Enter"||e.isComposing||e.keyCode===229)return;
  if(e.ctrlKey||e.metaKey){
@@ -431,7 +442,7 @@ selected=id;fillConversationSelect(id);$("welcome").hidden=true;$("transcript").
 $("chatPrivacySettings").onclick=()=>{$("chatInfo").open=false;navigate("providers");};
 function current(){if(!selected)throw Error("Create or select a conversation on the left first.");return selected;}
 
-function route(){return {id:current(),mode:$("mode").value,public:$("public").checked,live_quota:$("autoQuota").checked,context_mode:$("contextMode").value};}
+function route(){return {id:current(),mode:$("freeOnly").checked?"free":$("mode").value,public:$("public").checked,live_quota:$("autoQuota").checked,context_mode:$("contextMode").value};}
 function bind(id,fn){
  $(id).dataset.queueLock="true";
  $(id).addEventListener("click",async()=>{
@@ -616,7 +627,7 @@ async function scanIntegrations(){
  for(const target of [...new Set([...r.ssh_aliases,...r.ssh_history])]){const o=document.createElement("option");o.value=target;o.textContent=target+(r.ssh_aliases.includes(target)?" · SSH config":" · history only");$("integrationSSH").append(o);$("toolSSH").append(o.cloneNode(true));$("agentTarget").append(o.cloneNode(true));}
  const manualOption=element("option","Enter another SSH host…");manualOption.value="manual";$("agentTarget").append(manualOption);
  if([...$("agentTarget").options].some(o=>o.value===previousAgentTarget))$("agentTarget").value=previousAgentTarget;
- if(!linkedScope&&sshProfiles.length){$("agentRoot").value="";$("agentPort").value="";const distinct=[...new Set(sshProfiles.map(p=>p.target))];$("agentKind").value="ssh";if(distinct.length===1){$("agentTarget").value=distinct[0];applySSHHint();}else{$("sshSuggestion").textContent="Several SSH destinations found in the Codex session. Select the intended server.";}}
+ if(!linkedScope&&!$("agentRoot").value.trim()&&sshProfiles.length){$("agentPort").value="";const distinct=[...new Set(sshProfiles.map(p=>p.target))];$("agentKind").value="ssh";if(distinct.length===1){$("agentTarget").value=distinct[0];applySSHHint();}else{$("sshSuggestion").textContent="Several SSH destinations found in the Codex session. Select the intended server.";}}
  agentFields();
  $("integrationMemory").replaceChildren();
  for(const m of r.memory){const o=document.createElement("option");o.value=m.id;o.textContent=m.label+" · "+m.size+" bytes";$("integrationMemory").append(o);}
@@ -642,8 +653,7 @@ function renderAgentScope(scope,access="none",fill=false,localRoot=""){
  $("openAgent").textContent=scope?"Project access":"Link project";
  $("revokeAgentScope").hidden=!scope;
  $("agentScopeStatus").textContent=scope?"Linked: "+(scope.target||"local")+" · "+scope.root+" · "+(agentAccess==="none"?"No project access selected":agentAccess==="read"?"Read only":(agentAccess==="full"||scope.write)?"file edits allowed":"file edits blocked")+" · "+agentAccess:"Not linked. No file or command access.";
- $("mode").disabled=!!scope&&agentAccess!=="none";$("mode").title=scope?"Linked chat uses free/private routing; focused existing Python edits use Aider directly when eligible. Codex native sends remain separate.":"Model routing mode";
- $("routeLabel").textContent=scope&&agentAccess!=="none"?"Free agent":$("mode").selectedOptions[0].textContent;
+ renderRouting();
  if(fill){
   $("agentKind").value=scope?.kind||"local";$("agentRoot").value=scope?.root||localRoot;
   $("agentWrite").checked=scope?scope.write:true;$("agentFull").checked=!!scope?.full_allowed;$("agentPort").value=scope?.port||"";$("agentManualTarget").value=scope?.manual?scope.target:"";
@@ -659,7 +669,27 @@ $("openAgent").onclick=()=>{if(busy||queueWorking||queueSubmitting)return;if(!li
 $("agentAccess").onchange=async()=>{
  const access=$("agentAccess").value,prior=agentAccess;
  if(accessSaving||busy){$("agentAccess").value=prior;return;}
- if((!linkedScope&&access!=="none")||(access==="full"&&!linkedScope?.full_allowed)){ $("agentAccess").value=prior;if(queueWorking||queueSubmitting){status("Finish the current queue before changing project permissions.");return;}requestedAccess=access;$("openAgent").click();if(access==="full")$("agentFull").checked=true;return;}
+ if((!linkedScope&&access!=="none")||(access==="full"&&!linkedScope?.full_allowed)){
+  $("agentAccess").value=prior;
+  if(queueWorking||queueSubmitting){status("Finish the current queue before changing project permissions.");return;}
+  const id=current();
+  if(access==="full"&&(!linkedScope||linkedScope.kind==="local"&&linkedScope.root===$("root").value)){
+   accessSaving=true;$("agentAccess").disabled=true;
+   try{
+    if(syncPromise)await syncPromise;if(selected!==id)return;
+    const saved=await api("agent-full-reuse",{id});if(selected!==id)return;
+    if(saved.available){
+     if(!confirm("Use the already approved Full access for this local project in this chat?\n"+saved.root))return;
+     const r=await api("agent-full-reuse",{id,root:saved.root,confirm:true});if(selected!==id)return;
+     if(r.available){agentAccess=r.access;renderAgentScope(r.scope,r.access,true);status("Full access is active for this chat.");return;}
+    }
+   }catch(e){if(selected===id)status(e.message);return;}
+   finally{accessSaving=false;$("agentAccess").disabled=false;}
+  }
+  requestedAccess={id,access};$("openAgent").click();
+  if(access==="full"){$("agentFull").checked=true;status("Review & save to activate Full access for this chat.");}
+  return;
+ }
  if(!linkedScope){$("agentAccess").value="none";return;}
  if(access==="full"&&!confirm("Full access allows terminal commands on the selected machine. Ordinary inspection/build/test commands run automatically after authorization; sensitive or unknown commands still require approval. Commands are not sandboxed. Continue?")){$("agentAccess").value=prior;return;}
  const id=current();accessSaving=true;$("agentAccess").disabled=true;
@@ -672,8 +702,9 @@ bind("saveAgentScope",async()=>{
  const scope={kind:$("agentKind").value,target:$("agentKind").value==="ssh"?($("agentTarget").value==="manual"?$("agentManualTarget").value.trim():$("agentTarget").value):"",root:$("agentRoot").value.trim(),write:$("agentWrite").checked,commands,ask_commands:$("agentAskCommands").checked,full_allowed:$("agentFull").checked,full_auto:$("agentFull").checked,manual:$("agentTarget").value==="manual",port:Number($("agentPort").value||0)};
  if(!scope.root)throw Error("Enter the exact project directory.");
  if(!confirm("Save project access for future messages in this conversation until revoked?\nTarget: "+(scope.target||"local computer")+(scope.port?" (port "+scope.port+")":"")+"\nProject: "+scope.root+"\nFile writes: "+(scope.write?"AUTHORIZED":"not authorized")+"\nFull terminal access outside project: "+scope.full_allowed+"\nRecurring exact commands (each may run twice per message):\n"+JSON.stringify(commands,null,2)+"\nAutomatic ordinary commands under Full access: "+scope.full_auto+"\nOther commands require approval: "+(scope.ask_commands||scope.full_allowed)+"\nCommands are not sandboxed. Private tool data can be shared with saved trusted free/local connections. Existing changes may remain if stopped. Continue?"))return;
- const result=await api("agent-scope-save",{id,scope,confirm:true});
- if(selected===id){let access=result.access;if(requestedAccess&&requestedAccess!=="none"){const choice=requestedAccess;requestedAccess="";if(choice!=="full"||result.scope.full_allowed){const a=await api("agent-access-set",{id,access:choice});access=a.access;}}renderAgentScope(result.scope,access,true);navigate("chat");status("Project access saved. Send normally to ask or execute.");$("task").focus();}
+ const accessRequested=requestedAccess?.id===id?requestedAccess.access:scope.full_allowed&&!linkedScope?.full_allowed?"full":null;
+ const result=await api("agent-scope-save",{id,scope,access:accessRequested==="full"&&!scope.full_allowed?null:accessRequested,confirm:true});
+ if(selected===id){requestedAccess="";renderAgentScope(result.scope,result.access,true);navigate("chat");status("Project access saved · "+$("agentAccess").selectedOptions[0].textContent+".");$("task").focus();}
 });
 bind("codingBenchmark",async()=>{
  if(!confirm("Run one bounded live free/local model benchmark using synthetic source and fixed tests in an existing local Docker image? This consumes model quota, but sends no real project source."))return;
@@ -882,7 +913,7 @@ async function sendMessage(retry=false){
  if(busy||queueSubmitting||attachmentReading||loadingChat||accessSaving)return;
  const id=current(),raw=$("task").value,files=retry?[]:attachments.slice(),images=files.filter(f=>f.image).map(f=>f.image);
  const task=retry?pendingTask:(raw.trim()||(!images.length?"":"Describe the attached image."))+files.filter(f=>!f.image).map(f=>"\n\n[Attached text file: "+f.name+"]\n"+f.text+"\n[End attachment]").join("");
- if(linkedScope&&agentAccess!=="none"&&(images.length||retry||Array.from(task).length>12000)){$("chatError").hidden=false;$("chatError").textContent="Workspace agent accepts new text messages up to 12,000 characters; image input and blind retry are not supported. Nothing was sent.";return;}
+ if(linkedScope&&agentAccess!=="none"&&(images.length||retry||Array.from(task).length>12000)){$("chatError").hidden=false;$("chatError").textContent="Workspace agent accepts new text messages up to 12,000 characters. For a longer brief, use Project & changes, which keeps the entire draft. Image input and blind retry are unavailable here.";return;}
  if(!task.trim()||Array.from(task).length>80000){$("chatError").hidden=false;$("chatError").textContent="Enter up to 80,000 characters including text attachments. Nothing was sent or cut.";return;}
  if(linkedScope&&agentAccess==="full"&&!linkedScope.full_auto){
   if(queueWorking||queueSubmitting){status("Finish the current run before upgrading Full access.");return;}

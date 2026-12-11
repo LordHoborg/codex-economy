@@ -368,8 +368,23 @@ class Application:
             if not isinstance(resolved,str) or not resolved:
                 raise ValueError("Workspace did not return a verified directory.")
             scope=agent_runtime.validate_scope({**scope,"root":resolved},c)
-            history.save_execution_scope(chat_id,scope)
+            history.save_execution_scope(chat_id,scope,data.get("access"))
             return {"scope":scope,"access":history.execution_access(chat_id)}
+        if action=="agent-full-reuse":
+            scope=history.reusable_full_scope(chat_id)
+            if not scope:
+                return {"available":False}
+            existing,_=history.execution_scope(chat_id)
+            if existing and (existing["kind"]!="local" or existing["root"]!=scope["root"]):
+                return {"available":False}
+            if data.get("confirm") is not True:
+                return {"available":True,"root":scope["root"]}
+            c=history.get_chat(chat_id)
+            scope=agent_runtime.validate_scope(scope,c)
+            if scope["root"]!=data.get("root") or scope["root"]!=c["root"]:
+                raise ValueError("The local project changed. Review Full access again.")
+            history.save_execution_scope(chat_id,scope,"full")
+            return {"available":True,"scope":scope,"access":"full"}
         if action=="agent-full-upgrade":
             if data.get("confirm") is not True:raise ValueError("Confirm automatic ordinary commands under Full access.")
             scope,revision=history.execution_scope(chat_id)
@@ -377,8 +392,7 @@ class Application:
                 raise ValueError("Project access changed; review the linked machine again.")
             prior=history.execution_access(chat_id)
             scope=agent_runtime.validate_scope({**scope,"full_auto":True},history.get_chat(chat_id))
-            history.save_execution_scope(chat_id,scope)
-            history.set_execution_access(chat_id,prior)
+            history.save_execution_scope(chat_id,scope,prior)
             return {"scope":scope,"access":prior}
         if action=="agent-access-set":
             history.set_execution_access(chat_id,data.get("access"))
@@ -837,8 +851,8 @@ class Application:
                 task=data.get("task","").strip()
                 names,tests=data.get("files",[]),data.get("tests",[])
                 new=data.get("new",[])
-            if not task or len(task)>12000:
-                raise ValueError("Enter a coding task within 12,000 characters.")
+            if not task or len(task)>24000:
+                raise ValueError("Enter a coding task within 24,000 characters.")
             if not all(isinstance(v, list) and all(isinstance(n, str) for n in v) for v in (names, tests, new)):
                 raise ValueError("Select files explicitly.")
             context = saved["context"] if saved else history.context(chat_id, task, max_chars=9000)
@@ -975,8 +989,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except ConnectionError:
+            # The webview can cancel an in-flight reply when changing pages.
+            self.close_connection = True
 
     def json_reply(self, status, data):
         self.reply(status, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
@@ -1050,7 +1068,8 @@ class Handler(BaseHTTPRequestHandler):
             if action=="chat-resume":
                 self.json_reply(200,queue.resume(data.get("id")))
                 return
-            if action in ("get-page","plans","list","workflow-status","providers","provider-directory","connection-list","agent-access-set"):
+            if action in ("get-page","plans","list","workflow-status","providers","provider-directory","connection-list",
+                          "agent-access-set","integrations","tool-list"):
                 self.json_reply(200,self.server.app.dispatch(data))
                 return
             if queue.has_work_items() and action not in ("progress","preferences","save-preferences","usage"):

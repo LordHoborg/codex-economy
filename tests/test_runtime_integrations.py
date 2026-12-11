@@ -250,6 +250,16 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(unlocked["mode"], "quality")
         self.assertTrue(unlocked["auto_quota"])
 
+    def test_project_workflow_keeps_the_full_long_brief(self):
+        app=desktop.Application()
+        brief="a"*13331+" FINAL REQUIREMENT"
+        plan={"root":str(self.workspace),"files":{},"edits":{},"workflow":{}}
+        with patch.object(desktop.workspace,"prepare_multistep",return_value=plan) as prepare:
+            app.dispatch({"action":"project-workflow","id":self.identifier,"task":brief,"files":["main.py"],
+                          "mode":"free","confirm":True})
+        self.assertIn(brief,prepare.call_args.args[1])
+        self.assertTrue(prepare.call_args.kwargs["objective"].startswith(brief))
+
     def test_free_workflow_auto_resume_requires_known_cooldown_and_opt_in(self):
         app=desktop.Application()
         state={"chat_id":self.identifier,"id":"a"*32,"codex":False,"public":False,"phase":"implementation"}
