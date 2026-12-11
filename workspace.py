@@ -253,6 +253,8 @@ def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=Non
                 options["on_event"] = track_route
                 selected.health=smart.load_health()
                 if selected.provider_filter=={"codex"}:
+                    if not selected.premium_left:
+                        raise ValueError("No authorized Codex calls remain")
                     selected.codex_schema=codex_schema
                 if selected.provider_filter=={"codex"} and selected.live_quota:
                     import codex_reader
@@ -283,6 +285,8 @@ def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=Non
                 if "quota reserve reached" in reason else
                 "Codex quota could not be verified. Continuing with free/local models."
                 if "quota could not be verified" in reason else
+                "No authorized Codex calls remain. Continuing with free/local models."
+                if "no authorized codex calls remain" in reason else
                 "Codex could not complete this stage. Continuing with free/local models."
             )
             save(state)
