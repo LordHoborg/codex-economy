@@ -344,7 +344,7 @@ class SmartTests(unittest.TestCase):
         self.assertEqual(state["progress"],[])
         sup=Model([{"approved":False,"reason":"Need a=3"}])
         worker=Model([{"edits":[{"path":"a.py","content":"a=2\n"}]},plan,
-                      {"edits":[{"path":"a.py","content":"a=3\n"}]},
+                      {"replacements":[{"path":"a.py","before":"a=2","after":"a=3"}]},
                       {"approved":True,"reason":"Corrected"}])
         result=workspace.prepare_multistep(root,"Change a",["a.py"],[],sup,worker,checkpoint=state)
         self.assertEqual(result["edits"]["a.py"],"a=3\n")
@@ -372,6 +372,12 @@ class SmartTests(unittest.TestCase):
         self.assertEqual(plan["workflow"]["planner"],"free/model")
         self.assertEqual(plan["workflow"]["reviewer"],"free/model")
         self.assertIn("Codex quota exhausted",plan["workflow"]["routing_notice"])
+
+    def test_workflow_repair_requires_one_exact_matching_block(self):
+        records={"a.py":{"content":"ababa\n","exists":True}}
+        response=json.dumps({"replacements":[{"path":"a.py","before":"aba","after":"replacement"}]})
+        with self.assertRaisesRegex(ValueError,"exactly one block"):
+            workspace.parse_edits(response,records,allow_replacements=True)
 
     def test_workflow_attempt_limit_preserves_staged_checkpoint(self):
         root = Path(self.temp.name)
