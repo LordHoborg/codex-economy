@@ -722,6 +722,10 @@ class AgentRuntimeTests(unittest.TestCase):
         action={"op":"final","status":"done","text":"Done"}
         self.assertTrue(agent_runtime.premature_final(action,task,[{"op":"list"}],0,0))
 
+    def test_persian_handoff_after_file_inspection_is_rejected(self):
+        action = {"op":"final", "status":"blocked", "text":"آیا مایلید با خواندن فایل‌ها شروع کنیم تا لحن را تصحیح کنم؟"}
+        self.assertTrue(agent_runtime.premature_final(action, "لحن را اصلاح کن", [{"op":"read"}], 0, 0))
+
     def test_compact_context_prefers_recent_historical_requirements(self):
         reference="old history "*1000+"RECENT REQUIREMENT: implement strategist"
         prompt=agent_runtime.compact_context("Continue the task",self.scope,{},[],[],reference)
@@ -749,7 +753,12 @@ class AgentRuntimeTests(unittest.TestCase):
             self.assertEqual(diagnosis["status"],"answer")
             self.assertEqual(make.call_count,count)
             self.assertIn("Fixture stopped.",diagnosis["answer"])
-            result=app.dispatch({"action":"chat","id":identifier,"task":"دوباره امتحان کن."})
+            legacy_id = "a" * 32
+            receipt = {"id":legacy_id, "chat":identifier, "status":"blocked", "scope":agent_runtime.validate_scope(self.scope,self.chat),
+                       "objective":"ببین میتونی الان تغییری اعمال کنی؟", "steps":[]}
+            agent_runtime.journal_path(legacy_id).write_text(json.dumps(receipt), encoding="utf-8")
+            history.add_message(identifier, "assistant", "Execution status: blocked\nRun ID: " + legacy_id, "fixture")
+            result=app.dispatch({"action":"chat","id":identifier,"task":"ببین میتونی الان تغییری اعمال کنی؟"})
             self.assertEqual(result["status"],"done",result)
             self.assertIn("CURRENT USER OBJECTIVE:\n"+original,prompts[-1])
             self.assertEqual((self.root/"main.py").read_text(),"answer=1\n")
