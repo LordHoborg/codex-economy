@@ -49,7 +49,7 @@ Only user and assistant text is imported. A stable ID allows repeated imports to
 
 ## Linked local history refresh (0.15)
 
-Studio checks the selected linked local transcript on startup/selection and when its window regains focus, without model inference or native writes. Compatible appended native messages are reconciled conservatively, and Studio-only turns and unsent drafts are retained. The conversation details menu displays sync status and offers manual refresh. Divergent or unavailable history is reported rather than silently merged. Existing format and retention limits apply. This is not a cloud-wide live sync service.
+Studio checks the selected linked transcript on startup, when its window regains focus, and every 12 seconds while the chat is visible and idle. When the local Codex transcript is unavailable, the official reader checks the linked thread roughly every 45–60 seconds. Neither read starts a model turn or writes native history. Compatible appended native messages are reconciled conservatively, and Studio-only turns and unsent drafts are retained. The conversation details menu displays sync status and offers manual refresh. Divergent or unavailable history is reported rather than silently merged. Existing format and retention limits apply.
 
 The reverse direction is not automatic: external-model Studio replies are not guaranteed to appear in the original Codex/Claude UI. Official native resume, reviewed handoff and explicit Send via Codex remain available under their own permissions and quota. App Server model-context injection does not by itself establish visible transcript parity. Never edit original rollout files or native databases to imitate a native turn.
 

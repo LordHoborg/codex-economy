@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.6
+
+- Continue staged Smart projects with eligible free models when Codex quota is exhausted, reserved, unavailable, or the approved call count runs out. Record the routing reason in the workflow result and UI.
+- Use the installed Codex CLI's approval flag ordering and JSON event stream. Record the input and output tokens when the CLI reports them.
+- Refresh a visible linked chat from its local Codex or Claude Code transcript while idle.
+
 ## 0.25.5
 
 - Keep Aider's project-relative paths rooted in the disposable snapshot, including edits to files in nested folders. Deny requests to add or edit unselected files and return a final error when the routing budget is exhausted.

@@ -306,12 +306,24 @@ class SmartTests(unittest.TestCase):
         c=smart.Candidate(smart.Provider("codex","","","subscription"),"default")
         with patch("integrations.codex_executable",return_value="fixture-codex"),patch.object(economy,"quota_status",return_value={"allowed":True}),patch.object(smart.subprocess,"run") as run:
             run.return_value.returncode=0
-            run.return_value.stdout="fixture response"
-            self.assertEqual(smart.codex_complete(c,"Plan only"),"fixture response")
+            run.return_value.stdout="\n".join(map(json.dumps, [
+                {"type":"item.completed","item":{"type":"agent_message","text":"fixture response"}},
+                {"type":"turn.completed","usage":{"input_tokens":20,"output_tokens":8}},
+            ]))
+            reported={}
+            self.assertEqual(smart.codex_complete(c,"Plan only",reported),"fixture response")
+            self.assertEqual(reported,{"input_tokens":20,"output_tokens":8})
             args=run.call_args.args[0]
             self.assertEqual(args[args.index("--sandbox")+1],"read-only")
             self.assertEqual(args[args.index("--ask-for-approval")+1],"never")
+            self.assertLess(args.index("--ask-for-approval"),args.index("exec"))
+            self.assertIn("--json",args)
             self.assertIn('model_provider="openai"',args)
+            run.return_value.returncode=1
+            run.return_value.stdout='{"type":"error","message":"usage limit exceeded"}'
+            run.return_value.stderr=""
+            with self.assertRaisesRegex(smart.Unavailable,"Codex usage limit exhausted"):
+                smart.codex_complete(c,"Plan only",{})
     def test_workflow_checkpoint_resume_and_repair(self):
         root=Path(self.temp.name)
         (root/"a.py").write_text("a=1\n",encoding="utf-8")
@@ -341,6 +353,25 @@ class SmartTests(unittest.TestCase):
         (root/"a.py").write_text("a=99\n",encoding="utf-8")
         with self.assertRaisesRegex(ValueError,"changed since checkpoint"):
             workspace.prepare_multistep(root,"Change a",["a.py"],[],sup,worker,checkpoint=state)
+
+    def test_workflow_falls_back_after_a_live_codex_limit(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        root=Path(self.temp.name)
+        (root/"a.py").write_text("a=1\n",encoding="utf-8")
+        supervisor=SimpleNamespace(run=Mock(side_effect=ValueError("Codex usage limit exhausted")))
+        answers=[{"steps":[{"task":"Update a","files":["a.py"]}]},
+                 {"edits":[{"path":"a.py","content":"a=2\n"}]},
+                 {"approved":True,"reason":"Correct"}]
+        worker=SimpleNamespace(last_model="free/model",
+                               run=lambda *a,validate,**k:validate(json.dumps(answers.pop(0))))
+        state={"allow_free_fallback":True}
+        plan=workspace.prepare_multistep(root,"Change a",["a.py"],[],supervisor,worker,checkpoint=state)
+        supervisor.run.assert_called_once()
+        self.assertEqual(plan["workflow"]["planner"],"free/model")
+        self.assertEqual(plan["workflow"]["reviewer"],"free/model")
+        self.assertIn("Codex quota exhausted",plan["workflow"]["routing_notice"])
 
     def test_workflow_attempt_limit_preserves_staged_checkpoint(self):
         root = Path(self.temp.name)

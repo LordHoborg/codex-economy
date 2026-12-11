@@ -131,3 +131,20 @@ class HistoryRoutingTests(unittest.TestCase):
         with patch.object(history,"native_catalog",return_value=({},"fixture",0)):
             self.assertFalse(history.sync_local_native(identifier)["changed"])
         self.assertEqual(history.get_chat(identifier)["imported"][0]["text"],"Original question")
+
+    def test_auto_sync_uses_official_codex_when_rollout_is_unavailable(self):
+        native_id="f45564f2-4593-4f66-9c17-a06f2a0a9bd3"
+        first={"role":"user","text":"Original question"}
+        second={"role":"assistant","text":"Native answer"}
+        def record(messages):
+            return {**history.make_record("Codex",native_id,str(self.root),messages),"locator":"official:codex"}
+        identifier=history.store_import(record([first]))
+        history.add_message(identifier,"assistant","Studio's answer","fixture/free")
+        with patch.object(history,"native_catalog",return_value=({},"fixture",0)), patch.object(
+                codex_reader,"read_thread",return_value=record([first,second])) as rpc:
+            result=history.sync_local_native(identifier)
+            rpc.assert_called_once_with(native_id)
+        self.assertTrue(result["official"])
+        self.assertTrue(result["changed"])
+        self.assertEqual(history.get_chat(identifier)["imported"][-1]["text"],"Native answer")
+        self.assertEqual(history.get_chat(identifier)["messages"][-1]["text"],"Studio's answer")

@@ -619,7 +619,7 @@ def eligible(candidate, health, public, mode, premium_left, size):
     return all(health.get(k, {}).get("until", 0) <= t
                for k in (candidate.id, "provider:" + p.name))
 
-def codex_complete(candidate, prompt):
+def codex_complete(candidate, prompt, reported_usage, schema=None):
     if not economy.quota_status()["allowed"]:
         raise Unavailable("Codex quota reserve reached", 1800, True)
     from integrations import codex_executable
@@ -630,20 +630,42 @@ def codex_complete(candidate, prompt):
            if not re.search(r"API_KEY|TOKEN|PASSWORD|SECRET", k, re.I)}
     # Empty temporary workspace; never hand external model access to the project.
     with tempfile.TemporaryDirectory() as d:
-        args = [exe, "exec", "--sandbox", "read-only", "--ask-for-approval", "never",
-                "--config", 'model_provider="openai"', "--skip-git-repo-check"]
+        args = [exe, "--ask-for-approval", "never", "exec", "--sandbox", "read-only",
+                "--config", 'model_provider="openai"', "--skip-git-repo-check", "--json"]
+        if schema is not None:
+            path = Path(d) / "response-schema.json"
+            path.write_text(json.dumps(schema), encoding="utf-8")
+            args += ["--output-schema", str(path)]
         if candidate.model != "default":
             args += ["--model", candidate.model]
         try:
-            res = subprocess.run(args + ["-"], cwd=d, input=prompt, text=True,
+            res = subprocess.run(args + ["-"], cwd=d, input=prompt, text=True, encoding="utf-8", errors="replace",
                                  capture_output=True, timeout=120, env=env)
         except (OSError, subprocess.TimeoutExpired):
             raise Unavailable("Codex invocation failed", 300, True) from None
-        if res.returncode or not res.stdout.strip():
+        messages = []
+        for line in res.stdout.splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            if event.get("type") == "item.completed":
+                item = event.get("item") or {}
+                if item.get("type") == "agent_message" and isinstance(item.get("text"), str):
+                    messages.append(item["text"])
+            elif event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
+                reported_usage.update(event["usage"])
+        if res.returncode or not messages:
+            if re.search(r"usage[_ ]limit[_ ]exceeded|hit your usage limit|usage limit (?:reached|exceeded)",
+                         (res.stderr or "") + res.stdout, re.I):
+                raise Unavailable("Codex usage limit exhausted", 1800, True)
             raise Unavailable("Codex returned no usable output", 300, True)
-        return res.stdout[:economy.MAX_RESPONSE]
+        return messages[-1][:economy.MAX_RESPONSE]
 
-def complete(candidate, prompt, output_tokens, images=None, allow_partial=False, action_json=False, reasoning_effort=None):
+def complete(candidate, prompt, output_tokens, images=None, allow_partial=False, action_json=False, reasoning_effort=None,
+             codex_schema=None):
     p = candidate.provider
     if images and (not candidate.vision or p.name not in ("openrouter","groq")):
         raise Unavailable("This model does not support image inputs")
@@ -652,12 +674,13 @@ def complete(candidate, prompt, output_tokens, images=None, allow_partial=False,
     if p.billing == "subscription":
         call=usage.begin(p.name,p.profile,candidate.model)
         state="error"
+        reported_usage={}
         try:
-            answer=codex_complete(candidate,prompt)
+            answer=codex_complete(candidate,prompt,reported_usage,codex_schema)
             state="ok"
             return answer
         finally:
-            usage.finish(call,p.name,state)
+            usage.finish(call,p.name,state,{"usage":reported_usage})
     if p.name == "anthropic":
         data = transport(p, "/messages", {"model": candidate.model, "max_tokens": output_tokens,
                          "messages": [{"role": "user", "content": prompt}], "stream": False})
@@ -1082,6 +1105,8 @@ class Router:
                         answer=complete(c,request_prompt,request_output,allow_partial=True)
                 elif on_event and validate is None:
                     answer = complete(c, request_prompt, request_output, allow_partial=True)
+                elif c.provider.billing == "subscription" and getattr(self,"codex_schema",None) is not None:
+                    answer = complete(c,request_prompt,request_output,codex_schema=self.codex_schema)
                 else:
                     answer = complete(c, request_prompt, request_output)
                 check_stop()

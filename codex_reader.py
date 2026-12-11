@@ -48,7 +48,7 @@ class Reader:
         threading.Thread(target=read, daemon=True).start()
         try:
             self.call("initialize", {"clientInfo": {"name": "codex-economy", "version": "0.3.0"},
-                                     "capabilities": {"experimentalApi": self.experimental, "explicitGatewayOauth": True}})
+                                     "capabilities": {"experimentalApi": self.experimental}})
             self.send({"method": "initialized"})
             return self
         except BaseException:

@@ -397,14 +397,15 @@ function coverage(c){
  $("historyCoverage").textContent=historyShown+" / "+historyTotal+" locally retained messages · "+c.native_count+" native · "+c.studio_count+" Studio"+(c.partial?" · Partial source history":"");
  $("olderMessages").hidden=historyBefore===null;
 }
-let syncPromise=null, lastSync=0, loadingChat=0, uiReady=false;
+let syncPromise=null, lastSync=0, lastSyncChat="", syncDelay=1500, loadingChat=0, uiReady=false;
 function syncOnReturn(){
- if(!uiReady||loadingChat||syncPromise||busy||queueWorking||page!=="chat"||!selected||document.hidden||Date.now()-lastSync<1500)return;
+ if(!uiReady||loadingChat||syncPromise||busy||queueWorking||queueSubmitting||page!=="chat"||!selected||document.hidden||(lastSyncChat===selected&&Date.now()-lastSync<syncDelay))return;
  const id=selected,c=chats.find(x=>x.id===id);if(!c||!["Codex","Claude Code"].includes(c.source))return;
- lastSync=Date.now();const gen=loadGeneration;
- syncPromise=(async()=>{try{const r=await api("sync-native-local",{id});if(selected!==id||gen!==loadGeneration||page!=="chat")return;if(r.changed){await load(id,false);$("syncState").textContent=r.source;}else $("syncState").textContent=r.source;}catch(e){if(selected===id&&page==="chat")$("syncState").textContent="Automatic local sync unavailable; cached history kept.";}finally{syncPromise=null;}})();
+ lastSync=Date.now();lastSyncChat=id;syncDelay=1500;const gen=loadGeneration;
+ syncPromise=(async()=>{try{const r=await api("sync-native-local",{id});if(r.official)syncDelay=45000;if(selected!==id||gen!==loadGeneration||page!=="chat")return;if(r.changed){await load(id,false);$("syncState").textContent=r.source;}else $("syncState").textContent=r.source;}catch(e){if(selected===id&&page==="chat")$("syncState").textContent="Automatic sync unavailable; cached history kept.";}finally{syncPromise=null;}})();
 }
 window.addEventListener("focus",syncOnReturn);document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncOnReturn();});
+window.setInterval(syncOnReturn,12000);
 async function load(id,reset=true){
  loadingChat++;
  try{
@@ -957,7 +958,7 @@ async function refreshWorkflowCheckpoint(id){
  $("discardProjectWorkflow").hidden=!w.exists;
  $("cancelAutoWorkflow").hidden=!w.auto_due;
  $("workflowCheckpoint").hidden=!w.exists;
- $("workflowCheckpoint").textContent=w.exists?"Saved checkpoint · "+w.done+"/"+w.total+" steps · "+w.model_requests+" model attempts · "+w.phase+(w.inflight?" · last request may have been interrupted: "+w.inflight:"")+(w.error?" · "+w.error:"")+(w.auto_due?" · auto-resume after "+new Date(w.auto_due*1000).toLocaleString():""):"";
+ $("workflowCheckpoint").textContent=w.exists?"Saved checkpoint · "+w.done+"/"+w.total+" steps · "+w.model_requests+" model attempts · "+w.phase+(w.routing_notice?" · "+w.routing_notice:"")+(w.inflight?" · last request may have been interrupted: "+w.inflight:"")+(w.error?" · "+w.error:"")+(w.auto_due?" · auto-resume after "+new Date(w.auto_due*1000).toLocaleString():""):"";
  if(w.auto_plan&&!w.exists){$("workflowCheckpoint").hidden=false;$("workflowCheckpoint").textContent="Automatic workflow completed. Reopen its saved plan for review.";const list=await api("plans",{id});if(selected!==id)return;const sel=$("savedPlans");if(!Array.from(sel.options).some(o=>o.value===w.auto_plan)){for(const p of list.plans){if(!Array.from(sel.options).some(o=>o.value===p.id)){const o=document.createElement("option");o.value=p.id;o.textContent=(p.applied?"Applied":"Pending")+" · "+p.files.join(", ");sel.append(o);}}sel.value=w.auto_plan;}}
 }
 async function runProjectWorkflow(resume=false){
@@ -968,7 +969,7 @@ async function runProjectWorkflow(resume=false){
  plan="";$("apply").hidden=true;$("diff").hidden=true;
  const view=$("projectWorkflowStatus");view.hidden=false;view.textContent="Starting workflow…";$("projectStop").hidden=false;
  let running=true;const poll=async()=>{if(!running)return;try{const p=await api("progress");if(running)view.textContent=p.state+(p.model?" · "+p.model:"");}catch(e){}if(running)setTimeout(poll,700);};poll();
- try{const r=await api(resume?"project-resume":"project-workflow",{...route(),task:$("projectTask").value,files,new:lines("newFiles"),tests:lines("tests"),codex_supervisor:useCodex,auto_resume:$("autoWorkflowResume").checked,confirm:true});running=false;plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const w=r.workflow;view.textContent="Planner: "+w.planner+"\n"+w.steps.map((s,i)=>(i+1)+". "+s.step+" · "+s.model).join("\n")+"\nReview: "+w.reviewer+" · "+w.review+"\nModel attempts: "+(w.model_requests??0)+(r.tested?"\nIsolated tests passed.":"\nNo acceptance tests were run.");status("Combined plan ready. Review before applying.");}
+ try{const r=await api(resume?"project-resume":"project-workflow",{...route(),task:$("projectTask").value,files,new:lines("newFiles"),tests:lines("tests"),codex_supervisor:useCodex,auto_resume:$("autoWorkflowResume").checked,confirm:true});running=false;plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const w=r.workflow;view.textContent=(w.routing_notice?w.routing_notice+"\n":"")+"Planner: "+w.planner+"\n"+w.steps.map((s,i)=>(i+1)+". "+s.step+" · "+s.model).join("\n")+"\nReview: "+w.reviewer+" · "+w.review+"\nModel attempts: "+(w.model_requests??0)+(r.tested?"\nIsolated tests passed.":"\nNo acceptance tests were run.");status("Combined plan ready. Review before applying.");}
  catch(e){running=false;view.textContent=e.message;throw e;}
  finally{running=false;$("projectStop").hidden=true;try{const info=await api("list");setBudget(info.premium);await refreshUsage();await refreshWorkflowCheckpoint(id);}catch(e){}}
 }

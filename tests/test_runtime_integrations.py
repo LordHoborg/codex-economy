@@ -213,6 +213,23 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(worker.premium_left,0)
         self.assertEqual((self.workspace/"main.py").read_text(),"answer=1\n")
 
+    def test_smart_project_continues_when_codex_quota_is_exhausted(self):
+        app=desktop.Application()
+        app.premium_left=2
+        data={"action":"project-workflow","id":self.identifier,"task":"Update the project",
+              "files":["main.py"],"mode":"smart","confirm":True,"codex_supervisor":True}
+        plan={"version":1,"root":str(self.workspace),"files":{"main.py":{"content":"x=1\n","exists":True}},
+              "edits":{"main.py":"x=2\n"},"workflow":{"steps":[]}}
+        with patch.object(desktop.economy,"quota_status",return_value={
+            "allowed":False,"weekly_remaining":73,"five_hour_remaining":0
+        }),patch.object(desktop.workspace,"prepare_multistep",return_value=plan) as prepare:
+            result=app.dispatch(data)
+        supervisor,worker=prepare.call_args.args[4:6]
+        self.assertIs(supervisor,worker)
+        self.assertEqual(worker.mode,"free")
+        self.assertIn("Codex quota exhausted",prepare.call_args.kwargs["checkpoint"]["routing_notice"])
+        self.assertEqual(result["premium"],2)
+
     def test_free_only_lock_blocks_premium_and_codex_supervision(self):
         app = desktop.Application()
         app.premium_left = 2

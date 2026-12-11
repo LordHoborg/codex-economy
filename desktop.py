@@ -868,28 +868,46 @@ class Application:
             if use_codex and preferences.load()["free_only"]:
                 raise ValueError("Free-only lock is enabled. Start a project workflow with free/local agents.")
             needed=(int(not saved or not saved.get("steps"))+int(not saved or not saved.get("initial_review"))) if use_codex else 0
-            if needed and (data.get("mode") not in ("smart","quality") or self.premium_left<needed):
+            fallback=bool(use_codex and (saved.get("allow_free_fallback",data.get("mode")=="smart") if saved else data.get("mode")=="smart"))
+            if needed and (data.get("mode") not in ("smart","quality") or (not fallback and self.premium_left<needed)):
                 raise ValueError("Codex supervision requires Smart or Quality mode and two authorized premium invocations for a new workflow (remaining authorized calls: "+str(needed)+").")
             checkpoint=saved or {"version":1,"id":uuid.uuid4().hex,"chat_id":chat_id,"root":str(Path(c["root"]).resolve()),
                                  "task":task,"context":context,"names":names,"new":new,"tests":tests,
                                  "codex":use_codex,"public":data.get("public") is True,"notes":c["notes"]}
             checkpoint["error"]=""
+            checkpoint["allow_free_fallback"]=fallback
             worker=smart.Router("free",0,data.get("public") is True,attempts=3)
             supervisor=worker
-            if needed:
-                if not economy.quota_status()["allowed"]:
-                    if data.get("live_quota") is True:
-                        codex_reader.refresh_quota()
-                    if not economy.quota_status()["allowed"]:
-                        raise ValueError("Refresh Codex quota; the reserve guard blocks supervision.")
-                # Confirm the existing native account without reading credentials or starting inference.
-                with native_runtime.Runtime() as runtime:
-                    account=runtime.call("account/read",{"refreshToken":False}).get("account")
-                    if not isinstance(account,dict) or account.get("type")!="chatgpt":
-                        raise ValueError("Existing ChatGPT login not confirmed.")
-                supervisor=smart.Router("quality",needed,data.get("public") is True,attempts=1)
-                supervisor.provider_filter={"codex"}
-                supervisor.live_quota=data.get("live_quota") is True
+            allowance=min(needed,self.premium_left)
+            if needed and not checkpoint.get("routing_notice"):
+                notice=""
+                if not allowance:
+                    notice="No authorized Codex calls remain. Continuing with free/local models."
+                else:
+                    try:
+                        quota=economy.quota_status()
+                        if not quota["allowed"] and data.get("live_quota") is True:
+                            quota=codex_reader.refresh_quota()
+                        if 0 in (quota.get("weekly_remaining"),quota.get("five_hour_remaining")):
+                            notice="Codex quota exhausted. Continuing with free/local models."
+                        elif not quota["allowed"]:
+                            notice="Codex quota verification or reserve guard blocked the call. Continuing with free/local models."
+                        else:
+                            # Verify the native account without starting inference.
+                            with native_runtime.Runtime() as runtime:
+                                account=runtime.call("account/read",{"refreshToken":False}).get("account")
+                                if not isinstance(account,dict) or account.get("type")!="chatgpt":
+                                    raise ValueError("Existing ChatGPT login not confirmed.")
+                    except (ValueError,OSError) as exc:
+                        if not fallback:raise
+                        notice="Codex account or quota could not be verified. Continuing with free/local models."
+                if notice:
+                    if not fallback:raise ValueError(notice.split(". Continuing",1)[0]+".")
+                    checkpoint["routing_notice"]=notice
+                else:
+                    supervisor=smart.Router("quality",allowance,data.get("public") is True,attempts=1)
+                    supervisor.provider_filter={"codex"}
+                    supervisor.live_quota=data.get("live_quota") is True
             self.project_stop.clear()
             self.project_running=True
             with self.progress_lock:
@@ -910,8 +928,8 @@ class Application:
                     self._schedule_workflow(checkpoint,data,exc)
                 raise
             finally:
-                if needed:
-                    self.premium_left-=needed-supervisor.premium_left
+                if supervisor is not worker:
+                    self.premium_left-=allowance-supervisor.premium_left
                 self.project_running=False
                 with self.progress_lock:
                     self.progress={"state":"idle","model":"","text":""}
@@ -974,6 +992,14 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Origin") != "http://" + self.server.host
                 or not hmac.compare_digest(self.headers.get("X-Economy-Token", ""), self.server.token)
                 or self.headers.get("Content-Type", "").split(";")[0] != "application/json"):
+            # Windows can reset a connection with an unread body before the client sees the 403.
+            try:
+                rejected_size = int(self.headers.get("Content-Length", "0"))
+                if 0 < rejected_size <= 4096:
+                    self.connection.settimeout(0.5)
+                    self.rfile.read(rejected_size)
+            except (OSError,ValueError):
+                pass
             self.json_reply(403, {"error": "Local session authorization required."})
             return
         try:
