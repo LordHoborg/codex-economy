@@ -170,6 +170,24 @@ class SmartTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"403"):router.run("List files",validate=validate)
             fallback.assert_not_called()
 
+    def test_cloudflare_invalid_native_response_switches_to_validated_json_mode(self):
+        import agent_runtime
+        candidate=smart.Candidate(smart.Provider("cloudflare","https://example.test","","catalog",private=True),
+                                  "@cf/zai-org/glm-4.7-flash")
+        scope={"kind":"local","write":False,"commands":[]}
+        router=smart.Router("free",0,False,attempts=1)
+        router.agent_tools=agent_runtime.agent_tools(scope,{},0)
+        validate=lambda text:agent_runtime.parse_action(text,scope,{}, {})
+        malformed={"choices":[{"message":{"content":"I will inspect the project first."}}]}
+        fixed={"choices":[{"message":{"content":'{"op":"list","path":"."}'}}]}
+        with patch.object(router,"candidates",return_value=[candidate]),patch.object(smart,"transport",side_effect=[malformed,fixed]) as send:
+            self.assertEqual(router.run("List files",validate=validate),{"op":"list","path":"."})
+        self.assertIn("tools",send.call_args_list[0].args[2])
+        self.assertNotIn("tools",send.call_args.args[2])
+        self.assertEqual(send.call_args.args[2]["response_format"],{"type":"json_object"})
+        self.assertIn(candidate.id,router.native_agent_disabled)
+        self.assertTrue(agent_runtime.task_requests_change("میتونی برای اکانت reviewer یه مثال ایجاد کنی؟"))
+
     def test_groq_json_action_mode_is_used_for_qwen_and_gpt_oss(self):
         for model in ("qwen/qwen3.8-27b","openai/gpt-oss-20b"):
             c=smart.Candidate(smart.Provider("groq","https://example.test","","verified-free",private=True),model)

@@ -53,6 +53,18 @@ def safe_bytes(path):
         raise ValueError("Unsafe or oversized file: "+path.name)
     return path.read_bytes()
 
+def replace_path(source, target):
+    # Keep the recovery launcher independent of files that a candidate can edit.
+    for delay in (0.01, 0.04, 0.12, None):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError as exc:
+            if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                raise
+            time.sleep(delay)
+
+
 def atomic_json(path,value):
     path.parent.mkdir(parents=True,exist_ok=True)
     fd,tmp=tempfile.mkstemp(prefix=".repair-",dir=path.parent)
@@ -60,7 +72,7 @@ def atomic_json(path,value):
         with os.fdopen(fd,"w",encoding="utf-8") as f:
             json.dump(value,f,ensure_ascii=False,indent=2)
             f.flush();os.fsync(f.fileno())
-        os.replace(tmp,path)
+        replace_path(tmp,path)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 
@@ -323,7 +335,7 @@ class Manager:
                   "created":time.time(),"tested_hash":"","test_count":0}
             atomic_json(tmp/"manifest.json",meta)
             # Atomic publication of the separate immutable candidate directory.
-            os.replace(tmp,self.releases/identifier)
+            replace_path(tmp,self.releases/identifier)
         atomic_json(self.latest,{"id":identifier})
         return identifier
 

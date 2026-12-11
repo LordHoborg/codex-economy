@@ -780,7 +780,8 @@ def task_requests_change(task):
     """Heuristic for read-only preflight and evidence checks, never authorization."""
     objective=task.casefold()
     return bool(re.search(r"(?:^|[\n.!?]\s*)(?:please\s+)?(?:update|modify|change|edit|implement|fix|add|create|remove|refactor|patch|write|finish)\b",objective)
-                or re.search(r"(?:اصلاح|پیاده سازی|پیاده‌سازی|ویرایش|تغییر|اضافه|درست)\s+(?:کن|بده|شود|بشه)|(?:کار|نصفه).{0,80}انجام بده",objective))
+                or re.search(r"(?:اصلاح|پیاده سازی|پیاده‌سازی|ویرایش|تغییر|اضافه|درست|ایجاد)\s+(?:کن|بده|شود|بشه)|"
+                             r"\bبساز(?:ی|ید)?\b|(?:کار|نصفه).{0,80}انجام بده",objective))
 
 def focused_python_path(task,scope):
     """Use only a single literal, project-relative Python file named by the user."""

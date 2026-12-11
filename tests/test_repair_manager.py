@@ -33,6 +33,25 @@ class RepairTests(unittest.TestCase):
         for path,old,new in [("repair_manager.py","value = 1","value = 2"),("smart.py","wrong","value = 2"),("smart.py","value = 1","value =")]:
             with self.assertRaises(ValueError):repair.parse_patch(json.dumps({"edits":[{"path":path,"old":old,"new":new}]}),files,selected)
 
+    def test_stage_retries_a_transient_windows_directory_lock(self):
+        system_replace = os.replace
+        attempts = 0
+
+        def replace(source, target):
+            nonlocal attempts
+            if Path(source).name.startswith(".prepare-"):
+                attempts += 1
+                if attempts == 1:
+                    error = PermissionError("temporary lock")
+                    error.winerror = 5
+                    raise error
+            system_replace(source, target)
+
+        with patch.object(os, "replace", side_effect=replace):
+            identifier = self.stage()
+        self.assertEqual(attempts, 2)
+        self.assertIn("value = 2", self.manager.review(identifier))
+
     def test_proposal_requires_consent_and_leaves_original_unchanged(self):
         class Model:
             mode="free";premium_left=0;public=False

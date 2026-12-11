@@ -67,6 +67,7 @@ NV_FREE_CHAT={
 NV_RETIRED=frozenset(("deepseek-ai/deepseek-v4.1-flash","nvidia/deepseek-v4.1-flash"))
 NV_NON_CHAT=re.compile(r"embed|rerank|guard|moderation|content[-_.]?safety|transcrib|whisper|(?:^|[-_/])tts(?:$|[-_/])|(?:^|[-_/])asr(?:$|[-_/])|speech|gliner|kumo|protein|cosmos|ising|(?:^|[-_/])ocr(?:$|[-_/])|parse|translate|image[-_]edit|video[-_]detector|sparsedrive|bevformer",re.I)
 GROQ_JSON_MODE=frozenset(("openai/gpt-oss-20b","openai/gpt-oss-120b","qwen/qwen3.8-27b"))
+CF_JSON_MODE=frozenset(("@cf/openai/gpt-oss-20b","@cf/zai-org/glm-4.7-flash"))
 GROQ_FREE_TPM = {"qwen/qwen3.8-27b":8000,"openai/gpt-oss-20b":8000,"openai/gpt-oss-120b":8000}
 MAX_CONTEXT = 110000
 MAX_OUTPUT = 4096
@@ -707,9 +708,11 @@ def complete(candidate, prompt, output_tokens, images=None, allow_partial=False,
         body["response_format"]={"type":"json_object"}
         body["reasoning_effort"]="none" if candidate.model=="qwen/qwen3.8-27b" else "low"
         body["messages"][0]["content"]+=" Return exactly one complete JSON object, not commentary or Markdown."
-    if action_json and p.name == "cloudflare" and candidate.model == "@cf/openai/gpt-oss-20b":
+    if action_json and p.name == "cloudflare" and candidate.model in CF_JSON_MODE:
         body["response_format"] = {"type":"json_object"}
         body["messages"][0]["content"] += " Return exactly one JSON object."
+        if candidate.model == "@cf/openai/gpt-oss-20b":
+            body["reasoning_effort"] = "low"
     result = transport(p, "/chat/completions", body)
     try:
         choice = result["choices"][0]
@@ -985,12 +988,14 @@ class Router:
                         native=False
                     if native and groq_limit:
                         request_output=min(request_output,max(1,groq_limit-prompt_tokens-tool_overhead-256))
+                    json_mode=(c.provider.name=="groq" and c.model in GROQ_JSON_MODE or
+                               c.provider.name=="cloudflare" and c.model in CF_JSON_MODE)
                     def propose(p):
                         check_stop()
                         if on_event:on_event("agent_request",c.id)
                         if native:
                             return complete_agent(c,p,request_output,agent_tools)
-                        if c.provider.name=="groq" and c.model in GROQ_JSON_MODE:
+                        if json_mode:
                             return complete(c,p,request_output,action_json=True)
                         return complete(c,p,request_output)
                     def propose_with_recovery(p):
@@ -1058,6 +1063,11 @@ class Router:
                             raise
                         repair_used=True
                         repair_budget-=1
+                        if native and json_mode and agent_reason.startswith("Return one complete JSON object"):
+                            native=False
+                            if not hasattr(self,"native_agent_disabled"):self.native_agent_disabled=set()
+                            self.native_agent_disabled.add(c.id)
+                            if on_event:on_event("context","Switching invalid tool response to JSON action mode")
                         correction=request_prompt+"\nLocal action rejection: "+agent_reason+"\nCorrect only this rejection. Return one complete allowed action."
                         correction_size=estimate_tokens(correction)
                         if len(correction)>MAX_CONTEXT or (c.context and correction_size+request_output+(tool_overhead if native else 0)>c.context) or (groq_limit and correction_size+request_output+(tool_overhead if native else 0)+256>groq_limit):

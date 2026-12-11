@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.8
+
+- Recover malformed Cloudflare workspace tool responses in validated JSON action mode.
+- Recognize Persian requests to create items when counting discovery progress.
+- Give linked chats a direct route to staged Smart planning and label the separate free-agent action.
+
 ## 0.25.7
 
 - Preserve the selected Full access level when saving the same workspace. Reuse an approved local project in another linked chat with one confirmation.
