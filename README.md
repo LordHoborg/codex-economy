@@ -210,6 +210,10 @@ The local router ranks models by observed response success, validation, latency,
 
 Use **Quota and premium permission** to authorize a bounded number of premium invocations in the current Studio process (default zero). This is not a monetary cap. Set hard spending limits at the provider before authorizing billing.
 
+Enable **Settings → Lock Studio to free/local models** to use Free for all Studio inference and revoke the current premium allowance. The lock persists across launches and blocks Codex supervision and native turns initiated by Studio. Free-provider rate limits still apply. The previous mode and quota-refresh preferences return when the lock is turned off.
+
+Use **Projects → Run multi-step project plan** for staged planning, implementation and review. Roles run sequentially and can use the same free model. Studio records up to 16 model attempts per run and keeps the checkpoint when it reaches the limit. Review the combined diff before applying it.
+
 ## Providers
 
 **Direct-first routing:** Groq, NVIDIA, Cloudflare and local inference are independent of OpenRouter. OpenRouter defaults to Fallback only (used when direct routes are unavailable or after bounded failures). Choose Discovery only to prohibit all OpenRouter inference, including legacy helper commands, or Full access to compete normally. Discover free model listings reads catalog metadata only; anonymous access is attempted first, and a connected key may be used for metadata if required. A free listing on OpenRouter is not proof of direct API eligibility.

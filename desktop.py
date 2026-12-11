@@ -83,7 +83,7 @@ class Application:
             return dict(self.progress)
 
     def routed(self, data, operation):
-        mode = data.get("mode", "free")
+        mode = "free" if preferences.load()["free_only"] else data.get("mode", "free")
         public = data.get("public") is True
         key = (mode, public)
         if key not in self.routers:
@@ -300,6 +300,9 @@ class Application:
     def dispatch(self, data):
         action = data.get("action")
         chat_id = data.get("id", "")
+        if action in ("native-turn", "queue-handoff", "grant") and preferences.load()["free_only"]:
+            if action != "grant" or data.get("calls") != 0:
+                raise ValueError("Free-only lock is enabled. Studio can use verified free or local models.")
         if action=="open-self-repair":
             if data.get("confirm") is not True:raise ValueError("Confirm opening the independent repair workbench.")
             base=Path(os.environ.get("ECONOMY_REPAIR_BASE") or Path(__file__).parent).resolve()
@@ -475,7 +478,10 @@ class Application:
         if action == "preferences":
             return preferences.load()
         if action == "save-preferences":
-            return preferences.save(data.get("values",{}))
+            stored = preferences.save(data.get("values",{}))
+            if stored["free_only"]:
+                self.premium_left = 0
+            return stored
         if action == "cloudflare-balance":
             return connections.refresh_cloudflare_balance()
         if action == "openrouter-balance":
@@ -859,6 +865,8 @@ class Application:
                     return store(workspace.prepare(c["root"],context,names,new,router,gate),getattr(router,"last_model",""))
                 return self.routed(data,run)
             use_codex=saved["codex"] if saved else data.get("codex_supervisor") is True
+            if use_codex and preferences.load()["free_only"]:
+                raise ValueError("Free-only lock is enabled. Start a project workflow with free/local agents.")
             needed=(int(not saved or not saved.get("steps"))+int(not saved or not saved.get("initial_review"))) if use_codex else 0
             if needed and (data.get("mode") not in ("smart","quality") or self.premium_left<needed):
                 raise ValueError("Codex supervision requires Smart or Quality mode and two authorized premium invocations for a new workflow (remaining authorized calls: "+str(needed)+").")

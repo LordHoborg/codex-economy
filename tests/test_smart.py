@@ -342,6 +342,26 @@ class SmartTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"changed since checkpoint"):
             workspace.prepare_multistep(root,"Change a",["a.py"],[],sup,worker,checkpoint=state)
 
+    def test_workflow_attempt_limit_preserves_staged_checkpoint(self):
+        root = Path(self.temp.name)
+        (root / "a.py").write_text("a=1\n", encoding="utf-8")
+        route = smart.Router("free", 0, True, attempts=1)
+        state = {}
+        responses = [
+            json.dumps({"steps":[{"task":"Update a","files":["a.py"]}]}),
+            json.dumps({"edits":[{"path":"a.py","content":"a=2\n"}]}),
+        ]
+        with patch.object(route, "candidates", return_value=[candidate("fixture")]), \
+             patch.object(smart, "complete", side_effect=responses) as complete, \
+             patch.object(workspace, "MAX_WORKFLOW_REQUESTS", 2):
+            with self.assertRaisesRegex(ValueError, "reached 2 model attempts"):
+                workspace.prepare_multistep(root, "Change a", ["a.py"], [], route, route, checkpoint=state)
+        self.assertEqual(complete.call_count, 2)
+        self.assertEqual(state["model_requests"], 2)
+        self.assertEqual(state["staged"], {"a.py":"a=2\n"})
+        self.assertEqual(state["inflight"], "")
+        self.assertEqual((root / "a.py").read_text(encoding="utf-8"), "a=1\n")
+
     def test_smart_ordinary_starts_free(self):
         r = smart.Router("smart", 1, True)
         with patch.object(r, "candidates", return_value=[candidate("paid", "paid"), candidate("free")]), patch.object(smart, "complete", return_value="ok") as call:

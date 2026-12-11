@@ -213,6 +213,26 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(worker.premium_left,0)
         self.assertEqual((self.workspace/"main.py").read_text(),"answer=1\n")
 
+    def test_free_only_lock_blocks_premium_and_codex_supervision(self):
+        app = desktop.Application()
+        app.premium_left = 2
+        app.dispatch({"action":"save-preferences","values":{"mode":"quality","auto_quota":True}})
+        locked = app.dispatch({"action":"save-preferences","values":{"free_only":True}})
+        self.assertEqual(locked["mode"], "free")
+        self.assertFalse(locked["auto_quota"])
+        self.assertEqual(app.premium_left, 0)
+        actual = app.routed({"mode":"quality"}, lambda router: (router.mode, router.premium_left))
+        self.assertEqual(actual, ("free", 0))
+        for action in ("native-turn","queue-handoff","grant"):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "Free-only lock"):
+                app.dispatch({"action":action,"id":self.identifier,"confirm":True,"calls":2})
+        with self.assertRaisesRegex(ValueError, "Free-only lock"):
+            app.dispatch({"action":"project-workflow","id":self.identifier,"task":"Update the project",
+                          "files":["main.py"],"mode":"quality","confirm":True,"codex_supervisor":True})
+        unlocked = app.dispatch({"action":"save-preferences","values":{"free_only":False}})
+        self.assertEqual(unlocked["mode"], "quality")
+        self.assertTrue(unlocked["auto_quota"])
+
     def test_free_workflow_auto_resume_requires_known_cooldown_and_opt_in(self):
         app=desktop.Application()
         state={"chat_id":self.identifier,"id":"a"*32,"codex":False,"public":False,"phase":"implementation"}

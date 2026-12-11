@@ -60,7 +60,7 @@ class PilotTests(unittest.TestCase):
                 data=send(gateway.url,gateway.key,body())
                 self.assertEqual(data["choices"][0]["message"]["content"],"ok")
             with self.assertRaises(urllib.error.HTTPError) as err:send(gateway.url,gateway.key,body())
-            self.assertEqual(err.exception.code,429)
+            self.assertEqual(err.exception.code,400)
         self.assertEqual(len(calls),pilot.MAX_GATEWAY_CALLS)
 
     def test_gateway_stops_after_provider_failure_instead_of_amplifying_retries(self):
@@ -68,7 +68,7 @@ class PilotTests(unittest.TestCase):
         def unavailable(*args):
             calls.append(args);raise ValueError("provider unavailable")
         with pilot.Gateway(unavailable) as gateway:
-            for status in (503,429,429):
+            for status in (400,400,400):
                 with self.assertRaises(urllib.error.HTTPError) as err:send(gateway.url,gateway.key,body())
                 self.assertEqual(err.exception.code,status)
             self.assertTrue(gateway.failed)
@@ -419,6 +419,28 @@ class PilotTests(unittest.TestCase):
         self.assertEqual([x["outcome"] for x in result["rounds"]],["no_change","proposal"])
         self.assertEqual(result["models"],["fixture/first","fixture/second"])
         self.assertTrue(diff)
+
+    @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_REAL_TEST")=="1","optional real Aider integration")
+    def test_real_aider_keeps_nested_paths_at_snapshot_root_and_denies_new_files(self):
+        source = self.root / "studio" / "main.py"
+        source.parent.mkdir()
+        source.write_bytes(b"answer = 1\n")
+
+        class ExtraFileRouter(FakeRouter):
+            def run(self, prompt, **kwargs):
+                return "studio/" + super().run(prompt, **kwargs) + (
+                    "draft.py\n```python\n<<<<<<< SEARCH\n=======\ndraft = True\n>>>>>>> REPLACE\n```\n")
+
+        def editor(args, **kwargs):
+            result = subprocess.run(args, **kwargs)
+            self.assertFalse((kwargs["cwd"] / "draft.py").exists())
+            return result
+
+        result, diff = pilot.run_pilot(self.root, ["studio/main.py"], "Change answer to 2",
+                                       executable=shutil.which("aider"), router=ExtraFileRouter(), run_editor=editor)
+        self.assertEqual(result["status"], "proposal", result)
+        self.assertEqual(result["changed_files"], ["studio/main.py"])
+        self.assertIn(b"+answer = 2", diff)
 
     @unittest.skipUnless(os.environ.get("ECONOMY_AIDER_REAL_TEST")=="1","optional real Aider integration")
     def test_real_aider_reads_reference_and_preserves_line_endings(self):

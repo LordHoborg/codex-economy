@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.5
+
+- Keep Aider's project-relative paths rooted in the disposable snapshot, including edits to files in nested folders. Deny requests to add or edit unselected files and return a final error when the routing budget is exhausted.
+- Use the approved project test and exact-diff approval for focused edits with tests. Recognize explicit Python contract references and send only those references when named.
+- Add an optional free-only lock for chat and project work. Staged projects keep planner, worker and reviewer progress and record up to 16 model attempts per run.
+
 ## 0.25.4 — Isolated project test environments
 
 - Discover a unique project-wide test module by direct import when conventional test filenames are absent; support local test inputs up to 256 KiB independently of model context.

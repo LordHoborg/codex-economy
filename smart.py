@@ -684,6 +684,9 @@ def complete(candidate, prompt, output_tokens, images=None, allow_partial=False,
         body["response_format"]={"type":"json_object"}
         body["reasoning_effort"]="none" if candidate.model=="qwen/qwen3.8-27b" else "low"
         body["messages"][0]["content"]+=" Return exactly one complete JSON object, not commentary or Markdown."
+    if action_json and p.name == "cloudflare" and candidate.model == "@cf/openai/gpt-oss-20b":
+        body["response_format"] = {"type":"json_object"}
+        body["messages"][0]["content"] += " Return exactly one JSON object."
     result = transport(p, "/chat/completions", body)
     try:
         choice = result["choices"][0]
@@ -932,13 +935,13 @@ class Router:
             attempted_providers.add(c.provider.name)
             repair_used=False
             check_stop()
+            if on_event:
+                on_event("route", c.id)
             if c.premium:
                 # Reserve BEFORE the call. Failure/timeouts may still incur costs.
                 self.premium_left -= 1
             print("Route: " + c.id + (" [premium]" if c.premium else " [free/local]"), file=sys.stderr)
             start = time.monotonic()
-            if on_event:
-                on_event("route", c.id)
             try:
                 editor_stream=editor_mode and c.provider.name=="nvidia" and c.model in EDITOR_STREAM_MODELS
                 request_output=min(output_tokens,EDITOR_MAX_OUTPUT if editor_stream else MAX_OUTPUT) if editor_mode else output_tokens
@@ -1059,6 +1062,8 @@ class Router:
                         answer=complete(c,request_prompt,request_output)
                 elif images:
                     answer=complete(c,request_prompt,request_output,images=images,allow_partial=True)
+                elif validate is not None and c.provider.name == "cloudflare" and c.model == "@cf/openai/gpt-oss-20b":
+                    answer=complete(c,request_prompt,request_output,action_json=True,reasoning_effort="low")
                 elif (stream or (c.provider.name=="cloudflare" and len(request_prompt)>4000)) and on_event and validate is None and c.provider.billing != "subscription":
                     from streaming import stream_complete
                     try:

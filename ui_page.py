@@ -1,4 +1,6 @@
 """Static local UI. Markdown is rendered with allowlisted DOM nodes and text, never raw HTML."""
+from economy import VERSION
+
 HTML = r'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Economy Studio</title><style>
@@ -164,7 +166,7 @@ body[data-page=chat]:has(#composer[hidden]) #status.error{position:static;clip:a
 @media(max-width:760px){.workspace-head{padding:8px 12px}.workspace-head h2{font-size:14px}.composer{max-height:44%;padding:7px 8px}.composer textarea#task{min-height:44px}.chatInfoPanel{right:0}}
 
 </style></head>
-<body><header><button id="mobileMenu" aria-label="Toggle navigation">☰</button><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="#26395b"/><path d="M9 8h13v3.4H12.4v3h6.9v3.4h-6.9v3H22V24H9z" fill="#dde7ff"/><rect x="22" y="14.4" width="3.7" height="3.7" rx="1" fill="#69e2b0"/></svg></span><span class="brand">Economy Studio</span><span class="muted">0.23.1 preview</span><span class="spacer"></span><span id="budget" class="muted"></span><button id="nativeStop" hidden>Stop native turn</button><button id="projectStop" hidden>Stop project workflow</button><button id="agentStop" hidden>Stop execution agent</button><button class="ghost" id="theme" aria-label="Toggle theme">◐ Theme</button></header>
+<body><header><button id="mobileMenu" aria-label="Toggle navigation">☰</button><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="#26395b"/><path d="M9 8h13v3.4H12.4v3h6.9v3.4h-6.9v3H22V24H9z" fill="#dde7ff"/><rect x="22" y="14.4" width="3.7" height="3.7" rx="1" fill="#69e2b0"/></svg></span><span class="brand">Economy Studio</span><span class="muted">__STUDIO_VERSION__</span><span class="spacer"></span><span id="budget" class="muted"></span><button id="nativeStop" hidden>Stop native turn</button><button id="projectStop" hidden>Stop project workflow</button><button id="agentStop" hidden>Stop execution agent</button><button class="ghost" id="theme" aria-label="Toggle theme">◐ Theme</button></header>
 <main><aside id="sidebar"><button class="primary" id="new">＋ New conversation</button><nav class="nav" aria-label="Workspace navigation"><button data-page="chat" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</button><button data-page="projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>Project & changes</button><button data-page="imports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Import history</button><button data-page="providers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5m8-5v5M6 8h12v4a6 6 0 0 1-12 0zm6 10v3"/></svg>Providers</button><button data-page="integrations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v5m10-5v5M5 8h14v4a7 7 0 0 1-7 7v3"/></svg>Integrations</button><button data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--panel)"/><circle cx="15" cy="17" r="2" fill="var(--panel)"/></svg>Settings & quota</button></nav>
 <div class="sideheading">Conversations <span id="chatCount"></span></div><input id="chatSearch" placeholder="Search conversations" aria-label="Search conversations"><select id="conversation" disabled aria-label="Choose source / account / conversation"></select><label class="muted" style="font-size:11px"><input id="showBranches" type="checkbox"> Show edited branches</label><div id="chatList"></div><div class="row"><button id="refresh" title="Reload Studio conversation list only">Reload chats</button><button class="ghost danger" id="remove" title="Remove only the selected Studio conversation copy; never deletes project files">Remove chat copy</button></div><p class="muted">Local workspace · Free-first</p></aside>
 <section><div class="workspace-head"><div><h2 id="title" dir="auto">Welcome to Economy Studio</h2></div><span class="spacer"></span><span id="routeLabel" class="muted">Free only</span><details id="chatInfo" class="chatInfo" hidden><summary aria-label="Conversation details" title="Conversation details">⋯</summary><div class="chatInfoPanel"><p id="origin" class="muted"></p><p id="chatStatus" class="muted"></p><p id="syncState" class="muted"></p><div id="historyBar" class="row" hidden><span id="historyCoverage" class="muted"></span><button id="olderMessages" hidden>Load earlier messages</button><button id="latestMessages">Latest</button></div><button id="refreshChatHistory" class="ghost" hidden>Refresh original history</button><button id="chatPrivacySettings" class="ghost">Provider permissions</button><div id="nativeContextControls" hidden><button id="previewNativeContext" class="ghost">Review Studio context for Codex</button><textarea id="nativeContextText" rows="6" readonly hidden aria-label="Exact Studio context to transfer"></textarea><button id="transferNativeContext" hidden>Transfer reviewed context</button><p id="nativeContextStatus" class="muted" role="status"></p></div></div></details></div><div id="status" role="status">Starting Economy Studio…</div><div id="agentApproval" class="panel" hidden><h3 id="agentApprovalTitle">Command requires your approval</h3><pre id="agentApprovalText" style="max-height:45vh;overflow:auto;white-space:pre-wrap"></pre><div class="row"><button id="agentApprove" class="primary">Approve once</button><button id="agentDeny">Deny</button></div><p id="agentApprovalNote" class="muted">Review all arguments and any scripts it invokes.</p></div>
@@ -220,8 +222,9 @@ body[data-page=chat]:has(#composer[hidden]) #status.error{position:static;clip:a
 <label>Days until weekly reset</label><input id="days" type="number" step=".1" min=".01" max="7">
 <button id="manualQuota">Save manual reading</button>
 <pre id="quotaView">Not checked.</pre>
-<label>Premium invocations allowed in this Studio process (0–5)</label><input id="calls" type="number" value="0" min="0" max="5">
-<button id="grant">Authorize allowance</button><p class="muted">Call count is not a dollar cap. Configure provider spending limits separately. Free mode never uses premium calls.</p></details>
+<label><input id="freeOnly" type="checkbox"> Lock Studio to free/local models</label>
+<fieldset id="premiumAllowance"><label>Premium invocations allowed in this Studio process (0–5)</label><input id="calls" type="number" value="0" min="0" max="5">
+<button id="grant">Authorize allowance</button></fieldset><p class="muted">Call count is not a dollar cap. Configure provider spending limits separately. Free mode never uses premium calls.</p></details>
 </div></div>
 </section></main><footer id="usageBar"><button id="usageToggle" aria-expanded="false">◫ Usage & limits</button><span id="usageSummary" class="muted">Today (UTC) · no usage loaded</span><span class="spacer"></span><span id="quotaSummary" class="muted"></span><button class="ghost" id="usageRefresh">Refresh</button></footer><section id="usageDrawer" aria-label="Usage and rate limits" hidden><div class="usageHead"><div><h2>Usage & limits</h2><p class="muted">Account capacity and local inference attempts · UTC day · snapshots may lag</p></div><div class="row"><button id="readORBalance">OpenRouter ↻</button><button id="readCFBalance">Cloudflare ↻</button><button id="readCodexBalance">Codex ↻</button><button id="usageClose" class="ghost">Close ×</button></div></div><div id="usageCards"></div><p id="usageNotice" class="muted" role="status"></p><div class="usageTableWrap"><table id="usageTable"><thead><tr><th>Provider / connection</th><th>Model</th><th>Calls</th><th>Reported input / output</th><th>Remaining / reset (last report)</th></tr></thead><tbody id="usageRows"></tbody></table></div><p class="muted usageNote">Calls are local attempts, not account-wide usage. Tokens are only those reported by the provider. Shared quotas are not summed. No reported balance means unknown, not unlimited.</p></section>
 <script>
@@ -265,7 +268,21 @@ let preferenceQueue=Promise.resolve();
 function persist(values){preferenceQueue=preferenceQueue.then(()=>api("save-preferences",{values})).catch(e=>{status("Preferences not saved: "+e.message);});return preferenceQueue;}
 $("theme").onclick=async()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";document.documentElement.dataset.theme=t;await persist({theme:t});};
 function showUsage(open){$("usageDrawer").hidden=!open;$("usageToggle").setAttribute("aria-expanded",String(open));}
-function applyPreferences(p){document.documentElement.dataset.theme=p.theme;$("mode").value=p.mode;$("routeLabel").textContent=$("mode").selectedOptions[0].textContent;$("contextMode").value=p.context;$("stream").checked=p.stream;$("autoQuota").checked=p.auto_quota;showUsage(p.usage_open);}
+function applyPreferences(p){
+ document.documentElement.dataset.theme=p.theme;$("freeOnly").checked=p.free_only;
+ $("mode").value=p.free_only?"free":p.mode;$("mode").disabled=p.free_only;
+ $("routeLabel").textContent=p.free_only?"Free only · locked":$("mode").selectedOptions[0].textContent;
+ $("premiumAllowance").disabled=p.free_only;$("codexSupervisor").disabled=p.free_only;
+ if(p.free_only)$("codexSupervisor").checked=false;
+ $("contextMode").value=p.context;$("stream").checked=p.stream;$("autoQuota").checked=p.auto_quota;
+ $("autoQuota").disabled=p.free_only;showUsage(p.usage_open);
+}
+$("freeOnly").onchange=async()=>{
+ const enabled=$("freeOnly").checked;$("freeOnly").disabled=true;
+ try{await preferenceQueue;const p=await api("save-preferences",{values:{free_only:enabled}});applyPreferences(p);const info=await api("list");setBudget(info.premium);}
+ catch(e){applyPreferences(await api("preferences"));status(e.message);}
+ finally{$("freeOnly").disabled=false;}
+};
 $("usageToggle").onclick=async()=>{const open=$("usageDrawer").hidden;showUsage(open);await persist({usage_open:open});if(open)await refreshUsage();};
 $("usageClose").onclick=async()=>{showUsage(false);await persist({usage_open:false});};
 for(const [id,key] of [["contextMode","context"],["stream","stream"],["autoQuota","auto_quota"]])$(id).addEventListener("change",()=>persist({[key]:$(id).type==="checkbox"?$(id).checked:$(id).value}));
@@ -296,7 +313,7 @@ async function api(action,data={}){
  const response=await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json","X-Economy-Token":token},body:JSON.stringify({action,...data}),cache:"no-store"});
  const value=await response.json();if(!response.ok)throw Error(value.error||"Request failed");return value;
 }
-function setBudget(n){$("budget").textContent="Premium calls: "+n;}
+function setBudget(n){$("budget").textContent=$("freeOnly").checked?"Free-only lock":"Premium calls: "+n;}
 function fillConversationSelect(preferred=selected){
  const select=$("conversation");select.replaceChildren();
  const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Select a conversation";select.append(placeholder);
@@ -940,7 +957,7 @@ async function refreshWorkflowCheckpoint(id){
  $("discardProjectWorkflow").hidden=!w.exists;
  $("cancelAutoWorkflow").hidden=!w.auto_due;
  $("workflowCheckpoint").hidden=!w.exists;
- $("workflowCheckpoint").textContent=w.exists?"Saved checkpoint · "+w.done+"/"+w.total+" steps · "+w.phase+(w.inflight?" · last request may have been interrupted: "+w.inflight:"")+(w.error?" · "+w.error:"")+(w.auto_due?" · auto-resume after "+new Date(w.auto_due*1000).toLocaleString():""):"";
+ $("workflowCheckpoint").textContent=w.exists?"Saved checkpoint · "+w.done+"/"+w.total+" steps · "+w.model_requests+" model attempts · "+w.phase+(w.inflight?" · last request may have been interrupted: "+w.inflight:"")+(w.error?" · "+w.error:"")+(w.auto_due?" · auto-resume after "+new Date(w.auto_due*1000).toLocaleString():""):"";
  if(w.auto_plan&&!w.exists){$("workflowCheckpoint").hidden=false;$("workflowCheckpoint").textContent="Automatic workflow completed. Reopen its saved plan for review.";const list=await api("plans",{id});if(selected!==id)return;const sel=$("savedPlans");if(!Array.from(sel.options).some(o=>o.value===w.auto_plan)){for(const p of list.plans){if(!Array.from(sel.options).some(o=>o.value===p.id)){const o=document.createElement("option");o.value=p.id;o.textContent=(p.applied?"Applied":"Pending")+" · "+p.files.join(", ");sel.append(o);}}sel.value=w.auto_plan;}}
 }
 async function runProjectWorkflow(resume=false){
@@ -951,7 +968,7 @@ async function runProjectWorkflow(resume=false){
  plan="";$("apply").hidden=true;$("diff").hidden=true;
  const view=$("projectWorkflowStatus");view.hidden=false;view.textContent="Starting workflow…";$("projectStop").hidden=false;
  let running=true;const poll=async()=>{if(!running)return;try{const p=await api("progress");if(running)view.textContent=p.state+(p.model?" · "+p.model:"");}catch(e){}if(running)setTimeout(poll,700);};poll();
- try{const r=await api(resume?"project-resume":"project-workflow",{...route(),task:$("projectTask").value,files,new:lines("newFiles"),tests:lines("tests"),codex_supervisor:useCodex,auto_resume:$("autoWorkflowResume").checked,confirm:true});running=false;plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const w=r.workflow;view.textContent="Planner: "+w.planner+"\n"+w.steps.map((s,i)=>(i+1)+". "+s.step+" · "+s.model).join("\n")+"\nReview: "+w.reviewer+" · "+w.review+(r.tested?"\nIsolated tests passed.":"\nNo acceptance tests were run.");status("Combined plan ready. Review before applying.");}
+ try{const r=await api(resume?"project-resume":"project-workflow",{...route(),task:$("projectTask").value,files,new:lines("newFiles"),tests:lines("tests"),codex_supervisor:useCodex,auto_resume:$("autoWorkflowResume").checked,confirm:true});running=false;plan=r.plan;showDiff(r.diff);$("diff").hidden=false;$("apply").hidden=false;await load(id,false);const w=r.workflow;view.textContent="Planner: "+w.planner+"\n"+w.steps.map((s,i)=>(i+1)+". "+s.step+" · "+s.model).join("\n")+"\nReview: "+w.reviewer+" · "+w.review+"\nModel attempts: "+(w.model_requests??0)+(r.tested?"\nIsolated tests passed.":"\nNo acceptance tests were run.");status("Combined plan ready. Review before applying.");}
  catch(e){running=false;view.textContent=e.message;throw e;}
  finally{running=false;$("projectStop").hidden=true;try{const info=await api("list");setBudget(info.premium);await refreshUsage();await refreshWorkflowCheckpoint(id);}catch(e){}}
 }
@@ -964,4 +981,4 @@ bind("discardProjectWorkflow",async()=>{if(!confirm("Discard the saved staged ch
 $("projectStop").onclick=async()=>{try{const r=await api("project-stop");status(r.requested?"Stop requested; current model call may finish first.":"No project workflow is running.");}catch(e){status(e.message);}};
 bind("apply",async()=>{if(!plan||!confirm("Apply these reviewed changes to the existing workspace?")){status("Cancelled.");return;}const id=current();const r=await api("apply",{id,plan,confirm:true});plan="";$("apply").hidden=true;await load(id,false);status("Applied: "+r.files.join(", ")+". Review git diff and run trusted tests.");});
 (async()=>{if(!token){status("Open the private session URL printed by the launcher.");return;}try{const prefs=await api("preferences");applyPreferences(prefs);await refresh(prefs.last_chat);await providers();hydrateProvider($("provider").value);await refreshUsage();status("Ready. Import or create a conversation.");}catch(e){status(e.message);}finally{$("conversation").disabled=false;uiReady=true;syncOnReturn();}})();
-</script></body></html>'''
+</script></body></html>'''.replace("__STUDIO_VERSION__", VERSION)

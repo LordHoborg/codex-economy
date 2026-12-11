@@ -238,7 +238,7 @@ class Gateway:
                     return self.error(429,"Only one editor request may run at a time.")
                 try:
                     if owner.failed or owner.calls>=owner.max_calls:
-                        return self.error(429,"Editor request budget exhausted.")
+                        return self.error(400,"Editor request budget exhausted for this run.")
                     owner.calls+=1
                     try:
                         answer=owner.route(prompt,limit)
@@ -247,7 +247,7 @@ class Gateway:
                     except Exception as exc:
                         owner.failed=True
                         owner.failure_reason=diagnostic_excerpt(str(exc),owner.key) if type(exc) is ValueError else "Editor routing failed."
-                        return self.error(503,"No eligible free/local model returned a complete editor response.")
+                        return self.error(400,"No eligible free/local model returned a complete editor response for this run.")
                     owner.successes+=1
                     name=owner.model_name()
                     if name and name not in owner.models:owner.models.append(name)
@@ -286,7 +286,9 @@ def editor_command(executable,home,gateway,names,task,reference_names=()):
     message=home/"task.txt";message.write_text(
         "Edit only the explicitly supplied existing files. Do not execute commands, add files, or deploy. "
         "Read-only references are context, not editable targets. Preserve existing interfaces, data schemas, authentication, privacy and quota accounting. Reuse existing helpers. Do not invent credentials or new schema fields; ensure new code is reachable. "
-        "Make the smallest correct code change. Use the requested edit format.\n\n"+task,encoding="utf-8")
+        "Make the smallest correct code change. Use the requested edit format. "
+        "Label every SEARCH/REPLACE block with one of these exact paths: "+", ".join(names)+
+        ". Include existing matching lines in every SEARCH block, even when inserting new lines.\n\n"+task,encoding="utf-8")
     config=home/"empty.yml";config.write_text("{}\n",encoding="utf-8")
     dotenv=home/"empty.env";dotenv.write_text("",encoding="utf-8")
     metadata=home/"metadata.json";metadata.write_text(json.dumps({"openai/"+MODEL:{
@@ -299,10 +301,39 @@ def editor_command(executable,home,gateway,names,task,reference_names=()):
           "--no-suggest-shell-commands","--no-detect-urls","--no-check-update",
           "--no-show-release-notes","--analytics-disable","--no-stream","--no-fancy-input",
           "--no-pretty","--no-show-model-warnings","--no-restore-chat-history",
-          "--map-tokens","0","--max-chat-history-tokens","65536","--timeout","360","--yes-always","--message-file",str(message)]
+          "--map-tokens","0","--max-chat-history-tokens","65536","--timeout","360","--message-file",str(message)]
     for name in names:args.extend(["--file",name])
     for name in reference_names:args.extend(["--read",name])
     return args
+
+def scoped_editor_command(args):
+    # The pinned Aider CLI has --yes-always but no inverse option. EOF at a
+    # confirmation selects its default, so deny confirmations in the worker.
+    python = Path(args[0]).with_name("python.exe" if os.name == "nt" else "python")
+    if not python.is_file():
+        raise ValueError("Aider requires the Python interpreter in its installed tool environment.")
+    entry = (
+        "import os\n"
+        "from aider import utils\n"
+        "from aider.coders.editblock_coder import EditBlockCoder\n"
+        "from aider.io import InputOutput\n"
+        "from aider.main import main\n"
+        # Aider's no-Git root otherwise becomes the common directory of
+        # editable files. Keep project-relative paths rooted at the snapshot.
+        "snapshot_root = os.getcwd()\n"
+        "utils.find_common_root = lambda files: snapshot_root\n"
+        # Aider normally tries a dry run before asking for confirmation.
+        "parse_edits = EditBlockCoder.get_edits\n"
+        "def scoped_edits(self):\n"
+        "    return [edit for edit in parse_edits(self)\n"
+        "            if self.abs_root_path(edit[0]) in self.abs_fnames]\n"
+        "EditBlockCoder.get_edits = scoped_edits\n"
+        "def deny_confirmation(self, *args, **kwargs):\n"
+        "    return False\n"
+        "InputOutput.confirm_ask = deny_confirmation\n"
+        "raise SystemExit(main())\n"
+    )
+    return [str(python), "-I", "-X", "utf8", "-c", entry, *args[1:]]
 
 def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.run,event=None,acceptance_names=(),reference_names=(),independent_review=False,stopped=lambda:False,candidate_sink=None):
     if not isinstance(task,str) or not task.strip() or len(task)>12000 or economy.SECRET.search(task):
@@ -400,7 +431,7 @@ def run_pilot(root,names,task,executable=None,router=None,run_editor=subprocess.
             with Gateway(route,lambda:getattr(router,"last_model",""),
                          max_calls=MAX_GATEWAY_CALLS-editor_requests) as gateway:
                 correction=("\nA previous independent attempt produced no usable edit. Re-evaluate the exact task against the supplied source. If a necessary change exists, emit exact SEARCH/REPLACE blocks for it. If the task is already satisfied or needs files not supplied, explain that specifically; do not make a gratuitous edit." if round_number>1 else "")
-                argv=editor_command(executable,home,gateway,names,task+correction+contract_feedback,reference_names)
+                argv=scoped_editor_command(editor_command(executable,home,gateway,names,task+correction+contract_feedback,reference_names))
                 timed_out=False
                 with tempfile.TemporaryFile() as output:
                     try:

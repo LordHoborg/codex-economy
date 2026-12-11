@@ -17,6 +17,7 @@ MAX_FILES = 5
 MAX_WORKFLOW_FILES = 20
 MAX_WORKFLOW_TOTAL = 96000
 MAX_WORKFLOW_STEPS = 8
+MAX_WORKFLOW_REQUESTS = 16
 DENIED = {".git", ".env", ".ssh", ".codex", ".aws", ".gnupg", "secrets", "credentials",
           "node_modules", ".venv", "venv", "__pycache__", "id_rsa", "id_ed25519"}
 EXTENSIONS = {".py", ".js", ".jsx", ".ts", ".tsx", ".json", ".md", ".txt", ".css", ".html",
@@ -189,6 +190,7 @@ def workflow_summary(state):
             "codex":state["codex"],"public":state["public"],"phase":state.get("phase","new"),
             "done":len(state.get("progress",[])),"total":len(state.get("steps",[])),
             "repair_round":state.get("repair_round",0),"error":state.get("error",""),
+            "model_requests":state.get("model_requests",0),
             "inflight":state.get("inflight","")}
 
 def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=None, event=lambda *_:None, stopped=lambda:False,
@@ -217,26 +219,43 @@ def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=Non
     state.setdefault("reviews",[])
     state.setdefault("repair_steps",[])
     state.setdefault("repair_index",0)
+    state.setdefault("model_requests",0)
     save(state)
     deadline=time.monotonic()+1200
+    requests_this_run = 0
     def check():
         if stopped():
             raise ValueError("Project workflow stopped. Checkpoint preserved.")
         if time.monotonic()>=deadline:
             raise ValueError("Project workflow time budget reached. Checkpoint preserved.")
+    def track_route(kind, value):
+        nonlocal requests_this_run
+        if kind != "route":
+            return
+        check()
+        if requests_this_run >= MAX_WORKFLOW_REQUESTS:
+            state["inflight"] = ""
+            save(state)
+            raise ValueError(f"Project workflow reached {MAX_WORKFLOW_REQUESTS} model attempts. Checkpoint preserved.")
+        requests_this_run += 1
+        state["model_requests"] += 1
+        save(state)
+
     def call(router,prompt,validator,label,tokens=smart.MAX_OUTPUT):
         check()
         state["inflight"]=label
         save(state)
         event("context",label)
+        options = {}
         if isinstance(router,smart.Router):
+            options["on_event"] = track_route
             router.health=smart.load_health()
             if router.provider_filter=={"codex"} and router.live_quota:
                 import codex_reader
                 codex_reader.refresh_quota()
                 if not economy.quota_status()["allowed"]:
                     raise ValueError("Fresh Codex quota is below the reserve; checkpoint preserved.")
-        result=router.run(prompt,validate=validator,task_hint=brief,output_tokens=tokens)
+        result=router.run(prompt,validate=validator,task_hint=brief,output_tokens=tokens,**options)
         state["inflight"]=""
         event("context",label+" · "+getattr(router,"last_model","unknown"))
         return result
@@ -374,7 +393,8 @@ def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=Non
         save(state)
     plan["workflow"]={"planner":state.get("planner",""),"steps":state["progress"]+state["reviews"],
                       "reviewer":state.get("reviewer",""),"review":state["review_reason"],
-                      "tested":bool(gate),"repair_round":state["repair_round"]}
+                      "tested":bool(gate),"repair_round":state["repair_round"],
+                      "model_requests":state["model_requests"]}
     return plan
 
 def preview(plan):
