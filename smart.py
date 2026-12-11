@@ -1095,8 +1095,8 @@ class Router:
                         answer=complete(c,request_prompt,request_output)
                 elif images:
                     answer=complete(c,request_prompt,request_output,images=images,allow_partial=True)
-                elif validate is not None and c.provider.name == "cloudflare" and c.model == "@cf/openai/gpt-oss-20b":
-                    answer=complete(c,request_prompt,request_output,action_json=True,reasoning_effort="low")
+                elif validate is not None and c.provider.name == "cloudflare" and c.model in CF_JSON_MODE:
+                    answer=complete(c,request_prompt,request_output,action_json=True)
                 elif (stream or (c.provider.name=="cloudflare" and len(request_prompt)>4000)) and on_event and validate is None and c.provider.billing != "subscription":
                     from streaming import stream_complete
                     try:

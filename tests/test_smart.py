@@ -188,6 +188,16 @@ class SmartTests(unittest.TestCase):
         self.assertIn(candidate.id,router.native_agent_disabled)
         self.assertTrue(agent_runtime.task_requests_change("میتونی برای اکانت reviewer یه مثال ایجاد کنی؟"))
 
+    def test_cloudflare_workflow_plan_requests_structured_json(self):
+        candidate = smart.Candidate(smart.Provider("cloudflare", "https://example.test", "", "catalog", private=True),
+                                    "@cf/zai-org/glm-4.7-flash")
+        router = smart.Router("free", 0, False, attempts=1)
+        plan = '{"steps":[{"task":"Update the answer","files":["main.py"]}]}'
+        response = {"choices": [{"finish_reason": "stop", "message": {"content": plan}}]}
+        with patch.object(router, "candidates", return_value=[candidate]), patch.object(smart, "transport", return_value=response) as send:
+            self.assertEqual(router.run("Return a project plan", validate=json.loads), json.loads(plan))
+        self.assertEqual(send.call_args.args[2]["response_format"], {"type": "json_object"})
+
     def test_groq_json_action_mode_is_used_for_qwen_and_gpt_oss(self):
         for model in ("qwen/qwen3.8-27b","openai/gpt-oss-20b"):
             c=smart.Candidate(smart.Provider("groq","https://example.test","","verified-free",private=True),model)

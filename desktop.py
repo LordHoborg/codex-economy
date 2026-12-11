@@ -905,7 +905,8 @@ class Application:
                         if 0 in (quota.get("weekly_remaining"),quota.get("five_hour_remaining")):
                             notice="Codex quota exhausted. Continuing with free/local models."
                         elif not quota["allowed"]:
-                            notice="Codex quota verification or reserve guard blocked the call. Continuing with free/local models."
+                            notice=("Codex reserve reached. Continuing with free/local models." if "weekly_remaining" in quota else
+                                    "Codex quota could not be verified. Continuing with free/local models.")
                         else:
                             # Verify the native account without starting inference.
                             with native_runtime.Runtime() as runtime:
