@@ -1063,7 +1063,7 @@ class Router:
                             raise
                         repair_used=True
                         repair_budget-=1
-                        if native and json_mode and agent_reason.startswith("Return one complete JSON object"):
+                        if native and json_mode and agent_reason.startswith(("Return one complete JSON object", "Batch only independent read-only operations", "That operation repeats verified work")):
                             native=False
                             if not hasattr(self,"native_agent_disabled"):self.native_agent_disabled=set()
                             self.native_agent_disabled.add(c.id)

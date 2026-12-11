@@ -1021,6 +1021,8 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                 suppressed_keys[key]=suppressed_keys.get(key,0)+1
                 receipt["suppressed"].append({"step":i+1,"op":candidate["op"],"key":list(key),"model":model,"reason":reason})
                 save()
+                if writes and commands_ok and not issues:
+                    raise smart.ActionValidationError("That operation repeats verified work. Check the successful edit and command receipts. If they meet the objective, report final with status done; otherwise choose a new operation.")
                 raise smart.AgentNoProgress(reason)
             router.agent_progress_check=check_progress
             compact=compact_context(task,scope,menu,older,recent,reference)+focused_section
@@ -1187,6 +1189,11 @@ def run(chat,task,scope,router,event=lambda *_:None,stopped=lambda:False,execute
                     if model and model not in stalled_models and recovered_key is None:
                         preferred_model=model
                 if op in ("write","patch","mkdir") and result.get("verified"):
+                    if op == "write":
+                        # A verified full replacement supersedes stale patch anchors on this file.
+                        for failed in tuple(issues):
+                            if failed[:2] == ("patch", action["path"]) and issues[failed].startswith("Patch anchor missing or ambiguous"):
+                                issues.pop(failed)
                     epoch+=1
                     directories.clear();suppressed_keys.clear();inventory=[]
                     range_memory.pop(action["path"],None)

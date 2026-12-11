@@ -9,6 +9,7 @@ import sys
 import agent_runtime
 import history
 import desktop
+import smart
 
 class AgentRuntimeTests(unittest.TestCase):
     def setUp(self):
@@ -80,6 +81,43 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertIn("Verified file writes: 1",result["answer"])
         self.assertNotIn("Some operations failed or remain unresolved",result["answer"])
         self.assertEqual(path.read_bytes(),original.replace("value_2 = 2\n","value_2 = 9\n").encode())
+
+    def test_verified_write_supersedes_bad_patch_anchor_before_successful_test(self):
+        scope = agent_runtime.validate_scope(self.scope, self.chat)
+        read = agent_runtime.transport(scope, {"op": "read", "path": "main.py"})
+        proposals = iter([
+            {"op": "read", "path": "main.py"},
+            {"op": "patch", "path": "main.py", "expected": read["sha256"], "old": "answer = 1", "new": "answer=2"},
+            {"op": "read", "path": "main.py"},
+            {"op": "write", "path": "main.py", "expected": read["sha256"], "text": "answer=2\n"},
+            {"op": "command", "index": 0},
+            {"op": "read", "path": "main.py"},
+            {"op": "read", "path": "main.py"},
+            {"op": "read", "path": "main.py"},
+            {"op": "final", "status": "done", "text": "Updated and checked."},
+        ])
+
+        class Model:
+            mode = "free"
+            premium_left = 0
+            public = False
+            last_model = "fixture"
+
+            def run(model, prompt, validate, **kwargs):
+                candidate = validate(json.dumps(next(proposals)))
+                try:
+                    model.agent_progress_check(model.last_model, candidate)
+                except smart.ActionValidationError as exc:
+                    self.assertIs(type(exc), smart.ActionValidationError)
+                    self.assertIn("repeats verified work", str(exc))
+                    return validate(json.dumps(next(proposals)))
+                return candidate
+
+        result = agent_runtime.run(self.chat, "Update main.py and run approved command 0", scope, Model())
+        self.assertEqual(result["status"], "done", result)
+        self.assertFalse(next(step for step in result["steps"] if step["op"] == "patch")["ok"])
+        self.assertEqual(next(step for step in result["steps"] if step["op"] == "command")["exit_code"], 0)
+        self.assertNotIn("Some operations failed or remain unresolved", result["answer"])
 
     def test_runtime_auto_recovers_large_read_and_missing_directory(self):
         scope=agent_runtime.validate_scope(self.scope,self.chat)
