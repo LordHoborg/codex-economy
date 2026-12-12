@@ -371,6 +371,8 @@ def transport(provider, endpoint, body=None):
         # No redirects or environment proxy forwarding of credentials.
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
         timeout=45 if body is not None and ("tools" in body or "response_format" in body) else (120 if body is not None and provider.name=="cloudflare" else 40)
+        if provider.billing == "local":
+            timeout = 120 if body is not None else 5
         with open_with_dns_retry(opener,req,timeout) as res:
             observed_headers=res.headers
             raw = res.read(economy.MAX_RESPONSE + 1)
@@ -666,7 +668,7 @@ def codex_complete(candidate, prompt, reported_usage, schema=None):
         return messages[-1][:economy.MAX_RESPONSE]
 
 def complete(candidate, prompt, output_tokens, images=None, allow_partial=False, action_json=False, reasoning_effort=None,
-             codex_schema=None):
+             codex_schema=None, action_schema=None):
     p = candidate.provider
     if images and (not candidate.vision or p.name not in ("openrouter","groq")):
         raise Unavailable("This model does not support image inputs")
@@ -713,6 +715,11 @@ def complete(candidate, prompt, output_tokens, images=None, allow_partial=False,
         body["messages"][0]["content"] += " Return exactly one JSON object."
         if candidate.model == "@cf/openai/gpt-oss-20b":
             body["reasoning_effort"] = "low"
+    if action_json and p.billing == "local":
+        body["response_format"] = ({"type":"json_schema", "json_schema":{"name":"studio_action", "schema":action_schema}}
+                                   if action_schema else {"type":"json_object"})
+        body["reasoning_effort"] = "none"
+        body["temperature"] = 0
     result = transport(p, "/chat/completions", body)
     try:
         choice = result["choices"][0]
@@ -990,11 +997,23 @@ class Router:
                         request_output=min(request_output,max(1,groq_limit-prompt_tokens-tool_overhead-256))
                     json_mode=(c.provider.name=="groq" and c.model in GROQ_JSON_MODE or
                                c.provider.name=="cloudflare" and c.model in CF_JSON_MODE)
+                    local_schema = None
+                    if c.provider.billing == "local":
+                        actions = []
+                        for tool in agent_tools:
+                            function = tool["function"]
+                            parameters = function["parameters"]
+                            actions.append({**parameters,
+                                            "properties": {"op":{"const":function["name"]}, **parameters["properties"]},
+                                            "required": ["op", *parameters["required"]]})
+                        local_schema = {"oneOf": actions}
                     def propose(p):
                         check_stop()
                         if on_event:on_event("agent_request",c.id)
                         if native:
                             return complete_agent(c,p,request_output,agent_tools)
+                        if local_schema:
+                            return complete(c,p,request_output,action_json=True,action_schema=local_schema)
                         if json_mode:
                             return complete(c,p,request_output,action_json=True)
                         return complete(c,p,request_output)
@@ -1095,7 +1114,8 @@ class Router:
                         answer=complete(c,request_prompt,request_output)
                 elif images:
                     answer=complete(c,request_prompt,request_output,images=images,allow_partial=True)
-                elif validate is not None and c.provider.name == "cloudflare" and c.model in CF_JSON_MODE:
+                elif validate is not None and (c.provider.billing == "local" or
+                        c.provider.name == "cloudflare" and c.model in CF_JSON_MODE):
                     answer=complete(c,request_prompt,request_output,action_json=True)
                 elif (stream or (c.provider.name=="cloudflare" and len(request_prompt)>4000)) and on_event and validate is None and c.provider.billing != "subscription":
                     from streaming import stream_complete

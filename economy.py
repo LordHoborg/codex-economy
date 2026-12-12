@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "0.25.11"
+VERSION = "0.25.12"
 BASE = "https://openrouter.ai/api/v1"
 START = "<!-- codex-economy:start -->"
 END = "<!-- codex-economy:end -->"

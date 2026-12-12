@@ -198,6 +198,27 @@ class SmartTests(unittest.TestCase):
             self.assertEqual(router.run("Return a project plan", validate=json.loads), json.loads(plan))
         self.assertEqual(send.call_args.args[2]["response_format"], {"type": "json_object"})
 
+    def test_workspace_agent_uses_local_json_after_cloud_quota_failure(self):
+        import agent_runtime
+        cloud = smart.Candidate(smart.Provider("cloudflare", "https://example.test", "", "catalog", quality=1, private=True),
+                                "@cf/zai-org/glm-4.7-flash")
+        local = smart.Candidate(smart.parse_provider("local", {"models":["qwen3:4b"]}), "qwen3:4b")
+        scope = {"kind":"local", "write":False, "commands":[]}
+        router = smart.Router("free", 0, False, attempts=2)
+        router.agent_tools = agent_runtime.agent_tools(scope, {}, 0)
+        response = {"choices":[{"finish_reason":"stop", "message":{"content":'{"op":"list","path":"."}'}}]}
+        with patch.object(router, "candidates", return_value=[cloud, local]), \
+             patch.object(smart, "transport", side_effect=[smart.Unavailable("HTTP 429", 60), response]) as send:
+            result = router.run("List project files", validate=lambda text:agent_runtime.parse_action(text, scope, {}, {}))
+        self.assertEqual(result, {"op":"list", "path":"."})
+        self.assertEqual(router.last_model, local.id)
+        self.assertEqual(router.premium_left, 0)
+        response_format = send.call_args.args[2]["response_format"]
+        self.assertEqual(response_format["type"], "json_schema")
+        actions = response_format["json_schema"]["schema"]["oneOf"]
+        self.assertEqual({action["properties"]["op"]["const"] for action in actions},
+                         {"list", "inspect", "read", "read_range", "final"})
+
     def test_groq_json_action_mode_is_used_for_qwen_and_gpt_oss(self):
         for model in ("qwen/qwen3.8-27b","openai/gpt-oss-20b"):
             c=smart.Candidate(smart.Provider("groq","https://example.test","","verified-free",private=True),model)
