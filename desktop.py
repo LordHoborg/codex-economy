@@ -687,7 +687,7 @@ class Application:
         if action == "providers":
             return {"providers": [{"name": p.name, "billing": p.billing, "ready": p.enabled(),
                                    "private": p.private, "models": list(p.models), "access":p.access, "profile":p.profile,
-                                   "auto":p.auto_discover, "verified_until":p.verified_until,
+                                   "auto":p.auto_discover, "verified_until":p.verified_until,"manual_models":list(p.manual_models),
                                    "account_id":p.url.split("/accounts/",1)[1].split("/",1)[0] if p.name=="cloudflare" else "",
                                    "url":p.url if p.name not in smart.PRESETS and p.name!="codex" else "",
                                    "key_env":p.key_env if p.name not in smart.PRESETS and p.name!="codex" else ""} for p in smart.providers()]}
@@ -861,6 +861,7 @@ class Application:
             gate = verification.PythonGate(c["root"], tests) if tests else None
             def store(plan, model):
                 plan["chat_id"] = chat_id
+                plan["task"] = task
                 identifier = checkpoint["id"] if action!="plan" else uuid.uuid4().hex
                 destination=economy.state_dir() / "plans" / (identifier + ".json")
                 if destination.exists() and action!="plan":
@@ -881,13 +882,23 @@ class Application:
             use_codex=saved["codex"] if saved else data.get("codex_supervisor") is True
             if use_codex and preferences.load()["free_only"]:
                 raise ValueError("Free-only lock is enabled. Start a project workflow with free/local agents.")
-            needed=(int(not saved or not saved.get("steps"))+int(not saved or not saved.get("initial_review"))) if use_codex else 0
+            review_model=saved.get("review_model","") if saved else data.get("review_model","")
+            local_reviewer=None
+            if review_model:
+                available=next((p.manual_models for p in smart.providers() if p.billing=="local"),())
+                if review_model not in available:
+                    raise ValueError("Select a configured local review model.")
+                local_reviewer=smart.Router("free",0,False,attempts=1)
+                local_reviewer.select_local_model(review_model)
+            needed=(int(not saved or not saved.get("steps"))+
+                    int(not local_reviewer and (not saved or not saved.get("initial_review")))) if use_codex else 0
             fallback=bool(use_codex and (saved.get("allow_free_fallback",data.get("mode")=="smart") if saved else data.get("mode")=="smart"))
             if needed and (data.get("mode") not in ("smart","quality") or (not fallback and self.premium_left<needed)):
-                raise ValueError("Codex supervision requires Smart or Quality mode and two authorized premium invocations for a new workflow (remaining authorized calls: "+str(needed)+").")
+                required = "two authorized calls" if needed == 2 else "one authorized call"
+                raise ValueError("Codex supervision requires Smart or Quality mode and " + required + " for the remaining stages.")
             checkpoint=saved or {"version":1,"id":uuid.uuid4().hex,"chat_id":chat_id,"root":str(Path(c["root"]).resolve()),
                                  "task":task,"context":context,"names":names,"new":new,"tests":tests,
-                                 "codex":use_codex,"public":data.get("public") is True,"notes":c["notes"]}
+                                 "codex":use_codex,"public":data.get("public") is True,"notes":c["notes"],"review_model":review_model}
             checkpoint["error"]=""
             checkpoint["allow_free_fallback"]=fallback
             worker=smart.Router("free",0,data.get("public") is True,attempts=3)
@@ -930,7 +941,7 @@ class Application:
             try:
                 plan=workspace.prepare_multistep(c["root"],context,names,new,supervisor,worker,gate,
                                                  self.event,self.project_stop.is_set,checkpoint=checkpoint,save=workspace.save_workflow,
-                                                 objective=task+"\nProject notes:\n"+checkpoint.get("notes",""))
+                                                 objective=task+"\nProject notes:\n"+checkpoint.get("notes",""),local_reviewer=local_reviewer)
                 if self.project_stop.is_set():
                     raise ValueError("Project workflow stopped. No project files were written.")
                 result=store(plan,getattr(supervisor,"last_model",""))

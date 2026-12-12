@@ -253,7 +253,11 @@ codex-economy install
 codex-economy doctor
 ```
 
-If official RTK is already installed, codex-economy install --rtk enables its supported hook after you review the change. This preserves existing Codex instructions. The separate Studio router is not injected into normal Codex desktop chats. See [Codex integration](docs/codex-integration.md).
+If official RTK is already installed, `codex-economy install --rtk` enables its supported hook after you review the change. See [Codex integration](docs/codex-integration.md).
+
+Codex can hand a focused edit to Studio from its terminal with `studio.py edit --root <workspace> --file <relative-path> --local-model <id>`. Pass the task on stdin and add `--test-file` to run a trusted Python acceptance test in Docker. `--session <id>` shows the proposal in the matching Studio conversation. `studio.py review <saved-plan> --local-model <reviewer-id>` requests a separate verdict. Verify the diff before applying it with `studio.py apply`. These local-model commands require zero premium calls. The ongoing Codex conversation still uses its own quota.
+
+For a local inference runtime on a different port, set `url` to its `http://127.0.0.1:<port>/v1` endpoint in the `local` provider configuration. List optional heavier models in both `models` and `manual_models`. **Project & changes** shows them under **Review model**, while ordinary chat and implementation use the other eligible models.
 
 ## Usage and provider limits
 

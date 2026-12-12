@@ -209,7 +209,7 @@ def workflow_summary(state):
             "inflight":state.get("inflight","")}
 
 def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=None, event=lambda *_:None, stopped=lambda:False,
-                      checkpoint=None, save=lambda _:None, objective=None):
+                      checkpoint=None, save=lambda _:None, objective=None, local_reviewer=None):
     """Staged, resumable workflow; never write project source before reviewed apply."""
     import time
     import verification
@@ -283,29 +283,39 @@ def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=Non
                             raise ValueError("Codex usage limit exhausted")
                         raise ValueError("Codex quota reserve reached")
             return selected.run(prompt,validate=validator,task_hint=brief,output_tokens=tokens,**options)
-        if state.get("routing_notice"):
+        if state.get("routing_notice") and router is not local_reviewer:
             router=worker
         try:
             result=run(router)
         except (ValueError,OSError) as exc:
-            if router is worker or not state.get("allow_free_fallback") or requests_this_run>=MAX_WORKFLOW_REQUESTS:
+            if requests_this_run>=MAX_WORKFLOW_REQUESTS:
                 raise
-            check()
-            reason=str(exc).lower()
-            state["routing_notice"]=(
-                "Codex quota exhausted. Continuing with free/local models."
-                if "usage limit exhausted" in reason else
-                "Codex reserve reached. Continuing with free/local models."
-                if "quota reserve reached" in reason else
-                "Codex quota could not be verified. Continuing with free/local models."
-                if "quota could not be verified" in reason else
-                "No authorized Codex calls remain. Continuing with free/local models."
-                if "no authorized codex calls remain" in reason else
-                "Codex could not complete this stage. Continuing with free/local models."
-            )
-            save(state)
-            router=worker
-            result=run(router)
+            if router is local_reviewer:
+                check()
+                state["review_notice"]="Local review model unavailable. Continuing review with the free worker."
+                event("context",state["review_notice"])
+                save(state)
+                router=worker
+                result=run(router)
+            elif router is worker or not state.get("allow_free_fallback"):
+                raise
+            else:
+                check()
+                reason=str(exc).lower()
+                state["routing_notice"]=(
+                    "Codex quota exhausted. Continuing with free/local models."
+                    if "usage limit exhausted" in reason else
+                    "Codex reserve reached. Continuing with free/local models."
+                    if "quota reserve reached" in reason else
+                    "Codex quota could not be verified. Continuing with free/local models."
+                    if "quota could not be verified" in reason else
+                    "No authorized Codex calls remain. Continuing with free/local models."
+                    if "no authorized codex calls remain" in reason else
+                    "Codex could not complete this stage. Continuing with free/local models."
+                )
+                save(state)
+                router=worker
+                result=run(router)
         state["last_stage_model"]=getattr(router,"last_model","")
         state["inflight"]=""
         event("context",(state["routing_notice"]+" · " if state.get("routing_notice") else "")+label+" · "+state["last_stage_model"])
@@ -431,7 +441,7 @@ def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=Non
                 review_input="Per-file review summaries (not full diff):\n"+json.dumps(summaries,ensure_ascii=False)[:30000]
             else:review_input="COMBINED DIFF:\n"+diff
             if verdict is None:
-                reviewer=worker if state["initial_review"] else supervisor
+                reviewer=local_reviewer or (worker if state["initial_review"] else supervisor)
                 verdict=call(reviewer,
                     "Review the proposed changes against the original task. Reject missing requirements, unsupported assumptions, unsafe changes or incomplete implementation. Return exact JSON {\"approved\":true or false,\"reason\":\"specific assessment\"}. Do not execute anything.\nTASK:\n"+brief+"\n"+review_input,
                     _workflow_review,"Reviewing combined changes",600,
@@ -456,7 +466,8 @@ def prepare_multistep(root, task, names, new_names, supervisor, worker, gate=Non
     plan["workflow"]={"planner":state.get("planner",""),"steps":state["progress"]+state["reviews"],
                       "reviewer":state.get("reviewer",""),"review":state["review_reason"],
                       "tested":bool(gate),"repair_round":state["repair_round"],
-                      "model_requests":state["model_requests"],"routing_notice":state.get("routing_notice","")}
+                      "model_requests":state["model_requests"],"routing_notice":state.get("routing_notice",""),
+                      "review_notice":state.get("review_notice","")}
     return plan
 
 def preview(plan):

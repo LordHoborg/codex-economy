@@ -644,7 +644,7 @@ def journal_path(run_id):
 
 def followup_kind(task):
     text=re.sub(r"[\s\u200c]+"," ",task.strip().casefold()).strip(" .!?؟!،")
-    if text in ("retry","try again","continue","try again please","continue the task","دوباره امتحان کن","دوباره تلاش کن","دوباره انجام بده","ادامه بده","ادامه کار"):
+    if text in ("retry","try again","continue","try again please","continue the task","دوباره امتحان کن","دوباره تلاش کن","دوباره انجام بده","ادامه بده","ادامه کار","تا آخر پیش برو","تا انتها پیش برو"):
         return "continue"
     if re.fullmatch(r"(?:ببین )?(?:(?:الان|حالا) )?می ?تو(?:نی|انی) (?:(?:الان|حالا) )?(?:تغییری (?:اعمال کنی|بدی|بدهی)|تغییرش (?:بدی|بدهی))",text):
         return "continue"

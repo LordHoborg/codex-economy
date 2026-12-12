@@ -137,6 +137,7 @@ class Provider:
     auto_discover: bool = False
     access: str = "full"
     profile: str = "default"
+    manual_models: tuple = ()
 
     def enabled(self):
         if self.access == "discovery":
@@ -193,6 +194,13 @@ def parse_provider(name, spec):
         if not isinstance(account, str) or not re.fullmatch(r"[a-fA-F0-9]{32}", account):
             raise ValueError("Cloudflare requires its 32-character account ID.")
         url += "/" + account + "/ai/v1"
+    elif name == "local" and spec.get("url"):
+        local_url = spec["url"]
+        if not isinstance(local_url, str) or not re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}/v1/?", local_url):
+            raise ValueError("The local provider requires a loopback URL ending in /v1.")
+        if urllib.parse.urlsplit(local_url).port is None:
+            raise ValueError("The local provider requires an explicit port.")
+        url = local_url
     models = spec.get("models", [])
     if not isinstance(models, list) or not all(isinstance(m, str) and (MODEL.fullmatch(m) or (name == "cloudflare" and re.fullmatch(r"@(?:cf|hf)/[A-Za-z0-9_./:+-]{1,175}",m))) for m in models):
         raise ValueError("Invalid model list.")
@@ -208,8 +216,13 @@ def parse_provider(name, spec):
         raise ValueError("Direct free-tier providers require an approved model allowlist or supported free-account discovery.")
     if billing == "subscription":
         models = models or ["default"]
+    manual_models = spec.get("manual_models", [])
+    if (not isinstance(manual_models, list) or
+            any(name != "local" or not isinstance(model, str) or model not in models for model in manual_models)):
+        raise ValueError("Manual models must be present in the local model allowlist.")
     return Provider(name, url.rstrip("/"), key, billing, tuple(models),
-                    str(spec.get("verified_until", "")), quality, spec.get("allow_private") is True, auto, access, profiles.active_id(name))
+                    str(spec.get("verified_until", "")), quality, spec.get("allow_private") is True, auto, access,
+                    profiles.active_id(name), tuple(manual_models))
 
 def providers():
     # OpenRouter is opt-in via key, local via explicit configuration; no unsolicited probes.
@@ -233,6 +246,11 @@ def configure(name, models, verified_until="", url="", key_env="", private=False
         raise ValueError("This provider is temporarily unavailable in Studio.")
     raw = json.loads(config_path().read_text(encoding="utf-8")) if config_path().exists() else {}
     spec = {"models": models, "allow_private": private, "quality_prior": quality, "auto_discover": auto_discover}
+    if name == "local":
+        previous = raw.get("local", {})
+        spec["manual_models"] = [model for model in previous.get("manual_models", []) if model in models]
+        if url or previous.get("url"):
+            spec["url"] = url or previous["url"]
     if access is not None:
         spec["access"] = access
     if name == "cloudflare":
@@ -372,7 +390,7 @@ def transport(provider, endpoint, body=None):
         opener = urllib.request.build_opener(economy.NoRedirect(), urllib.request.ProxyHandler({}))
         timeout=45 if body is not None and ("tools" in body or "response_format" in body) else (120 if body is not None and provider.name=="cloudflare" else 40)
         if provider.billing == "local":
-            timeout = 120 if body is not None else 5
+            timeout = (210 if body.get("model") in provider.manual_models else 120) if body is not None else 5
         with open_with_dns_retry(opener,req,timeout) as res:
             observed_headers=res.headers
             raw = res.read(economy.MAX_RESPONSE + 1)
@@ -800,6 +818,13 @@ class Router:
         self.live_quota = False
         self.last_quota_refresh = 0.0
         self.provider_filter = None
+        self.explicit_local_model = ""
+
+    def select_local_model(self, model):
+        if self.premium_left or self.mode != "free" or not MODEL.fullmatch(model):
+            raise ValueError("Select a configured local model in Free mode.")
+        self.provider_filter = {"local"}
+        self.explicit_local_model = model
 
     def discover_one(self, provider):
         if provider.billing == "subscription" and self.live_quota and time.monotonic() - self.last_quota_refresh > 60:
@@ -858,7 +883,12 @@ class Router:
                     save_health(self.health)
                     self.discovery_notes.append(p.name+": "+str(e))
                     print("Discovery skipped: " + p.name + " (" + str(e) + ")", file=sys.stderr)
-        return result
+        if self.explicit_local_model:
+            match = [c for c in result if c.provider.billing == "local" and c.model == self.explicit_local_model]
+            if not match:
+                self.discovery_notes.append("Selected local model unavailable: " + self.explicit_local_model)
+            return match
+        return [c for c in result if c.model not in c.provider.manual_models]
 
     def run(self, prompt, validate=None, task_hint=None, output_tokens=MAX_OUTPUT, on_event=None, stream=False, fallback_prompt=None, images=None):
         def check_stop():

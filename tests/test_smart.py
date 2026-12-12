@@ -219,6 +219,20 @@ class SmartTests(unittest.TestCase):
         self.assertEqual({action["properties"]["op"]["const"] for action in actions},
                          {"list", "inspect", "read", "read_range", "final"})
 
+    def test_manual_local_reviewer_is_available_only_when_selected(self):
+        provider = smart.parse_provider("local", {"url":"http://127.0.0.1:11435/v1",
+                                                   "models":["qwen3.5:9B", "gemma-4:A4B"],
+                                                   "manual_models":["gemma-4:A4B"]})
+        candidates = [smart.Candidate(provider, model) for model in provider.models]
+        router = smart.Router("free", 0, False)
+        router.health = {}
+        with patch.object(smart, "providers", return_value=[provider]), patch.object(router, "discover_one", return_value=candidates):
+            self.assertEqual([c.model for c in router.candidates()], ["qwen3.5:9B"])
+            router.select_local_model("gemma-4:A4B")
+            self.assertEqual([c.model for c in router.candidates()], ["gemma-4:A4B"])
+        with self.assertRaisesRegex(ValueError, "loopback"):
+            smart.parse_provider("local", {"url":"http://example.test:11435/v1", "models":["qwen3.5:9B"]})
+
     def test_groq_json_action_mode_is_used_for_qwen_and_gpt_oss(self):
         for model in ("qwen/qwen3.8-27b","openai/gpt-oss-20b"):
             c=smart.Candidate(smart.Provider("groq","https://example.test","","verified-free",private=True),model)
@@ -402,6 +416,20 @@ class SmartTests(unittest.TestCase):
         (root/"a.py").write_text("a=99\n",encoding="utf-8")
         with self.assertRaisesRegex(ValueError,"changed since checkpoint"):
             workspace.prepare_multistep(root,"Change a",["a.py"],[],sup,worker,checkpoint=state)
+
+    def test_workflow_uses_selected_model_only_for_combined_review(self):
+        from types import SimpleNamespace
+        root = Path(self.temp.name)
+        (root / "a.py").write_text("a=1\n", encoding="utf-8")
+        def response(value):
+            return lambda *args, validate, **kwargs: validate(json.dumps(value))
+        planner = SimpleNamespace(last_model="local/qwen", run=response({"steps":[{"task":"Update a", "files":["a.py"]}]}))
+        worker = SimpleNamespace(last_model="local/qwen", run=response({"edits":[{"path":"a.py", "content":"a=2\n"}]}))
+        reviewer = SimpleNamespace(last_model="local/gemma", run=response({"approved":True, "reason":"Correct"}))
+        result = workspace.prepare_multistep(root, "Set a to two", ["a.py"], [], planner, worker, local_reviewer=reviewer)
+        self.assertEqual(result["workflow"]["planner"], "local/qwen")
+        self.assertEqual(result["workflow"]["steps"][0]["model"], "local/qwen")
+        self.assertEqual(result["workflow"]["reviewer"], "local/gemma")
 
     def test_workflow_falls_back_after_a_live_codex_limit(self):
         from types import SimpleNamespace
